@@ -28,6 +28,7 @@ Il prend en charge le workflow complet d’une demande, depuis sa création jusq
 - Suivi des activités et notifications internes ;
 - Création et gestion du bon de livraison ;
 - Génération d’un bon de livraison au format PDF ;
+- Pour le **Basculement client**, retour différé après la sortie : initiation, saisie contrôlée, articles supplémentaires, vrai transfert entrant Odoo, bon combiné sortie/retour et clôture réservée au Magasin ;
 - Recherche, filtres et regroupements avancés ;
 - Gestion des droits d’accès selon le rôle de l’utilisateur.
 
@@ -41,6 +42,14 @@ valide_chef -> rejete
 valide_magasin -> rejete
 rejete -> brouillon (renvoi par le groupe Chef)
 ```
+
+Depuis la version 2.19, le seul **Basculement client** suit après la validation Stock le parcours :
+
+```text
+valide_magasin -> attente_retour -> saisie_retour -> retour_effectue -> cloture
+```
+
+La sortie initiale reste liée à `picking_id`; le retour confirmé est lié à `picking_retour_id`. Les anciennes DSS Basculement déjà `approuve` ou `cloture` conservent leur historique et leur ancienne clôture.
 
 Le rejet passe par un wizard qui exige un motif. Le code ne définit pas d'état de sortie partielle.
 
@@ -61,7 +70,7 @@ Les groupes et les droits d’accès sont configurés dans le dossier `security/
 |---|---|
 | Nom technique | `dss_v2` |
 | Nom affiché | DSS V2 - Demande de Sortie de Stock |
-| Version du module | 2.17 |
+| Version du module | 2.19 |
 | Version Odoo supportée actuellement | Odoo 10 Community |
 | Catégorie | Inventory |
 | Auteur | Tiavina Armel |

@@ -7,47 +7,109 @@
         <field name="arch" type="xml">
             <form>
                 <header>
-                    <!-- type="object" appelle la méthode Python nommée dans name ; attrs la masque hors brouillon. -->
+                    <!-- type="object" appelle la méthode Python nommée dans name ; attrs la masque
+                    hors brouillon. -->
                     <button name="action_soumettre" type="object" string="Soumettre"
-                        attrs="{'invisible': [('state', '!=', 'brouillon')]}" class="oe_highlight"/>
+                        attrs="{'invisible': [('state', '!=', 'brouillon')]}" class="oe_highlight" />
                     <!-- Les groupes sont portés directement par les boutons du header. -->
                     <button name="action_open_wizard_chef" type="object" string="Valider Chef"
                         attrs="{'invisible': ['|', ('state', '!=', 'valide_chef'),
                                                ('is_current_user_chef', '=', False)]}"
-                        class="oe_highlight"/>
+                        class="oe_highlight" />
                     <button name="action_open_wizard_rejeter" type="object" string="Rejeter"
                         groups="dss_v2.group_dss_chef"
                         attrs="{'invisible': ['|', ('state', '!=', 'valide_chef'),
-                                               ('is_current_user_chef', '=', False)]}"/>
+                                               ('is_current_user_chef', '=', False)]}" />
                     <button name="action_open_wizard_cloture" type="object" string="Cloturer"
                         groups="dss_v2.group_dss_demandeur"
-                        attrs="{'invisible': [('state', '!=', 'approuve')]}" class="oe_highlight"/>
+                        attrs="{'invisible': [('state', '!=', 'approuve')]}" class="oe_highlight" />
                     <button name="action_open_wizard_cloture_exception" type="object"
                         string="Clôture exceptionnelle"
                         groups="dss_v2.group_dss_chef"
-                        attrs="{'invisible': [('state', '!=', 'approuve')]}"/>
-                    <!-- Les actions de validation et de préparation du stock sont réservées au groupe Magasin. -->
+                        attrs="{'invisible': [('state', '!=', 'approuve')]}" />
+                    <!-- Les actions de validation et de préparation du stock sont réservées au
+                    groupe Magasin. -->
                     <button name="action_open_wizard_stock" type="object" string="Valider Stock"
                         groups="dss_v2.group_dss_magasin"
-                        attrs="{'invisible': [('state', '!=', 'valide_magasin')]}" class="oe_highlight"/>
+                        attrs="{'invisible': [('state', '!=', 'valide_magasin')]}"
+                        class="oe_highlight" />
                     <button name="action_open_wizard_rejeter" type="object" string="Rejeter"
                         groups="dss_v2.group_dss_magasin"
-                        attrs="{'invisible': [('state', '!=', 'valide_magasin')]}"/>
+                        attrs="{'invisible': [('state', '!=', 'valide_magasin')]}" />
                     <!-- Le bouton n'apparaît qu'à l'étape où le magasin prépare la sortie.
                          Le contrôle serveur correspondant est dans action_open_modifier_qte_sortie(). -->
                     <button name="action_open_modifier_qte_sortie" type="object"
                         string="Modifier Qte" groups="dss_v2.group_dss_magasin"
-                        attrs="{'invisible': [('state', '!=', 'valide_magasin')]}"/>
-                    <button name="action_imprimer_bon_livraison" type="object" string="Bon de Livraison"
+                        attrs="{'invisible': [('state', '!=', 'valide_magasin')]}" />
+
+                    <!-- NOUVEAU CIRCUIT BASCULEMENT : chaque bouton reprend
+                         côté serveur le contrôle du type, de l'état et du groupe. -->
+                    <button name="action_initier_retour" type="object"
+                        string="Initier retour" groups="dss_v2.group_dss_magasin"
+                        attrs="{'invisible': ['|',
+                            ('type_intervention', '!=', 'basculement'),
+                            ('state', '!=', 'attente_retour')]}"
+                        class="oe_highlight" />
+                    <!-- Après une première initiation, ce bouton rouvre la vue
+                         dédiée sans créer une seconde transition ni un doublon. -->
+                    <button name="action_initier_retour" type="object"
+                        string="Saisir retour" groups="dss_v2.group_dss_magasin"
+                        attrs="{'invisible': ['|',
+                            ('type_intervention', '!=', 'basculement'),
+                            ('state', '!=', 'saisie_retour')]}"
+                        class="oe_highlight" />
+                    <button name="action_confirmer_retour" type="object"
+                        string="Confirmer retour" groups="dss_v2.group_dss_magasin"
+                        attrs="{'invisible': ['|',
+                            ('type_intervention', '!=', 'basculement'),
+                            ('state', '!=', 'saisie_retour')]}"
+                        class="oe_highlight" />
+                    <button name="action_imprimer_bon_retour" type="object"
+                        string="Bon de retour" groups="dss_v2.group_dss_magasin"
+                        attrs="{'invisible': ['|',
+                            ('type_intervention', '!=', 'basculement'),
+                            ('state', 'not in', ['retour_effectue', 'cloture']),
+                            ('picking_retour_id', '=', False)]}" />
+                    <button name="action_cloturer_basculement" type="object"
+                        string="Clôturer" groups="dss_v2.group_dss_magasin"
+                        attrs="{'invisible': ['|',
+                            ('type_intervention', '!=', 'basculement'),
+                            ('state', '!=', 'retour_effectue')]}"
+                        class="oe_highlight" />
+                    <button name="action_imprimer_bon_livraison" type="object"
+                        string="Bon de Livraison"
                         groups="dss_v2.group_dss_magasin"
-                        attrs="{'invisible': [('state', '!=', 'approuve')]}" class="oe_highlight"/>
+                        attrs="{'invisible': [('state', '!=', 'approuve')]}" class="oe_highlight" />
                     <!-- Permet de renvoyer au demandeur une demande dont l'état est rejeté. -->
-                    <button name="action_renvoyer_demandeur" type="object" string="Renvoyer au demandeur"
+                    <button name="action_renvoyer_demandeur" type="object"
+                        string="Renvoyer au demandeur"
                         groups="dss_v2.group_dss_chef"
-                        attrs="{'invisible': [('state', '!=', 'rejete')]}" class="oe_highlight"/>
-                    <!-- widget statusbar présente visuellement le workflow du champ state. -->
+                        attrs="{'invisible': [('state', '!=', 'rejete')]}" class="oe_highlight" />
+                    <!-- Les autres interventions conservent leur barre actuelle. -->
                     <field name="state" widget="statusbar"
-                        statusbar_visible="brouillon,valide_chef,valide_magasin,approuve,cloture"/>
+                        statusbar_visible="brouillon,valide_chef,valide_magasin,approuve,cloture"
+                        attrs="{'invisible': [('type_intervention', '=', 'basculement')]}" />
+
+                    <!-- Nouveau Basculement : la barre s'affiche pendant les trois
+                         états de retour, puis après clôture grâce au lien du picking.
+                         Ce dernier critère distingue une nouvelle DSS clôturée d'une
+                         ancienne DSS Basculement déjà clôturée avant l'évolution. -->
+                    <field name="state" widget="statusbar"
+                        statusbar_visible="brouillon,valide_chef,valide_magasin,attente_retour,saisie_retour,retour_effectue,cloture"
+                        attrs="{'invisible': ['|',
+                            ('type_intervention', '!=', 'basculement'),
+                            '&amp;',
+                                ('state', 'not in', ['attente_retour', 'saisie_retour', 'retour_effectue']),
+                                ('picking_retour_id', '=', False)]}" />
+
+                    <!-- Ancien Basculement : brouillon, validations et historiques
+                         approuve/cloture sans picking_retour_id gardent l'ancienne barre. -->
+                    <field name="state" widget="statusbar"
+                        statusbar_visible="brouillon,valide_chef,valide_magasin,approuve,cloture"
+                        attrs="{'invisible': ['|',
+                            ('type_intervention', '!=', 'basculement'),
+                            ('state', 'in', ['attente_retour', 'saisie_retour', 'retour_effectue']),
+                            ('picking_retour_id', '!=', False)]}" />
                 </header>
                 <sheet>
                     <!-- ===================================================== -->
@@ -64,85 +126,102 @@
                          Les styles sont en ligne : aucune dépendance à une
                          classe CSS qui pourrait ne pas exister en Odoo 10. -->
                     <div attrs="{'invisible': [('state', '!=', 'rejete')]}"
-                         style="background-color:#fdecea;border:1px solid #d9534f;
+                        style="background-color:#fdecea;border:1px solid #d9534f;
                                 color:#a94442;padding:10px 14px;border-radius:4px;
                                 margin-bottom:14px;font-size:14px;line-height:21px;">
-                        <strong>Cette demande a été rejetée.</strong>
-                        Le motif et l'auteur du rejet figurent dans l'historique,
-                        en bas de cette fiche.
-                    </div>
+                        <strong>Cette demande a été rejetée.</strong> Le motif et l'auteur du rejet
+                        figurent dans l'historique, en bas de cette fiche. </div>
                     <!-- Le titre n'est masqué que tant que le numéro technique vaut encore /. -->
                     <div class="oe_title" attrs="{'invisible': [('name', '=', '/')]}">
-                        <h1><field name="name" readonly="1"/></h1>
+                        <h1>
+                            <field name="name" readonly="1" />
+                        </h1>
                     </div>
-                    <!-- Les groupes organisent les informations générales en colonnes dans le formulaire. -->
+                    <!-- Les groupes organisent les informations générales en colonnes dans le
+                    formulaire. -->
                     <group>
                         <group>
-                            <!-- Ces informations sont modifiables uniquement tant que la demande est en brouillon. -->
+                            <!-- Ces informations sont modifiables uniquement tant que la demande
+                            est en brouillon. -->
                             <field name="bci"
-                                attrs="{'readonly': [('state', '!=', 'brouillon')]}"/>
+                                attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <field name="partner_id"
-                                attrs="{'readonly': [('state', '!=', 'brouillon')]}"/>
-                            <!-- Le service est déterminé automatiquement depuis le profil du demandeur. -->
+                                attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
+                            <!-- Le service est déterminé automatiquement depuis le profil du
+                            demandeur. -->
                             <field name="service_demandeur_id"
                                 domain="[('active', '=', True)]"
-                                readonly="1"/>
-                            <field name="is_current_user_chef" invisible="1"/>
+                                readonly="1" />
+                            <field name="is_current_user_chef" invisible="1" />
                             <field name="lieu_intervention"
-                                attrs="{'readonly': [('state', '!=', 'brouillon')]}"/>
+                                attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <field name="date_intervention"
-                                attrs="{'readonly': [('state', '!=', 'brouillon')]}"/>
+                                attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <field name="location_id"
-                                attrs="{'readonly': [('state', '!=', 'brouillon')]}"/>
-                            <!-- attrs applique des domaines pour masquer, rendre obligatoire ou verrouiller la destination. -->
+                                attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
+                            <!-- attrs applique des domaines pour masquer, rendre obligatoire ou
+                            verrouiller la destination. -->
                             <field name="location_dest_id"
                                 attrs="{'invisible': [('type_intervention', '!=', 'appro_distant')],
                                         'required': [('type_intervention', '=', 'appro_distant')],
-                                        'readonly': [('state', '!=', 'brouillon')]}"/>
+                                        'readonly': [('state', '!=', 'brouillon')]}" />
                         </group>
                         <group>
-                            <!-- Le type est saisi ; le sens du mouvement et l'indicateur d'écart sont en lecture seule. -->
+                            <!-- Le type est saisi ; le sens du mouvement et l'indicateur d'écart
+                            sont en lecture seule. -->
                             <field name="type_intervention"
-                                attrs="{'readonly': [('state', '!=', 'brouillon')]}"/>
-                            <field name="sens_mouvement" readonly="1"/>
-                            <field name="has_ecart" readonly="1"/>
-                            <field name="picking_retour_cloture_id" readonly="1"/>
+                                attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
+                            <field name="sens_mouvement" readonly="1" />
+                            <field name="has_ecart" readonly="1" />
+                            <field name="picking_retour_cloture_id" readonly="1" />
+                            <!-- Liens et signatures du nouveau retour Basculement.
+                                 Masqués tant qu'ils sont vides : les autres types
+                                 ne voient aucun nouveau champ à l'écran. -->
+                            <field name="picking_retour_id" readonly="1"
+                                attrs="{'invisible': [('picking_retour_id', '=', False)]}" />
+                            <field name="signataire_retour_id" readonly="1"
+                                attrs="{'invisible': [('signataire_retour_id', '=', False)]}" />
+                            <field name="date_confirmation_retour" readonly="1"
+                                attrs="{'invisible': [('date_confirmation_retour', '=', False)]}" />
                         </group>
                     </group>
                     <!-- notebook crée des onglets ; cette page contient les articles de la demande. -->
                     <notebook>
                         <page string="Articles">
-                            <!-- line_ids relie plusieurs lignes d'articles à cette demande (relation One2many). -->
+                            <!-- line_ids relie plusieurs lignes d'articles à cette demande
+                            (relation One2many). -->
                             <field name="line_ids"
                                 attrs="{'readonly': [('state', '!=', 'brouillon')]}">
                                 <tree editable="bottom">
-                                    <!-- parent.location_id transmet l'emplacement du formulaire à la sélection d'article. -->
+                                    <!-- parent.location_id transmet l'emplacement du formulaire à
+                                    la sélection d'article. -->
                                     <field name="product_id"
-                                        context="{'dss_location_id': parent.location_id}"/>
-                                    <field name="qty_standard" readonly="1"/>
-                                    <!-- Champ technique caché utilisé par attrs pour décider si la quantité est modifiable. -->
-                                    <field name="qty_demandee_readonly" invisible="1"/>
-                                    <field name="is_sortie_only" invisible="1"/>
-                                    <field name="is_retour_materiel" invisible="1"/>
+                                        context="{'dss_location_id': parent.location_id}" />
+                                    <field name="qty_standard" readonly="1" />
+                                    <!-- Champ technique caché utilisé par attrs pour décider si la
+                                    quantité est modifiable. -->
+                                    <field name="qty_demandee_readonly" invisible="1" />
+                                    <field name="is_sortie_only" invisible="1" />
+                                    <field name="is_retour_materiel" invisible="1" />
                                     <field name="qty_demandee"
                                         attrs="{'readonly': ['|',
                                             ('qty_demandee_readonly', '=', True),
-                                            ('is_retour_materiel', '=', True)]}"/>
+                                            ('is_retour_materiel', '=', True)]}" />
                                     <!-- Qté sortie : jamais modifiable sur un retour de matériel.
                                          Cette condition sert de valeur par défaut. La vue héritée
                                          dss_request_display_views.xml la remplace par une condition
                                          plus restrictive qui l'inclut explicitement (Magasin ET pas
                                          un retour de matériel) : aucune règle n'est donc perdue. -->
                                     <field name="qty_sortie"
-                                        attrs="{'readonly': [('is_retour_materiel', '=', True)]}"/>
+                                        attrs="{'readonly': [('is_retour_materiel', '=', True)]}" />
                                     <field name="qty_installee"
                                         attrs="{'readonly': ['|',
                                             ('is_sortie_only', '=', True),
-                                            ('is_retour_materiel', '=', True)]}"/>
+                                            ('is_retour_materiel', '=', True)]}" />
                                     <field name="qty_retour"
-                                        attrs="{'readonly': [('is_sortie_only', '=', True)]}"/>
-                                    <field name="motif_ecart" readonly="1"/>
-                                    <field name="observation"/>
+                                        attrs="{'readonly': [('is_sortie_only', '=', True)]}" />
+                                    <field name="motif_ecart" readonly="1" />
+                                    <field name="observation" />
                                 </tree>
                             </field>
                         </page>
@@ -150,11 +229,98 @@
                 </sheet>
                 <!-- Le chatter affiche les abonnés et les messages liés à cette demande. -->
                 <div class="oe_chatter dss_chatter">
-                    <field name="message_follower_ids" widget="mail_followers"/>
-                    <field name="message_ids" widget="mail_thread"/>
+                    <field name="message_follower_ids" widget="mail_followers" />
+                    <field name="message_ids" widget="mail_thread" />
                 </div>
             </form>
-            
+
+        </field>
+    </record>
+
+    <!-- ================================================================= -->
+    <!-- VUE DÉDIÉE À LA SAISIE DU RETOUR D'UN BASCULEMENT                -->
+    <!-- ================================================================= -->
+    <!-- Cette vue autonome évite de modifier edit="0" sur la vue Magasin
+         existante. Elle n'est ouverte que par action_initier_retour(), qui
+         vérifie déjà le type, l'état et le groupe côté serveur. -->
+    <record id="view_dss_request_return_form" model="ir.ui.view">
+        <field name="name">dss.request.return.form</field>
+        <field name="model">dss.request</field>
+        <field name="groups_id" eval="[(6, 0, [ref('dss_v2.group_dss_magasin')])]" />
+        <field name="arch" type="xml">
+            <form edit="1" create="0" delete="0">
+                <header>
+                    <button name="action_confirmer_retour" type="object"
+                        string="Confirmer retour" class="oe_highlight"
+                        attrs="{'invisible': [('state', '!=', 'saisie_retour')]}" />
+                    <field name="state" widget="statusbar"
+                        statusbar_visible="brouillon,valide_chef,valide_magasin,attente_retour,saisie_retour,retour_effectue,cloture" />
+                </header>
+                <sheet>
+                    <div
+                        style="background-color:#eef4fb;border:1px solid #9bbce0;
+                                color:#15365b;padding:10px 14px;border-radius:4px;
+                                margin-bottom:14px;">
+                        <strong>Saisie du retour de matériel</strong><br /> La sortie initiale est
+                        verrouillée. Sur les lignes initiales, seules la quantité retournée et
+                        l'observation sont modifiables. Vous pouvez aussi ajouter un article
+                        supplémentaire au retour. </div>
+                    <div class="oe_title">
+                        <h1>
+                            <field name="name" readonly="1" />
+                        </h1>
+                    </div>
+                    <!-- Tous les champs de l'en-tête restent explicitement en
+                         lecture seule, même lorsque le formulaire est en édition. -->
+                    <group>
+                        <group>
+                            <field name="bci" readonly="1" />
+                            <field name="partner_id" readonly="1" />
+                            <field name="service_demandeur_id" readonly="1" />
+                            <field name="demandeur_id" readonly="1" />
+                            <field name="lieu_intervention" readonly="1" />
+                        </group>
+                        <group>
+                            <field name="type_intervention" readonly="1" />
+                            <field name="date_intervention" readonly="1" />
+                            <field name="location_id" readonly="1" />
+                            <field name="picking_id" readonly="1" />
+                            <field name="date_validation_magasin" readonly="1" />
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Articles et retour">
+                            <!-- default_is_retour_complement ne s'applique qu'aux
+                                 NOUVELLES lignes créées depuis cet écran. Les lignes
+                                 existantes conservent leur valeur False en base. -->
+                            <field name="line_ids"
+                                context="{'default_is_retour_complement': True}">
+                                <tree editable="bottom" create="1" delete="0">
+                                    <field name="is_retour_complement" invisible="1" />
+                                    <!-- Une ligne initiale garde son article verrouillé.
+                                         Une nouvelle ligne doit pouvoir choisir le sien.
+                                         Aucun filtre dss_location_id n'est appliqué :
+                                         le matériel supplémentaire revient du client et
+                                         n'a pas besoin d'être disponible dans le stock source. -->
+                                    <field name="product_id"
+                                        attrs="{'readonly': [('is_retour_complement', '=', False)]}" />
+                                    <field name="qty_standard" readonly="1" />
+                                    <field name="qty_demandee" readonly="1" />
+                                    <field name="qty_sortie" readonly="1" />
+                                    <field name="qty_installee" readonly="1" />
+                                    <field name="qty_retour" />
+                                    <field name="motif_ecart" readonly="1" />
+                                    <field name="observation" />
+                                </tree>
+                            </field>
+                        </page>
+                    </notebook>
+                </sheet>
+                <div class="oe_chatter dss_chatter">
+                    <field name="message_follower_ids" widget="mail_followers" />
+                    <field name="message_ids" widget="mail_thread" />
+                </div>
+            </form>
         </field>
     </record>
 
@@ -164,11 +330,11 @@
         <field name="model">dss.request</field>
         <field name="arch" type="xml">
             <tree default_order="id desc">
-                <field name="name"/>
-                <field name="partner_id"/>
-                <field name="type_intervention"/>
-                <field name="sens_mouvement"/>
-                <field name="state"/>
+                <field name="name" />
+                <field name="partner_id" />
+                <field name="type_intervention" />
+                <field name="sens_mouvement" />
+                <field name="state" />
             </tree>
         </field>
     </record>
@@ -184,21 +350,23 @@
     <record id="view_dss_request_form_readonly" model="ir.ui.view">
         <field name="name">dss.request.form.readonly</field>
         <field name="model">dss.request</field>
-        <field name="inherit_id" ref="view_dss_request_form"/>
+        <field name="inherit_id" ref="view_dss_request_form" />
         <!-- La commande ORM (6, 0, ids) remplace les groupes associés par la liste fournie. -->
-        <field name="groups_id" eval="[(6,0,[
+        <field name="groups_id"
+            eval="[(6,0,[
             ref('dss_v2.group_dss_chef'),
             ref('dss_v2.group_dss_magasin'),
             ref('dss_v2.group_dss_securite'),
-        ])]"/>
+        ])]" />
         <field name="arch" type="xml">
             <form position="attributes">
                 <attribute name="create">0</attribute>
                 <attribute name="edit">0</attribute>
                 <attribute name="delete">0</attribute>
             </form>
-            <!-- XPath sélectionne le bouton par son nom technique et le retire de cette vue héritée. -->
-            <xpath expr="//button[@name='action_soumettre']" position="replace"/>
+            <!-- XPath sélectionne le bouton par son nom technique et le retire de cette vue
+            héritée. -->
+            <xpath expr="//button[@name='action_soumettre']" position="replace" />
         </field>
     </record>
 </odoo>

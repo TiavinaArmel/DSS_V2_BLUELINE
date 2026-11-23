@@ -23,10 +23,10 @@ Le bouton **Modifier Qte** n'est visible qu'à l'état `valide_magasin`. L'actio
 |---|---|
 | `Sortie` | `_generer_mouvement_sortie()` |
 | `Entree` | `_generer_mouvement_entree()` |
-| `Sortie + Entree` | Sortie puis entrée |
+| `Sortie + Entree` | Sortie puis entrée, **sauf Basculement** : sortie seule, puis retour différé |
 | `Transfert` | `_generer_mouvement_transfert()` |
 
-Pour les interventions `nouvelle_installation` et `installation_interne` (sens `Sortie`), le wizard Stock ne permet pas de renseigner `qty_retour`; cette valeur est remise à zéro côté serveur. Les quantités installée et retournée sont déterminées seulement lors de la clôture. Les autres sens suivent le routeur ci-dessus sans changement.
+Pour les interventions `nouvelle_installation` et `installation_interne` (sens `Sortie`), le wizard Stock ne permet pas de renseigner `qty_retour`; cette valeur est remise à zéro côté serveur. Les quantités installée et retournée sont déterminées seulement lors de la clôture. Depuis 2.19, le **Basculement** masque également ce champ dans Modifier Qte et le force à zéro côté serveur : son retour est saisi après la sortie. Les autres sens suivent le routeur ci-dessus sans changement.
 
 Pour `retour_materiel` (sens `Entree`), la demande de retour est préremplie dans le wizard Stock et peut être corrigée. Toute variation, à la hausse ou à la baisse, exige un motif; une quantité négative est refusée côté serveur. Si Stock confirme sans modifier, la quantité demandée est conservée. Les quantités demandée, sortie et installée restent à zéro; le mouvement entrant est généré selon la quantité retournée validée. La clôture ne modifie ensuite plus cette quantité.
 
@@ -34,7 +34,9 @@ Les contrôles de stock, les emplacements et le cycle des pickings sont décrits
 
 ## 4. Effets après le routeur
 
-Si le code de génération ne lève pas d'exception, l'action passe l'état à `approuve`, poste **un seul** message de chatter, génère ou met à jour le PDF du BL (qui ajoute sa propre trace avec la pièce jointe), puis prépare `stock_approval` pour le demandeur.
+Si le code de génération ne lève pas d'exception, l'action passe normalement l'état à `approuve`, poste **un seul** message de chatter, génère ou met à jour le PDF du BL (qui ajoute sa propre trace avec la pièce jointe), puis prépare `stock_approval` pour le demandeur.
+
+Pour un **Basculement**, elle passe à `attente_retour` après la seule sortie. Le BL initial est généré avant toute saisie de retour et n'est pas remplacé. Le courriel `stock_approval`, qui inviterait déjà le demandeur à clôturer, n'est pas envoyé pour ce type.
 
 Le message de validation Stock est une note interne (`subtype="mail.mt_note"`) : `<b>{utilisateur}</b> a validé la demande en tant que <b>Responsable Stock</b> et l'a approuvée définitivement.` La validation Stock et l'approbation finale étaient auparavant deux messages successifs; elles sont désormais regroupées pour n'afficher qu'une trace par clic.
 
@@ -43,6 +45,6 @@ Le message de validation Stock est une note interne (`subtype="mail.mt_note"`) :
 | Repère | À retenir |
 |---|---|
 | État source | `valide_magasin`. |
-| État cible | `approuve`, après les méthodes de mouvement. |
+| État cible | `approuve` en général ; `attente_retour` pour le nouveau circuit Basculement. |
 | PDF | Généré automatiquement après l'approbation. |
 | Sécurité | Aucune transition DSS vers un groupe Sécurité n'est exécutée par cette action. |

@@ -9,6 +9,12 @@ valide_magasin --Rejet--> rejete
 rejete --Renvoi par un Chef--> brouillon
 valide_magasin --Validation Stock + mouvements + BL--> approuve
 approuve --Cloture--> cloture
+
+# Basculement client uniquement, depuis 2.19
+valide_magasin --Sortie initiale + BL--> attente_retour
+attente_retour --Initier retour--> saisie_retour
+saisie_retour --Confirmer retour + picking entrant--> retour_effectue
+retour_effectue --Clôture par le Magasin--> cloture
 ```
 
 Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le parcours DSS séparé ajouté à `stock.picking` est décrit dans [l'intégration Stock](../06-integrations/00-stock.md).
@@ -20,7 +26,10 @@ Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le par
 | `brouillon` | Brouillon | État par défaut et destination du renvoi par un Chef. |
 | `valide_chef` | Validation Chef | Attente de l'action Chef. |
 | `valide_magasin` | Validation Stock | Attente de l'action Magasin. |
-| `approuve` | Approuvé | État après le routeur de mouvements et avant clôture. |
+| `attente_retour` | En attente de retour | Basculement : sortie terminée, retour pas encore initié. |
+| `saisie_retour` | Saisie du retour | Basculement : quantités retournées et observations modifiables par le Magasin. |
+| `retour_effectue` | Retour effectué | Basculement : transfert entrant terminé, clôture Magasin possible. |
+| `approuve` | Approuvé | État après le routeur de mouvements et avant clôture pour les autres interventions et les anciens Basculements. |
 | `cloture` | Clôturé | État assigné par le wizard de clôture. |
 | `rejete` | Rejeté | État assigné par l'action de rejet. |
 
@@ -30,7 +39,11 @@ Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le par
 |---|---|---|---|
 | `brouillon` | `valide_chef` | `action_soumettre()` | Champs de soumission et au moins une ligne; pas de contrôle explicite de l'état initial. |
 | `valide_chef` | `valide_magasin` | `action_valider_chef()` | Vérifie l'état `valide_chef`. |
-| `valide_magasin` | `approuve` | `action_valider_magasin()` | Vérifie l'état et exécute les mouvements avant d'approuver. |
+| `valide_magasin` | `approuve` | `action_valider_magasin()` | Autres interventions et anciens Basculements : vérifie l'état et exécute les mouvements avant d'approuver. |
+| `valide_magasin` | `attente_retour` | `action_valider_magasin()` | Basculement : crée uniquement la sortie et remet le retour anticipé à zéro. |
+| `attente_retour` | `saisie_retour` | `action_initier_retour()` | Exige le type Basculement et le groupe Magasin; ouvre la vue de retour dédiée. |
+| `saisie_retour` | `retour_effectue` | `action_confirmer_retour()` | Contrôle les quantités, crée le picking entrant et conserve acteur/date dans les champs de signature. |
+| `retour_effectue` | `cloture` | `action_cloturer_basculement()` | Exige un picking de retour terminé et le groupe Magasin. |
 | `valide_chef` ou `valide_magasin` | `rejete` | `action_rejeter()` | `_check_rejet_access()` vérifie l'état **et** le rôle : Chef du service à l'étape Chef, groupe Magasin à l'étape Stock. Tout autre état est refusé. |
 | `rejete` | `brouillon` | `action_renvoyer_demandeur()` | Vérifie l'état et le groupe Chef. |
 | `approuve` | `cloture` | `DssClotureWizard.action_confirmer()` | Clôture normale par le demandeur d'origine ou exceptionnelle par le Chef avec motif; état et acteur vérifiés côté serveur. |
@@ -43,7 +56,7 @@ Le rejet conserve son motif dans `motif_rejet`. Le renvoi retourne l'état à `b
 
 | Repère | À retenir |
 |---|---|
-| Parcours nominal | Brouillon -> Chef -> Stock -> approuvé -> clôturé. |
+| Parcours nominal | Brouillon -> Chef -> Stock -> approuvé -> clôturé ; Basculement : Stock -> attente retour -> saisie -> retour effectué -> clôturé par le Magasin. |
 | Rejet | Depuis les boutons Chef ou Magasin, puis renvoi éventuel au brouillon par un Chef. |
 | Étape sécurité | Absente du workflow `dss.request`. |
 | Sources | [`dss_request.py`](../../models/dss_request.py), [`dss_request_workflow.py`](../../models/dss_request_workflow.py), wizards dans `models/`. |

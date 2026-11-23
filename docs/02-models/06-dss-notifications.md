@@ -34,7 +34,7 @@ Sans destinataire valide ou sans template, la méthode n'enfile pas de courriel.
 
 ## 6. Évolution du workflow de clôture
 
-- Après l'approbation Stock (`stock_approval`), le demandeur et le groupe Chef sont informés que la DSS peut être clôturée.
+- Après l'approbation Stock (`stock_approval`), le demandeur et le groupe Chef sont informés que la DSS peut être clôturée. Depuis 2.19, cet événement n'est pas émis pour un Basculement à `attente_retour` : sa clôture n'est possible qu'après confirmation du retour par le Magasin.
 - Après la clôture (`closure`), le Chef, le Magasin et le demandeur sont informés.
 - La clôture normale est réalisée par le demandeur d'origine.
 - Le Chef dispose d'une clôture exceptionnelle, ouverte par une action distincte et exigeant un motif.

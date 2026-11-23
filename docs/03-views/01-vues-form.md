@@ -11,14 +11,20 @@ La vue `view_dss_request_form` déclare un formulaire de `dss.request` avec quat
 | Soumettre | Aucun groupe explicite | `state == brouillon` | `action_soumettre` |
 | Valider Chef | DSS / Chef (attribut `groups` direct sur le bouton) | `state == valide_chef` | `action_open_wizard_chef` |
 | Rejeter | DSS / Chef (attribut `groups` direct sur le bouton) | `state == valide_chef` | `action_open_wizard_rejeter` |
-| Cloturer | DSS / Chef (attribut `groups` direct sur le bouton) | `state == approuve` | `action_open_wizard_cloture` |
+| Cloturer | DSS / Demandeur | `state == approuve` | `action_open_wizard_cloture` |
+| Clôture exceptionnelle | DSS / Chef | `state == approuve` | `action_open_wizard_cloture_exception` |
 | Valider Stock | DSS / Magasin (attribut `groups` direct sur le bouton) | `state == valide_magasin` | `action_open_wizard_stock` |
 | Rejeter | DSS / Magasin (attribut `groups` direct sur le bouton) | `state == valide_magasin` | `action_open_wizard_rejeter` |
-| Modifier Qte | DSS / Magasin (attribut `groups` direct sur le bouton) | Masqué seulement si `state == approuve` | `action_open_modifier_qte_sortie` |
+| Modifier Qte | DSS / Magasin | `state == valide_magasin` | `action_open_modifier_qte_sortie` |
+| Initier retour | DSS / Magasin | Basculement à `attente_retour` | `action_initier_retour` |
+| Saisir retour | DSS / Magasin | Basculement à `saisie_retour` | `action_initier_retour` |
+| Confirmer retour | DSS / Magasin | Basculement à `saisie_retour` | `action_confirmer_retour` |
+| Bon de retour | DSS / Magasin | Basculement à `retour_effectue` ou `cloture`, avec `picking_retour_id` | `action_imprimer_bon_retour` |
+| Clôturer | DSS / Magasin | Basculement à `retour_effectue` | `action_cloturer_basculement` |
 | Bon de Livraison | DSS / Magasin (attribut `groups` direct sur le bouton) | `state == approuve` | `action_imprimer_bon_livraison` |
 | Renvoyer au demandeur | DSS / Chef | `state == rejete` | `action_renvoyer_demandeur` |
 
-Le champ `state` est rendu avec le widget `statusbar` et expose les étapes visibles `brouillon`, `valide_chef`, `valide_magasin`, `approuve`, `cloture`. L'état `rejete` n'est pas dans `statusbar_visible`.
+Le champ `state` est rendu avec le widget `statusbar`. Les autres interventions et les anciens Basculements exposent `brouillon`, `valide_chef`, `valide_magasin`, `approuve`, `cloture`. Le nouveau Basculement affiche `attente_retour`, `saisie_retour` et `retour_effectue` avant la clôture. L'état `rejete` reste hors du parcours linéaire.
 
 Les actions Chef et Magasin sont des boutons directs du `<header>`; aucun `<span>` ne les enveloppe. Les droits de groupe sont définis bouton par bouton avec `groups`, tout en conservant leur ordre, leurs conditions `attrs` et leurs classes CSS. Ce choix évite de dépendre du traitement d'un élément conteneur non standard dans l'en-tête de certaines versions ou personnalisations Odoo.
 
@@ -36,6 +42,8 @@ Les actions Chef et Magasin sont des boutons directs du `<header>`; aucun `<span
 | Rejet | Depuis 2.18, un bandeau rouge conditionnel (`state = rejete`) s'affiche en haut du formulaire. La barre d'état ne peut pas représenter un rejet : ce n'est pas une étape du parcours, et Odoo exclut de la même façon son propre état `cancel`. |
 
 Une vue héritée réservée aux groupes Chef, Magasin et Sécurité désactive `create`, `edit`, `delete` et retire le bouton Soumettre. Ces paramètres d'interface ne remplacent pas les ACL serveur.
+
+Depuis 2.19, `view_dss_request_return_form` est une vue autonome réservée au Magasin. Ouverte par `action_initier_retour()`, elle permet l'édition contrôlée du retour sans desserrer le formulaire standard : en-tête readonly, lignes initiales limitées à `qty_retour` et `observation`, ajout de lignes supplémentaires marquées `is_retour_complement`.
 
 ## 4. Fiche de mémorisation
 

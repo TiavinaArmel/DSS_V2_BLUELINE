@@ -40,7 +40,7 @@ Le manifeste déclare des tests de notifications, d'emplacements, de services, d
 | `test_appro_distant_closure_rejects_quantity_above_transfer` | Une quantité supérieure à `qty_sortie` est refusée et l'état reste `approuve`. |
 | `test_appro_distant_stock_wizard_defers_return_to_closure` | Le wizard Stock met `qty_retour` à zéro pour un approvisionnement distant; le retour se décide à la clôture. |
 | `test_depannage_stock_wizard_defers_return_to_closure` | Le wizard Stock met `qty_retour` à zéro pour un dépannage : l'entrée est reportée à la clôture. |
-| `test_basculement_keeps_manual_quantities_at_stock` | Le basculement conserve la saisie manuelle au Stock (drapeau `is_sortie_only` faux). |
+| `test_basculement_defers_return_until_after_stock` | Le Basculement ne saisit plus son retour dans le wizard de sortie ; le drapeau `is_sortie_only` reste faux. |
 | `test_depannage_closure_defaults_to_all_installed` | Un dépannage clôturé sans modification préremplit `qty_installee = qty_sortie` et ne crée aucun retour. |
 | `test_depannage_closure_return_creates_incoming_picking` | Un retour positif de dépannage crée un picking `incoming` vers `location_id`, terminé, avec la quantité retournée. |
 | `test_depannage_closure_can_use_return_as_the_input` | Saisir le retour calcule la quantité installée complémentaire du dépannage. |
@@ -97,6 +97,30 @@ Le fichier [`tests/test_dss_security.py`](../../tests/test_dss_security.py) vér
 | `test_approval_wizard_method_is_removed` | `action_open_wizard_approuver()` a disparu de `dss.request` (2.17). |
 | `test_approval_wizard_model_is_still_absent` | Le modèle `dss.validation.approuver.wizard`, jamais écrit, n'est pas réapparu (2.17). |
 
+## 2 quinquies. Tests du retour Basculement (version 2.19)
+
+[`tests/test_dss_basculement_retour.py`](../../tests/test_dss_basculement_retour.py) couvre le nouveau circuit sans modifier les anciennes DSS.
+
+| Test | Contrôle vérifié |
+|---|---|
+| `test_stock_validation_defers_basculement_return` | La validation Stock crée uniquement la sortie et passe à `attente_retour` |
+| `test_initier_retour_opens_dedicated_view_once` | L'initiation ouvre la vue dédiée et sa répétition ne duplique pas la trace |
+| `test_return_confirmation_creates_real_moves_and_preserves_output` | Le picking entrant est terminé, contient les deux articles, conserve la sortie et enregistre le signataire/date |
+| `test_confirmation_requires_positive_return` | Au moins une quantité positive est obligatoire |
+| `test_initial_return_cannot_exceed_output` | Une ligne initiale est plafonnée par `qty_sortie` |
+| `test_second_confirmation_cannot_duplicate_picking` | Une seconde confirmation est refusée |
+| `test_requester_and_chef_cannot_manage_return_or_close` | Demandeur et Chef sans groupe Magasin sont refusés |
+| `test_magasin_can_close_after_return_and_lines_stay_locked` | La clôture Magasin et le verrouillage final fonctionnent |
+| `test_initial_quantities_are_server_protected_during_return` | La sortie initiale ne peut pas être réécrite pendant le retour |
+| `test_legacy_approved_basculement_keeps_old_closure` | Une ancienne DSS `approuve` conserve le wizard du demandeur |
+| `test_return_header_is_readonly_but_one2many_save_works` | La sauvegarde One2many fonctionne, mais l'en-tête reste protégé contre les écritures RPC |
+| `test_return_complement_flag_cannot_be_falsified` | Le marqueur de complément est forcé/refusé contre les appels RPC |
+| `test_tiny_residual_quantity_does_not_create_a_move` | La même précision écarte un résidu de 0.001 du stock et du rapport |
+| `test_qweb_report_has_both_sections_and_original_is_unchanged` | `get_html` rend réellement les deux sections sans modifier le template original |
+| `test_qweb_report_repeats_preconditions_on_direct_render` | Le rendu direct répète les contrôles d'état et de rôle |
+
+Le test de validation Stock neutralise uniquement la génération PDF, car `wkhtmltopdf` n'est pas une dépendance du scénario de workflow. Le test du transfert de retour utilise de vrais `stock.picking` et `stock.move`, sans écriture directe de `stock.quant`.
+
 ## 3. Mode opératoire d'exécution
 
 ### 3.1 Préparer une base de test
@@ -128,9 +152,9 @@ python odoo-bin -c odoo.conf -d DSS_V2_TEST -u dss_v2 --test-enable --stop-after
 
 ### 3.4 Portée réelle de l'exécution
 
-- Les tests couvrent les notifications, la sécurité, les quantités, la clôture, les services, les emplacements et les garde-fous. Ils **ne couvrent pas** le rendu PDF, les e-mails réellement envoyés ni les vues.
+- Les tests couvrent les notifications, la sécurité, les quantités, la clôture, les services, les emplacements, les garde-fous et le nouveau retour Basculement. Ils **ne certifient pas** le rendu visuel PDF, les e-mails réellement envoyés ni toutes les interactions du client Web.
 - Aucun courriel réel n'est envoyé : toutes les adresses utilisent le domaine réservé `.invalid`.
-- La clé `"tests"` du manifeste est **informative** : Odoo 10 découvre automatiquement les fichiers du dossier `tests/`, elle n'a aucun effet d'exécution.
+- La clé `"tests"` du manifeste est **informative**. Sous Odoo 10, les suites doivent aussi être importées dans [`tests/__init__.py`](../../tests/__init__.py) pour être découvertes par le chargeur Python ; les tests Basculement, sécurité et garde-fous y sont désormais importés.
 - Le résultat n'est valable que pour l'environnement ciblé : une exécution locale ne certifie pas la base de production.
 
 ## 3 bis. Incident Unicode du wizard de quantités

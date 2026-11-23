@@ -52,6 +52,12 @@ class DssRequest(models.Model):
             ("brouillon", "Brouillon"),
             ("valide_chef", "Validation Chef"),
             ("valide_magasin", "Validation Stock"),
+            # Ces trois états ne sont utilisés que par le nouveau circuit
+            # « Basculement client ». Les autres interventions continuent de
+            # passer directement de valide_magasin à approuve.
+            ("attente_retour", u"En attente de retour"),
+            ("saisie_retour", u"Saisie du retour"),
+            ("retour_effectue", u"Retour effectué"),
             ("approuve", u"Approuvé"),
             ("cloture", u"Clôturé"),
             ("rejete", u"Rejeté"),
@@ -102,6 +108,27 @@ class DssRequest(models.Model):
     picking_retour_cloture_id = fields.Many2one(
         "stock.picking",
         string="Mouvement de retour à la clôture",
+        readonly=True,
+        copy=False,
+    )
+    # Le Basculement possède un lien distinct pour son retour intermédiaire.
+    # picking_id conserve ainsi le transfert de sortie initiale : l'ancienne
+    # méthode _generer_mouvement_entree() l'écrasait avec le transfert entrant.
+    picking_retour_id = fields.Many2one(
+        "stock.picking",
+        string="Mouvement de retour du basculement",
+        readonly=True,
+        copy=False,
+    )
+    # Identité et horodatage exigés pour la zone de signature du bon de retour.
+    signataire_retour_id = fields.Many2one(
+        "res.users",
+        string="Retour confirmé par",
+        readonly=True,
+        copy=False,
+    )
+    date_confirmation_retour = fields.Datetime(
+        string="Date de confirmation du retour",
         readonly=True,
         copy=False,
     )
@@ -293,10 +320,70 @@ class DssRequest(models.Model):
             {"state": new_state}
         )
 
+    def _check_basculement_return_readonly(self, vals):
+        """Protège l'en-tête DSS pendant le nouveau retour Basculement.
+
+        La vue est readonly, mais un appel RPC pourrait sinon modifier le
+        client, l'emplacement ou le type après la sortie. Seuls les chemins
+        techniques du workflow et la saisie des lignes sont autorisés.
+        """
+        # Le superutilisateur reste disponible pour maintenance et tests.
+        if self.env.uid == SUPERUSER_ID:
+            return
+        protected_states = (
+            "attente_retour",
+            "saisie_retour",
+            "retour_effectue",
+            "cloture",
+        )
+        for request in self:
+            if (
+                request.type_intervention != "basculement"
+                or request.state not in protected_states
+            ):
+                continue
+
+            # _dss_set_state() ajoute cette clé uniquement pour les transitions
+            # du workflow. Le garde-fou state existant est appliqué ensuite.
+            if set(vals) == set(("state",)) and self.env.context.get(
+                "dss_workflow_write"
+            ):
+                continue
+            # Odoo peut enregistrer la date du dernier message du chatter.
+            if set(vals) <= set(("message_last_post",)):
+                continue
+            if (
+                request.state == "saisie_retour"
+                and self.env.user.has_group("dss_v2.group_dss_magasin")
+            ):
+                # C'est le chemin utilisé par la vue de retour lors de Save.
+                # Les commandes de ligne sont ensuite contrôlées une par une
+                # dans dss.request.line.create()/write().
+                if set(vals) <= set(("line_ids",)):
+                    continue
+                # Seule action_confirmer_retour() ajoute ce contexte après ses
+                # contrôles de quantités et la création du picking.
+                if self.env.context.get("dss_return_confirmation") and set(
+                    vals
+                ) <= set((
+                    "picking_retour_id",
+                    "signataire_retour_id",
+                    "date_confirmation_retour",
+                )):
+                    continue
+            raise AccessError(
+                u"Pendant le retour d'un Basculement, la fiche principale est "
+                u"en lecture seule. Seules les données de retour autorisées "
+                u"peuvent être modifiées par le Magasin."
+            )
+
     @api.multi
     def write(self, vals):
         """Réserve le service aux admins et trace les corrections après soumission."""
         vals = dict(vals)
+        # Avant toute écriture métier, verrouille l'en-tête des nouveaux
+        # Basculements pendant leur retour. Les autres types ne sont pas filtrés.
+        self._check_basculement_return_readonly(vals)
         # ------------------------------------------------------------------
         # GARDE-FOU DU WORKFLOW
         # L'état d'une demande ne se modifie que par les boutons du circuit.

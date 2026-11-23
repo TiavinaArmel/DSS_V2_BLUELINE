@@ -13,7 +13,7 @@ Les boutons « Rejeter » apparaissent au Chef à l'état `valide_chef` et au Ma
 
 Le motif de rejet provient d'une saisie libre : il passe par `html_escape()` avant l'injection HTML, puis ses retours à la ligne sont convertis en `<br/>`. Le nom de l'utilisateur est échappé de la même manière. Sans ce traitement, un motif contenant `<`, `>` ou `&` cassait l'affichage du message.
 
-`action_rejeter()` n'applique pas de contrôle serveur de l'état de départ. La visibilité des boutons ne suffit pas à empêcher un appel direct de cette méthode dans un autre contexte.
+`action_rejeter()` appelle `_check_rejet_access()` : seuls le Chef assigné à l'étape Chef et le groupe Magasin à l'étape Stock peuvent rejeter. Les autres états sont refusés côté serveur.
 
 ## 2. Renvoi au demandeur
 
@@ -32,7 +32,12 @@ La quantité saisie doit être comprise entre zéro et `qty_sortie`; le contrôl
 
 Pour le **dépannage**, cela déplace l'entrée de stock à la clôture : à la validation Stock, seule la sortie est générée, puis l'entrée est créée à partir de la quantité retournée saisie par le demandeur. Aucun second mouvement n'est produit par une autre étape.
 
-Pour le `basculement`, les valeurs installée/retour conservent le comportement antérieur : elles restent saisies manuellement dans le wizard, sans calcul complémentaire. L'indicateur d'écart des interventions à clôture calculée compare le total installé + retourné à la quantité demandée.
+Pour le **Basculement**, deux cas coexistent depuis 2.19 :
+
+- les DSS déjà `approuve` ou `cloture` avant l'évolution conservent le wizard et leurs mouvements historiques ;
+- les nouvelles validations Stock passent par `attente_retour`, `saisie_retour` puis `retour_effectue`. Le Magasin confirme le retour réel et appelle ensuite `action_cloturer_basculement()` : le demandeur et le Chef sans groupe Magasin ne peuvent pas effectuer cette clôture.
+
+L'indicateur d'écart des interventions à clôture calculée compare le total installé + retourné à la quantité demandée.
 
 ### Retour de matériel
 
@@ -54,8 +59,9 @@ Le wizard vérifie côté serveur que la demande est encore à l'état `approuve
 
 | Repère | À retenir |
 |---|---|
-| Rejet | Motif obligatoire dans le wizard; garde-fou d'état absent dans `action_rejeter()`. |
+| Rejet | Motif obligatoire dans le wizard; état et rôle contrôlés par `_check_rejet_access()`. |
 | Renvoi | Chef seulement, état `rejete` vérifié côté serveur. |
 | Clôture sortie seule | `qty_installee + qty_retour = qty_sortie`; un retour positif crée un transfert entrant à la clôture. |
 | Clôture retour matériel | Confirmation uniquement; conserve la quantité validée au Stock, sans réécriture ni nouveau mouvement. |
+| Clôture Basculement | Nouveau circuit : réservée au Magasin après un picking de retour terminé ; anciennes DSS approuvées inchangées. |
 | Sources | [`dss_rejet_wizard.py`](../../models/dss_rejet_wizard.py), [`dss_cloture_wizard.py`](../../models/dss_cloture_wizard.py), [`dss_request_workflow.py`](../../models/dss_request_workflow.py). |

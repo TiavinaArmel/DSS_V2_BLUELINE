@@ -304,11 +304,23 @@ class DssRequestWorkflow(models.Model):
             rec.signataire_magasin_id = self.env.user
             rec.date_validation_magasin = fields.Datetime.now()
 
+            # Depuis le nouveau circuit Basculement, le retour est saisi après
+            # la sortie. Une valeur éventuellement présente sur une ancienne
+            # demande en préparation est donc remise à zéro AVANT le calcul des
+            # écarts. L'état est encore valide_magasin : la protection des
+            # lignes propres aux états de retour ne bloque pas cette écriture.
+            if rec.type_intervention == "basculement":
+                rec.line_ids.write({"qty_retour": 0.0})
+
             # Prépare les quantités et calcule l'écart avant le mouvement.
             rec._prepare_quantities_before_stock_validation()
 
-            # Le sens du mouvement sélectionne le traitement de sortie, entrée ou transfert.
-            if rec.sens_mouvement == "Sortie":
+            # Un Basculement ne crée ici QUE sa sortie. Son entrée sera créée
+            # par action_confirmer_retour(), après saisie effective du retour.
+            # Tous les autres types conservent exactement le routage existant.
+            if rec.type_intervention == "basculement":
+                rec._generer_mouvement_sortie()
+            elif rec.sens_mouvement == "Sortie":
                 rec._generer_mouvement_sortie()
             elif rec.sens_mouvement == "Entree":
                 rec._generer_mouvement_entree()
@@ -318,23 +330,230 @@ class DssRequestWorkflow(models.Model):
             elif rec.sens_mouvement == "Transfert":
                 rec._generer_mouvement_transfert()
 
-            # Une seule trace de chatter pour la validation Stock et l'approbation
-            # finale : deux messages successifs pour un seul clic rendaient la fiche
-            # difficile à lire.
             # _dss_set_state() est le passage obligé : write() refuse une
-            # écriture directe du champ state.
-            rec._dss_set_state("approuve")
-            rec.message_post(
-                body=(
+            # écriture directe du champ state. Le Basculement n'est pas encore
+            # approuvé : son magasinier doit maintenant enregistrer le retour.
+            is_basculement = rec.type_intervention == "basculement"
+            rec._dss_set_state(
+                "attente_retour" if is_basculement else "approuve"
+            )
+            if is_basculement:
+                message = (
+                    u"<b>%s</b> a validé la <b>sortie initiale</b> en tant que "
+                    u"<b>Responsable Stock</b>. La demande est maintenant "
+                    u"<b>en attente de retour</b>."
+                ) % html_escape(self.env.user.name)
+            else:
+                message = (
                     u"<b>%s</b> a validé la demande en tant que "
                     u"<b>Responsable Stock</b> et l'a approuvée définitivement."
+                ) % html_escape(self.env.user.name)
+            rec.message_post(body=message, subtype="mail.mt_note")
+            # Produit le bon de livraison initial avant toute saisie du retour.
+            rec._generer_bon_livraison()
+            # Pour un Basculement, l'ancien courriel « vous pouvez clôturer »
+            # serait faux : il n'est donc pas envoyé à cette étape.
+            if not is_basculement:
+                rec._dss_notify_stock_approval()
+
+    # ------------------------------------------------------------------
+    # RETOUR DE MATÉRIEL DU BASCULEMENT CLIENT
+    # ------------------------------------------------------------------
+    def _check_basculement_return_access(self, expected_states):
+        """Contrôle le type, l'étape et le rôle pour le retour Basculement."""
+        self.ensure_one()
+        if self.type_intervention != "basculement":
+            raise ValidationError(
+                u"Cette action est réservée à une intervention de type "
+                u"Basculement client."
+            )
+        if self.state not in expected_states:
+            raise ValidationError(
+                u"Le retour du Basculement ne peut pas être traité dans "
+                u"l'état actuel de la demande."
+            )
+        # Le groupe est revérifié côté serveur : masquer le bouton dans la vue
+        # ne protège pas contre un appel RPC direct à cette méthode.
+        if self.env.uid != SUPERUSER_ID and not self.env.user.has_group(
+            "dss_v2.group_dss_magasin"
+        ):
+            raise AccessError(
+                u"Seul un utilisateur du groupe DSS / Magasin peut traiter "
+                u"le retour d'un Basculement client."
+            )
+
+    def _action_open_main_form(self):
+        """Rouvre la fiche DSS standard, sans conserver le mode édition."""
+        self.ensure_one()
+        view = self.env.ref("dss_v2.view_dss_request_form")
+        context = dict(self.env.context)
+        context["form_view_initial_mode"] = "view"
+        return {
+            "type": "ir.actions.act_window",
+            "name": self.name,
+            "res_model": "dss.request",
+            "view_mode": "form",
+            "views": [(view.id, "form")],
+            "res_id": self.id,
+            "target": "current",
+            "context": context,
+        }
+
+    def _action_open_return_form(self):
+        """Ouvre la vue dédiée où seules les données de retour sont éditables."""
+        self.ensure_one()
+        view = self.env.ref("dss_v2.view_dss_request_return_form")
+        context = dict(self.env.context)
+        # Cette clé de contexte demande au client Web Odoo 10 d'ouvrir le
+        # formulaire en édition. La vue reste en lecture seule pour l'en-tête ;
+        # seuls les champs autorisés des lignes sont modifiables.
+        context["form_view_initial_mode"] = "edit"
+        return {
+            "type": "ir.actions.act_window",
+            "name": u"Retour de matériel - %s" % self.name,
+            "res_model": "dss.request",
+            "view_mode": "form",
+            "views": [(view.id, "form")],
+            "res_id": self.id,
+            "target": "current",
+            "context": context,
+        }
+
+    @api.multi
+    def action_initier_retour(self):
+        """Passe en saisie du retour, ou rouvre une saisie déjà initiée."""
+        self.ensure_one()
+        self._check_basculement_return_access(
+            ("attente_retour", "saisie_retour")
+        )
+        if self.state == "attente_retour":
+            self._dss_set_state("saisie_retour")
+            self.message_post(
+                body=(
+                    u"<b>%s</b> a initié le retour de matériel. La sortie "
+                    u"initiale est verrouillée ; la quantité retournée et "
+                    u"l'observation peuvent maintenant être renseignées."
                 ) % html_escape(self.env.user.name),
                 subtype="mail.mt_note",
             )
-            # Produit le PDF du bon de livraison après la validation du stock.
-            rec._generer_bon_livraison()
-            # Notifie les destinataires de l'approbation finale du stock.
-            rec._dss_notify_stock_approval()
+        # Un second appel à l'état saisie_retour ne change rien et ne crée
+        # aucun doublon : il rouvre simplement l'écran de saisie.
+        return self._action_open_return_form()
+
+    @api.multi
+    def action_confirmer_retour(self):
+        """Valide les quantités et enregistre le vrai transfert de retour."""
+        self.ensure_one()
+        self._check_basculement_return_access(("saisie_retour",))
+
+        lignes_retour = []
+        for line in self.line_ids:
+            # Les contraintes de ligne refusent déjà les nombres négatifs, mais
+            # ce contrôle métier utilise la même précision que le reste du module.
+            if float_compare(
+                line.qty_retour, 0.0, precision_digits=2
+            ) < 0:
+                raise ValidationError(
+                    u"La quantité retournée ne peut pas être négative pour %s."
+                    % line.product_id.name
+                )
+            if float_compare(
+                line.qty_retour, 0.0, precision_digits=2
+            ) <= 0:
+                # Une ligne laissée à zéro ne produit aucun mouvement.
+                continue
+            if (
+                not line.is_retour_complement
+                and float_compare(
+                    line.qty_retour,
+                    line.qty_sortie,
+                    precision_digits=2,
+                ) > 0
+            ):
+                raise ValidationError(
+                    u"La quantité retournée pour %s (%s) ne peut pas dépasser "
+                    u"la quantité sortie (%s)."
+                    % (
+                        line.product_id.name,
+                        line.qty_retour,
+                        line.qty_sortie,
+                    )
+                )
+            # Une ligne supplémentaire n'a volontairement pas de plafond : elle
+            # correspond à du matériel qui ne figurait pas dans la sortie.
+            lignes_retour.append(line)
+
+        if not lignes_retour:
+            raise ValidationError(
+                u"Veuillez renseigner au moins une quantité retournée "
+                u"strictement positive avant de confirmer."
+            )
+
+        # Cette méthode crée et termine un stock.picking Odoo avec ses
+        # stock.move. Elle ne modifie jamais directement les stock.quant.
+        picking = self._generer_mouvement_retour_basculement(lignes_retour)
+        # Le contexte identifie l'écriture technique autorisée après création
+        # du picking ; l'en-tête reste readonly pour tout autre appel.
+        self.with_context(dss_return_confirmation=True).write({
+            "picking_retour_id": picking.id,
+            "signataire_retour_id": self.env.user.id,
+            "date_confirmation_retour": fields.Datetime.now(),
+        })
+        self._dss_set_state("retour_effectue")
+
+        recap = []
+        for line in lignes_retour:
+            suffixe = (
+                u" (article supplémentaire)"
+                if line.is_retour_complement
+                else u""
+            )
+            recap.append(
+                u"\u2022 %s%s : quantité retournée %s"
+                % (
+                    html_escape(line.product_id.name or ""),
+                    suffixe,
+                    line.qty_retour,
+                )
+            )
+        self.message_post(
+            body=(
+                u"<b>%s</b> a confirmé le retour de matériel.<br/>"
+                u"Transfert Odoo : <b>%s</b><br/>%s"
+            ) % (
+                html_escape(self.env.user.name),
+                html_escape(picking.name or ""),
+                u"<br/>".join(recap),
+            ),
+            subtype="mail.mt_note",
+        )
+        return self._action_open_main_form()
+
+    @api.multi
+    def action_cloturer_basculement(self):
+        """Clôture le Basculement, uniquement après son retour effectué."""
+        self.ensure_one()
+        self._check_basculement_return_access(("retour_effectue",))
+        if (
+            not self.picking_retour_id
+            or self.picking_retour_id.state != "done"
+        ):
+            raise ValidationError(
+                u"La clôture exige un mouvement de retour Odoo terminé."
+            )
+
+        self._dss_set_state("cloture")
+        self.message_post(
+            body=(
+                u"<b>%s</b> a clôturé la demande de Basculement client "
+                u"après confirmation du retour de matériel."
+            ) % html_escape(self.env.user.name),
+            subtype="mail.mt_note",
+        )
+        # Réutilise la notification de clôture existante, sans créer un second
+        # circuit d'e-mails. Les anciens wizards restent réservés à approuve.
+        self._dss_notify_closure()
+        return self._action_open_main_form()
 
     @api.multi
     def action_rejeter(self):

@@ -21,7 +21,9 @@
 
 Le code effectue une recherche `limit=1` par code de picking; il ne filtre pas la recherche sur un entrepôt ou une société dans les méthodes présentées.
 
-Pour les interventions `nouvelle_installation`, `installation_interne`, `depannage` **et `appro_distant`**, la quantité retournée est déterminée à la clôture, et non au wizard de quantités Stock. Un picking est alors créé uniquement pour les articles dont `qty_retour > 0` : depuis l'emplacement client du partenaire (ou l'emplacement client standard) vers l'emplacement source original `request.location_id` pour les sorties et le dépannage, et de l'emplacement destination `location_dest_id` vers `request.location_id` pour un approvisionnement distant, avec un type de picking `internal`. Son lien est enregistré dans `picking_retour_cloture_id`; les articles et leur emplacement d'origine sont aussi inscrits dans le chatter et l'e-mail de clôture. Le `basculement` conserve le routeur Stock existant et sa saisie manuelle.
+Pour les interventions `nouvelle_installation`, `installation_interne`, `depannage` **et `appro_distant`**, la quantité retournée est déterminée à la clôture, et non au wizard de quantités Stock. Un picking est alors créé uniquement pour les articles dont `qty_retour > 0` : depuis l'emplacement client du partenaire (ou l'emplacement client standard) vers l'emplacement source original `request.location_id` pour les sorties et le dépannage, et de l'emplacement destination `location_dest_id` vers `request.location_id` pour un approvisionnement distant, avec un type de picking `internal`. Son lien est enregistré dans `picking_retour_cloture_id`; les articles et leur emplacement d'origine sont aussi inscrits dans le chatter et l'e-mail de clôture.
+
+Depuis 2.19, le `basculement` suit un retour intermédiaire distinct : sortie seule à la validation Stock, puis `_generer_mouvement_retour_basculement()` après saisie effective. Ce picking `incoming` va de l'emplacement client vers `location_id` et son lien est enregistré dans `picking_retour_id`, sans écraser la sortie `picking_id`.
 
 ## 3. Contrôle de stock et cycle
 

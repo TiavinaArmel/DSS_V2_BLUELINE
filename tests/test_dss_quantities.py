@@ -349,8 +349,8 @@ class TestDssQuantities(common.TransactionCase):
         self.assertEqual(default_line["qty_retour"], 0.0)
         self.assertEqual(default_line["qty_retour_initiale"], 0.0)
 
-    def test_basculement_keeps_manual_quantities_at_stock(self):
-        """Le basculement conserve la saisie manuelle des quantités au Stock."""
+    def test_basculement_defers_return_until_after_stock(self):
+        """Le Basculement ne saisit plus son retour dans le wizard de sortie."""
         request, line = self._request_with_line()
         request.type_intervention = "basculement"
         line.qty_retour = 4.0
@@ -360,8 +360,11 @@ class TestDssQuantities(common.TransactionCase):
         ).default_get(["request_id", "line_ids"])
         default_line = defaults["line_ids"][0][2]
 
+        # La règle de clôture calculée ne change pas ; seul le retour anticipé
+        # du wizard est désormais différé vers le nouveau circuit Basculement.
         self.assertFalse(default_line["is_sortie_only"])
-        self.assertEqual(default_line["qty_retour"], 4.0)
+        self.assertEqual(default_line["qty_retour"], 0.0)
+        self.assertEqual(default_line["qty_retour_initiale"], 0.0)
 
     # ------------------------------------------------------------------
     # Contrôle des quantités (version 2.15 - point I1)

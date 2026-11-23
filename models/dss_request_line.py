@@ -1,12 +1,14 @@
 # -*- coding: utf-8 -*-
 
 from odoo import (
+    SUPERUSER_ID,
     models,
     fields,
     api,
 )
-# ValidationError : erreur métier affichée à l'utilisateur, qui annule l'action.
-from odoo.exceptions import ValidationError
+# AccessError : refuse une action interdite à l'utilisateur connecté.
+# ValidationError : refuse une donnée métier invalide et annule l'écriture.
+from odoo.exceptions import AccessError, ValidationError
 # float_compare : compare deux décimaux en respectant une précision donnée.
 # Indispensable ici, car comparer des flottants avec < 0 peut refuser -0.001
 # à cause des arrondis internes de Python.
@@ -71,6 +73,15 @@ class DssRequestLine(
         string="Intervention de retour de matériel",
         compute="_compute_is_retour_materiel",
     )
+    # Vrai uniquement pour un article ajouté pendant la saisie du retour d'un
+    # Basculement. Les lignes de la sortie initiale conservent False : le bon
+    # combiné peut ainsi séparer les deux parties sans dupliquer les articles.
+    is_retour_complement = fields.Boolean(
+        string="Ligne supplémentaire du retour",
+        default=False,
+        readonly=True,
+        copy=False,
+    )
 
     # Décorateur @api.depends : recalcule la disponibilité quand l'article ou
     # l'emplacement source de la demande change.
@@ -132,6 +143,116 @@ class DssRequestLine(
             self.qty_demandee_readonly = (
                 self.request_id.type_intervention == "retour_materiel"
             )
+
+    # ------------------------------------------------------------------
+    # PROTECTION DU RETOUR BASCULEMENT
+    # Les attrs des vues rendent les champs lisibles ou modifiables, mais un
+    # appel RPC peut les contourner. Les mêmes règles sont donc répétées ici,
+    # côté serveur. Les autres types d'intervention ne sont pas concernés.
+    # ------------------------------------------------------------------
+    def _check_basculement_return_writer(self):
+        """Exige le groupe Magasin pour modifier le retour d'un Basculement."""
+        # Le superutilisateur reste disponible pour les migrations et les tests,
+        # conformément aux autres contrôles de rôle du module.
+        if self.env.uid != SUPERUSER_ID and not self.env.user.has_group(
+            "dss_v2.group_dss_magasin"
+        ):
+            raise AccessError(
+                u"Seul un utilisateur du groupe DSS / Magasin peut traiter "
+                u"le retour d'un Basculement client."
+            )
+
+    @api.model
+    def create(self, vals):
+        """Marque et protège les articles ajoutés pendant le retour."""
+        vals = dict(vals)
+        request = self.env["dss.request"].browse(vals.get("request_id"))
+        controlled_return_create = False
+        if (
+            request
+            and request.type_intervention == "basculement"
+            and request.state in (
+                "attente_retour",
+                "saisie_retour",
+                "retour_effectue",
+                "cloture",
+            )
+        ):
+            self._check_basculement_return_writer()
+            if request.state != "saisie_retour":
+                raise ValidationError(
+                    u"Un article supplémentaire ne peut être ajouté que "
+                    u"pendant la saisie du retour."
+                )
+            controlled_return_create = True
+            # La création dans la vue de retour transmet déjà cette valeur par
+            # défaut. On la force aussi ici pour sécuriser les appels directs.
+            vals["is_retour_complement"] = True
+            # Une ligne supplémentaire ne faisait pas partie de la sortie.
+            # Seules sa quantité retournée et son observation ont un sens.
+            vals["qty_demandee"] = 0.0
+            vals["qty_sortie"] = 0.0
+            vals["qty_installee"] = 0.0
+            vals["motif_ecart"] = False
+        else:
+            # Hors du chemin contrôlé, toute nouvelle ligne est une ligne
+            # initiale. Même un appel RPC ne peut donc pas se faire passer pour
+            # un complément afin d'échapper ensuite au plafond de retour.
+            vals["is_retour_complement"] = False
+
+        if controlled_return_create:
+            # L'ACL Magasin n'accorde pas la création générale de lignes DSS et
+            # nous ne l'ouvrons PAS. sudo() est utilisé uniquement APRÈS les
+            # contrôles type + état + groupe ci-dessus, pour ce seul ajout.
+            return super(DssRequestLine, self.sudo()).create(vals)
+        return super(DssRequestLine, self).create(vals)
+
+    @api.multi
+    def write(self, vals):
+        """Limite les champs modifiables après la sortie d'un Basculement."""
+        # Le marqueur est fixé à la création et ne doit jamais changer : une
+        # modification transformerait une ligne initiale en complément et
+        # supprimerait le plafond qty_retour <= qty_sortie, même hors retour.
+        if "is_retour_complement" in vals:
+            raise AccessError(
+                u"Le marqueur de ligne supplémentaire ne peut pas être modifié."
+            )
+        for line in self:
+            request = line.request_id
+            if (
+                not request
+                or request.type_intervention != "basculement"
+                or request.state not in (
+                    "attente_retour",
+                    "saisie_retour",
+                    "retour_effectue",
+                    "cloture",
+                )
+            ):
+                continue
+
+            self._check_basculement_return_writer()
+            if request.state != "saisie_retour":
+                raise AccessError(
+                    u"Les lignes de la sortie initiale et du retour sont "
+                    u"verrouillées dans cet état."
+                )
+
+            # Une ligne initiale ne permet que la saisie du retour et de son
+            # observation. Une ligne supplémentaire permet aussi de corriger
+            # l'article choisi tant que le retour n'est pas confirmé.
+            allowed_fields = set(("qty_retour", "observation"))
+            if line.is_retour_complement:
+                allowed_fields.add("product_id")
+            forbidden_fields = set(vals) - allowed_fields
+            if forbidden_fields:
+                raise AccessError(
+                    u"Pendant le retour, seuls la quantité retournée et "
+                    u"l'observation sont modifiables sur les lignes initiales. "
+                    u"L'article reste modifiable uniquement sur une nouvelle "
+                    u"ligne supplémentaire."
+                )
+        return super(DssRequestLine, self).write(vals)
 
     # ------------------------------------------------------------------
     # CONTRÔLE DES QUANTITÉS (version 2.15)

@@ -47,6 +47,16 @@
         </div>
     </template>
 
+    <!-- Mise en page autonome du bon combiné Basculement.
+         primary="True" demande à Odoo 10 d'appliquer cet héritage uniquement
+         lorsque CE template est appelé. Le bon de livraison initial ne change pas. -->
+    <template id="report_bon_retour_layout"
+        inherit_id="dss_v2.report_bon_livraison_layout" primary="True">
+        <xpath expr="//td[@class='dss-bl-title-cell']/strong" position="replace">
+            <strong>BON DE LIVRAISON ET DE RETOUR</strong>
+        </xpath>
+    </template>
+
     <!-- Definit le contenu du bon de livraison DSS. -->
     <!-- Cet identifiant QWeb est référencé par l'action d'impression plus bas. -->
     <template id="report_bon_livraison_document">
@@ -221,6 +231,99 @@
         </t>
         <!-- Fin du modèle de rapport. -->
     </template>
+
+    <!-- Rapport combiné autonome : il reprend le bon de livraison puis adapte
+         seulement les éléments nécessaires au retour du Basculement. -->
+    <template id="report_bon_retour_document"
+        inherit_id="dss_v2.report_bon_livraison_document" primary="True">
+        <!-- Remplace uniquement le titre de la mise en page appelée. -->
+        <xpath expr="//t[@t-call='dss_v2.report_bon_livraison_layout']"
+            position="attributes">
+            <attribute name="t-call">dss_v2.report_bon_retour_layout</attribute>
+        </xpath>
+
+        <!-- La première partie ne contient jamais les articles supplémentaires
+             ajoutés après la sortie. -->
+        <xpath expr="//table[@class='dss-products']//tr[@t-foreach='o.line_ids']"
+            position="attributes">
+            <attribute name="t-foreach">o._get_lines_sortie_basculement()</attribute>
+        </xpath>
+        <xpath expr="//table[@class='dss-products']" position="before">
+            <table class="dss-return-section-title" width="100%">
+                <tr><td>SORTIE INITIALE</td></tr>
+            </table>
+        </xpath>
+
+        <!-- Dans le nouveau circuit, aucune quantité n'est retournée lors de la
+             sortie. La colonne correspondante de la partie initiale reste donc
+             à zéro ; les retours réels sont détaillés dans la seconde partie. -->
+        <xpath expr="//table[@class='dss-products']//span[@t-field='line.qty_retour']"
+            position="replace">
+            <span>0.0</span>
+        </xpath>
+
+        <!-- La seconde partie reprend toutes les lignes avec qty_retour > 0,
+             y compris les articles supplémentaires qui n'ont pas été sortis. -->
+        <xpath expr="//table[@class='dss-products']" position="after">
+            <table class="dss-spacer" width="100%">
+                <tr><td>&#160;</td></tr>
+            </table>
+            <table class="dss-return-section-title dss-return-material-title" width="100%">
+                <tr><td>RETOUR DE MATÉRIEL</td></tr>
+            </table>
+            <table class="dss-products dss-return-products" width="100%" border="1">
+                <thead>
+                    <tr>
+                        <th class="dss-col-designation">DESIGNATION</th>
+                        <th class="dss-col-sortie">QUANTITÉ<br/>SORTIE INITIALE</th>
+                        <th class="dss-col-retour">QUANTITÉ<br/>RETOURNÉE</th>
+                        <th class="dss-col-observation">OBSERVATION</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr t-foreach="o._get_lines_retour_basculement()" t-as="line">
+                        <td class="dss-product-name">
+                            <span t-field="line.product_id.name"/>
+                            <t t-if="line.is_retour_complement">
+                                <br/><strong>Article supplémentaire</strong>
+                            </t>
+                        </td>
+                        <td class="dss-cell-center">
+                            <span t-field="line.qty_sortie"/>
+                        </td>
+                        <td class="dss-cell-center">
+                            <span t-field="line.qty_retour"/>
+                        </td>
+                        <td class="dss-product-observation">
+                            <span t-field="line.observation"/>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </xpath>
+
+        <!-- Zone de signature finale demandée : identité et horodatage enregistrés
+             au moment de la confirmation, et non valeurs recalculées à l'impression. -->
+        <xpath expr="//table[@class='dss-state']" position="after">
+            <table class="dss-return-signature" width="100%">
+                <thead>
+                    <tr>
+                        <th>RETOUR CONFIRMÉ PAR</th>
+                        <th>DATE ET HEURE DE CONFIRMATION</th>
+                        <th>SIGNATURE</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><span t-field="o.signataire_retour_id.name"/></td>
+                        <td><span t-field="o.date_confirmation_retour"/></td>
+                        <td>&#160;</td>
+                    </tr>
+                </tbody>
+            </table>
+        </xpath>
+    </template>
+
     <!-- Met a jour le format de papier utilise par le bon de livraison. -->
     <record id="paperformat_dss_a5" model="report.paperformat">
         <!-- Definit le format A5 paysage du bon de livraison. -->
@@ -261,6 +364,21 @@
         <!-- L'expression Python %s insère le numéro de demande dans le nom du PDF téléchargé. -->
         <field name="print_report_name">'Bon de Livraison - %s.pdf' % (object.name)</field>
         <!-- Fin de la déclaration de l'action d'impression. -->
+    </record>
+
+    <!-- Action d'impression distincte : elle pointe vers le rapport combiné,
+         tandis que action_report_bon_livraison continue d'utiliser l'original. -->
+    <record id="action_report_bon_retour" model="ir.actions.report.xml">
+        <field name="name">Bon de retour</field>
+        <field name="model">dss.request</field>
+        <!-- Limite aussi l'entrée du menu Imprimer. Le modèle de rapport Python
+             répète les contrôles pour protéger l'accès direct par URL. -->
+        <field name="groups_id" eval="[(6, 0, [ref('dss_v2.group_dss_magasin')])]"/>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">dss_v2.report_bon_retour_document</field>
+        <field name="report_file">dss_v2.report_bon_retour_document</field>
+        <field name="paperformat_id" ref="paperformat_dss_a5"/>
+        <field name="print_report_name">'Bon de retour - %s.pdf' % (object.name)</field>
     </record>
     <!-- Fin du fichier de données Odoo. -->
 </odoo>

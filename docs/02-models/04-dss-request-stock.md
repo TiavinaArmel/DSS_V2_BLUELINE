@@ -20,7 +20,7 @@ Pour les interventions de sens `Sortie` seulement (« Nouvelle installation clie
 - sens `Sortie` et `depannage` : picking `incoming` depuis l'emplacement client vers l'emplacement source d'origine `location_id` ;
 - sens `Transfert` : picking `internal` de l'emplacement destination `location_dest_id` vers l'emplacement source `location_id`, puisque le matériel a déjà été transféré à l'emplacement distant.
 
-Le `basculement`, de même sens que le dépannage, conserve la saisie manuelle au Stock et à la clôture.
+Depuis 2.19, le `basculement` crée uniquement sa sortie à la validation Stock. Son retour est saisi après coup et `_generer_mouvement_retour_basculement()` crée un picking `incoming` depuis l'emplacement client vers `location_id`. Ce transfert est conservé dans `picking_retour_id`, sans écraser `picking_id` qui reste la sortie initiale. Les anciennes DSS déjà `approuve` ou `cloture` ne sont pas migrées.
 
 Pour un `depannage`, le routeur appelle toujours `_generer_mouvement_sortie()` puis `_generer_mouvement_entree()` à la validation Stock. Comme `qty_retour` y vaut zéro, l'appel d'entrée ne crée aucun picking : l'entrée réelle est celle produite à la clôture.
 
@@ -32,6 +32,7 @@ Pour un `depannage`, le routeur appelle toujours `_generer_mouvement_sortie()` p
 | Entrée de validation Stock | Emplacement client du partenaire, sinon emplacement client standard | `location_id` | Pas de contrôle de disponibilité de stock source dans cette méthode. |
 | Retour à la clôture (sortie seule) | Emplacement client du partenaire, sinon emplacement client standard | `location_id` d'origine | Créé uniquement si la quantité retournée est positive. |
 | Retour à la clôture (transfert interne) | `location_dest_id` | `location_id` d'origine | Picking `internal`; la destination doit être un emplacement interne, sinon `ValidationError`. |
+| Retour Basculement | Emplacement client du partenaire, sinon emplacement client standard | `location_id` | Lignes initiales plafonnées à `qty_sortie`; suppléments sans plafond; lien `picking_retour_id`. |
 | Transfert interne | `location_id` | `location_dest_id` | Destination obligatoire et contrôle `stock.quant.read_group()` de la quantité source. |
 
 La destination du transfert interne est également contrôlée dans la méthode, même si la soumission exige déjà une destination pour `appro_distant`.
@@ -55,7 +56,8 @@ Créer un stock.move par ligne retenue
        |
 action_confirm() -> action_assign() -> action_done()
        |
-Mettre à jour dss.request.picking_id (routeur Stock) ou picking_retour_cloture_id (retour de clôture)
+Mettre à jour dss.request.picking_id (routeur Stock), picking_retour_cloture_id
+(retour de clôture) ou picking_retour_id (retour Basculement)
 ```
 
 Le picking est confirmé, affecté, puis terminé dans chacune des trois méthodes de génération.

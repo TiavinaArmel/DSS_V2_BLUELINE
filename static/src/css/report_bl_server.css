@@ -195,3 +195,47 @@
     padding: 0 2px 0 0;
     text-align: left;
 }
+
+/* Séparation visuelle propre au rapport combiné Basculement. */
+.dss-bl .dss-return-section-title {
+    border-collapse: collapse;
+    font-size: 12px;
+    margin: 3mm 0 1mm;
+    page-break-after: avoid;
+    width: 100%;
+}
+
+.dss-bl .dss-return-section-title td {
+    background-color: #eaf2f8;
+    border: 1px solid #15365b;
+    color: #15365b;
+    font-weight: bold;
+    padding: 2mm;
+    text-align: center;
+}
+
+.dss-bl .dss-return-material-title td {
+    background-color: #eaf6ee;
+    border-color: #216b35;
+    color: #216b35;
+}
+
+.dss-bl .dss-return-signature {
+    border-collapse: collapse;
+    font-size: 11px;
+    margin-top: 4mm;
+    page-break-inside: avoid;
+    width: 100%;
+}
+
+.dss-bl .dss-return-signature th,
+.dss-bl .dss-return-signature td {
+    border: 1px solid #000000;
+    padding: 3mm;
+    text-align: center;
+}
+
+.dss-bl .dss-return-signature td {
+    height: 18mm;
+    vertical-align: top;
+}

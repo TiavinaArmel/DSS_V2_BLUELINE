@@ -88,6 +88,75 @@ class DssRequestStock(models.Model):
         request.picking_retour_cloture_id = picking.id
         return picking
 
+    def _generer_mouvement_retour_basculement(self, lignes_retour):
+        """Enregistre le retour Basculement sans écraser la sortie initiale.
+
+        Cette méthode est volontairement distincte de
+        _generer_mouvement_entree() : cette dernière écrit son transfert dans
+        picking_id, qui doit ici continuer à désigner la sortie. L'appelant
+        conserve le nouveau transfert dans picking_retour_id.
+        """
+        self.ensure_one()
+        # Le contrôle du groupe DSS / Magasin a déjà été effectué par
+        # action_confirmer_retour(). sudo() permet ensuite à Odoo de créer et
+        # terminer le transfert, comme pour le retour de clôture existant.
+        request = self.sudo()
+        # On reprend EXACTEMENT les lignes validées par
+        # action_confirmer_retour(). Un nouveau filtrage brut « qty_retour > 0 »
+        # créerait par exemple un mouvement pour 0.001 alors que la validation
+        # à deux décimales a déjà écarté cette ligne du récapitulatif.
+        lignes_a_traiter = lignes_retour
+        if not lignes_a_traiter:
+            raise ValidationError(
+                u"Aucune quantité positive ne permet de créer le retour."
+            )
+        if not request.location_id or request.location_id.usage != "internal":
+            raise ValidationError(
+                u"Un emplacement interne est requis comme destination du retour."
+            )
+
+        # Le matériel revient réellement de l'emplacement client vers le stock
+        # interne de la demande. Aucun stock.quant n'est écrit directement.
+        emplacement_source = request.partner_id.property_stock_customer
+        if not emplacement_source:
+            emplacement_source = request.env.ref(
+                "stock.stock_location_customers"
+            )
+        emplacement_destination = request.location_id
+
+        picking_type = request.env["stock.picking.type"].search(
+            [("code", "=", "incoming")], limit=1
+        )
+        if not picking_type:
+            raise ValidationError(
+                u"Aucun type de transfert entrant n'est configuré pour le retour."
+            )
+
+        picking = request.env["stock.picking"].create({
+            "partner_id": request.partner_id.id,
+            "picking_type_id": picking_type.id,
+            "location_id": emplacement_source.id,
+            "location_dest_id": emplacement_destination.id,
+            "origin": request.name,
+        })
+        for line in lignes_a_traiter:
+            request.env["stock.move"].create({
+                "name": line.product_id.name,
+                "product_id": line.product_id.id,
+                "product_uom_qty": line.qty_retour,
+                "product_uom": line.product_id.uom_id.id,
+                "location_id": emplacement_source.id,
+                "location_dest_id": emplacement_destination.id,
+                "picking_id": picking.id,
+            })
+
+        # Le stock est mis à jour par le cycle standard Odoo : confirmation,
+        # réservation puis validation effective du transfert entrant.
+        picking.action_confirm()
+        picking.action_assign()
+        picking.action_done()
+        return picking
+
     def _generer_mouvement_sortie(self):
         """Transfère les quantités sorties de l'emplacement vers le client."""
         # Cette méthode traite une seule demande, condition nécessaire à ensure_one().

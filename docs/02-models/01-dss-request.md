@@ -72,11 +72,18 @@ Le code ne déclare pas de transition Sécurité pour `dss.request`.
 | `brouillon` | Brouillon | État initial; soumission depuis le formulaire. |
 | `valide_chef` | Validation Chef | Étape présentée au groupe Chef. |
 | `valide_magasin` | Validation Stock | Étape présentée au groupe Magasin. |
-| `approuve` | Approuvé | Après génération des mouvements par l'action Stock. |
+| `attente_retour` | En attente de retour | Nouveau Basculement après sa sortie initiale. |
+| `saisie_retour` | Saisie du retour | Saisie Magasin des retours et observations. |
+| `retour_effectue` | Retour effectué | Picking entrant terminé, avant clôture Magasin. |
+| `approuve` | Approuvé | Après génération des mouvements par l'action Stock pour les autres types et les anciens Basculements. |
 | `cloture` | Clôturé | État défini par le wizard de clôture. |
 | `rejete` | Rejeté | État défini par l'action de rejet. |
 
 Les libellés sont accentués depuis la version `2.18` et déclarés en chaînes Unicode (`u"..."`), car Odoo 10 s'exécute en Python 2 et ces libellés sont sérialisés en JSON vers le navigateur.
+
+## 5 bis. Verrouillage du retour Basculement
+
+Depuis 2.19, `_check_basculement_return_readonly()` protège l'en-tête des nouveaux Basculements pendant `attente_retour`, `saisie_retour`, `retour_effectue` et `cloture`. Pendant la saisie, le Magasin ne peut écrire que `line_ids` ; chaque commande est ensuite contrôlée dans le modèle de ligne. Les champs `picking_retour_id`, `signataire_retour_id` et `date_confirmation_retour` ne sont autorisés que par le contexte technique de confirmation. Les autres interventions et les anciens Basculements `approuve` ne sont pas concernés.
 
 ## 6. Limite connue : module mono-société
 

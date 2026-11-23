@@ -26,6 +26,7 @@ dss.request.line_ids (One2many) -> dss.request.line
 | `qty_retour` | `Float` | Non | Quantité retournée; utilisée à la clôture pour une sortie seule et au mouvement Stock selon les autres sens. |
 | `is_sortie_only` | `Boolean` | Oui, non stocké | Vrai pour les interventions dont la clôture calcule une quantité à partir de l'autre : sens `Sortie`, sens `Transfert` et `depannage`. Verrouille l'installation et le retour hors wizard de clôture. |
 | `is_retour_materiel` | `Boolean` | Oui, non stocké | Vrai pour l'intervention « Retour de matériel »; distingue la quantité retournée des champs de sortie/installation. |
+| `is_retour_complement` | `Boolean` | Non | Vrai pour un article ajouté pendant le retour Basculement; force les autres quantités à zéro et sépare les sections du bon combiné. |
 | `motif_ecart` | `Text` | Non | Motif de l'écart saisi par article lorsque la quantité sortie diffère de la quantité demandée. |
 | `observation` | `Char` | Non | Texte d'observation affiché notamment sur le BL. |
 | `qty_demandee_readonly` | `Boolean` | Non | Indicateur lu par la vue pour verrouiller la quantité demandée. |
@@ -41,13 +42,17 @@ dss.request.line_ids (One2many) -> dss.request.line
 
 Le modèle parent met également à jour cet indicateur lors du changement du type d'intervention. L'`onchange` agit sur le formulaire; il ne constitue pas à lui seul une contrainte de sécurité serveur.
 
+Depuis 2.19, `create()` et `write()` protègent le retour Basculement côté serveur. Les ajouts sont possibles uniquement à `saisie_retour` avec le groupe Magasin; ils sont marqués `is_retour_complement` et leurs quantités demandée/sortie/installée sont forcées à zéro. Hors de ce chemin contrôlé, le drapeau est forcé à `False` à la création et sa modification ultérieure est refusée. Sur une ligne initiale, seuls `qty_retour` et `observation` sont modifiables pendant cette étape. Après confirmation et clôture, les lignes sont verrouillées.
+
+L'ACL Magasin reste à `perm_create=0` : elle n'est pas ouverte globalement. Le `create()` utilise un `sudo()` strictement limité au seul ajout d'un complément après contrôle du type, de l'état et du groupe.
+
 ## 5. Fiche de mémorisation
 
 | Repère | À retenir |
 |---|---|
 | Relation | Une demande possède plusieurs lignes; chaque ligne pointe vers un seul article. |
 | Disponibilité locale | `qty_standard` est calculé depuis `stock.quant` avec `location_id = request_id.location_id`; les sous-emplacements sont exclus. |
-| Quantités | Pour les sorties seules, l'approvisionnement distant et le dépannage, installation et retour sont saisis à la clôture, l'un étant calculé à partir de l'autre; un retour positif est remis à l'emplacement source. Le basculement conserve sa saisie manuelle. La demande initiale n'est pas écrasée par le wizard. |
+| Quantités | Pour les sorties seules, l'approvisionnement distant et le dépannage, installation et retour sont saisis à la clôture, l'un étant calculé à partir de l'autre; un retour positif est remis à l'emplacement source. Depuis 2.19, le retour Basculement est saisi après la sortie : les lignes initiales sont plafonnées par `qty_sortie`, les suppléments sont sans plafond. Les anciennes DSS `approuve` ou `cloture` restent inchangées. |
 | Signe des quantités | Aucune quantité ne peut être négative (contrainte serveur depuis 2.15). Une quantité sortie négative rendait la clôture impossible, le contrôle imposant `0 ≤ saisie ≤ quantité sortie`. |
 | Retour de matériel | `qty_retour` est la seule quantité métier; les quantités demandée, sortie et installée sont normalisées à zéro à la soumission et à la validation Stock. |
 | Source | [`models/dss_request_line.py`](../../models/dss_request_line.py). |

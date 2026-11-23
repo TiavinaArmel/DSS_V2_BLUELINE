@@ -5,8 +5,9 @@
 | Rapport | Identifiant | Modèle | Format |
 |---|---|---|---|
 | Bon de Livraison | `dss_v2.report_bon_livraison_document` | `dss.request` | QWeb PDF, format papier A5 paysage. |
+| Bon de retour Basculement | `dss_v2.report_bon_retour_document` | `dss.request` | QWeb PDF autonome, même format ; sections sortie initiale et retour. |
 
-Le fichier `report/dss_report.xml` ne déclare pas de rapport séparé pour un bon de retour.
+Le bon de retour a été ajouté en 2.19. Son action est réservée au groupe Magasin et son modèle de rendu répète les contrôles de type, d'état et de rôle.
 
 ## 2. Format papier
 
@@ -33,6 +34,6 @@ Le test rapporté confirme la réparation fonctionnelle de l'incident, mais ne p
 
 | Repère | À retenir |
 |---|---|
-| Rapport existant | Un BL QWeb PDF sur `dss.request`. |
-| Bon de retour | Aucun rapport autonome n'est déclaré; voir [la fiche dédiée](02-bon-de-retour.md). |
+| Rapports existants | BL QWeb PDF et bon combiné Basculement sur `dss.request`. |
+| Bon de retour | Présent depuis 2.19 ; voir [la fiche dédiée](02-bon-de-retour.md). |
 | Source | [`report/dss_report.xml`](../../report/dss_report.xml). |

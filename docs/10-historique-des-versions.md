@@ -4,6 +4,8 @@
 
 | Version ou repère | Information vérifiable |
 |---|---|
+| `2.19` | Nouveau circuit **Basculement client** : sortie seule à la validation Stock, états `attente_retour`, `saisie_retour`, `retour_effectue`, transfert entrant différé, lignes supplémentaires protégées, bon combiné sortie/retour et clôture réservée au Magasin. Les anciennes DSS déjà `approuve` ou `cloture` restent inchangées. |
+| `2.18` | Cohérence fonctionnelle : libellés de sélection accentués, bandeau de rejet, renommage du menu Sécurité en consultation et pré-migration de normalisation/contrôle des BCI. |
 | `2.17` | Suppression de la méthode fantôme `action_open_wizard_approuver()`, qui ouvrait une fenêtre sur le modèle inexistant `dss.validation.approuver.wizard`. Aucun bouton ne l'appelait. |
 | `2.16` | Retrait du circuit DSS parallèle porté par `stock.picking` et `product.template` : jamais utilisé, il pouvait bloquer la validation de n'importe quel transfert de stock. Le module ne modifie plus le comportement de l'application Stock. |
 | `2.15` | Fiabilité : contrainte serveur interdisant les quantités négatives, exigence d'une quantité strictement positive à la soumission, fusion des deux conditions d'affichage de la quantité sortie, purge quotidienne des courriels de plus de 60 jours. |
@@ -18,14 +20,14 @@
 | `2.6` | Version du manifeste précédant le retrait de `hr` en `2.7`. |
 | `2.2` | Répertoire de migration contenant le renommage conditionnel de l'identifiant externe du format papier. |
 
-Les fichiers présents ne fournissent pas un journal complet des changements pour les versions `2.0` à `2.17`. Les changements intermédiaires ne sont donc pas détaillés ici sans source vérifiable.
+Les fichiers présents ne fournissent pas un journal complet des changements pour les versions `2.0` à `2.19`. Les changements intermédiaires ne sont donc pas détaillés ici sans source vérifiable.
 
 ## 2. État actuel du manifeste
 
 | Clé | Valeur |
 |---|---|
 | Nom | DSS V2 - Demande de Sortie de Stock |
-| Version | `2.17` |
+| Version | `2.19` |
 | Auteur | Tiavina Armel |
 | Dépendances | `web`, `stock`, `mail` |
 | Installable | Oui (`installable=True`) |
@@ -51,6 +53,12 @@ Les messages de quantité utilisent des chaînes Unicode explicites pour rester 
 
 Pour les interventions `nouvelle_installation` et `installation_interne` (sens `Sortie`), la clôture initialise la quantité installée à la quantité sortie et le retour à zéro. L'utilisateur choisit par ligne de saisir l'installation ou le retour; l'autre quantité est calculée, et la quantité saisie ne peut pas dépasser la sortie. Les champs sont verrouillés hors du wizard de clôture. Un retour positif crée un mouvement entrant vers l'emplacement source d'origine, référencé par `picking_retour_cloture_id` et mentionné dans le chatter et l'e-mail. Les autres types d'intervention gardent leur flux de clôture actuel.
 
+## 4 bis. Retour différé du Basculement en 2.19
+
+Le Basculement ne crée plus son entrée en même temps que la sortie lors des nouvelles validations Stock. Le Magasin initie le retour, saisit les quantités et observations dans une vue dédiée, peut ajouter des articles supplémentaires, puis confirme un vrai `stock.picking` entrant. Les lignes initiales sont plafonnées par leur sortie ; les suppléments n'ont pas de plafond. `picking_id` conserve la sortie et `picking_retour_id` le retour. Le bon PDF combiné et la clôture Magasin deviennent accessibles après confirmation.
+
+Cette évolution ajoute des champs et des états mais ne réécrit aucune donnée historique. Aucun script de migration n'est requis : la mise à jour du module crée les nouvelles colonnes ORM et charge les vues et le rapport. Les DSS Basculement déjà `approuve` ou `cloture` conservent leur ancien circuit.
+
 ## 5. Convention de versioning
 
 La version `2.7` retire `hr` des dépendances du module et supprime le fichier de données vide `data/dss_department_data.xml`. La migration 2.5 est conservée pour transférer les données RH historiques lorsque leurs tables existent. La version `2.8` inclut explicitement `is_sortie_only` dans les valeurs initiales des lignes du wizard Stock, afin que le client Odoo puisse évaluer les règles `attrs` dès l'ouverture. La version `2.9` ajoute les contrôles de quantité et de motif au parcours « Retour de matériel », ainsi qu'une clôture de confirmation en lecture seule. La version `2.10` ne modifie aucune donnée ni aucun état du workflow : elle uniformise le rendu des messages de chatter et déclare explicitement leur sous-type, sans migration de base nécessaire. La version `2.11` étend le parcours de clôture des interventions de sens `Sortie` au transfert interne `appro_distant`, et adapte le mouvement de retour à la source réelle du matériel (`location_dest_id`). La version `2.12` applique le même parcours au `depannage`, dont l'entrée de stock est désormais créée à la clôture à partir de la quantité retournée, et laisse le `basculement` en saisie manuelle. La version `2.13` ne modifie ni le workflow ni les quantités : elle corrige les liens des courriels et rend leur contenu explicite, sans migration de base. La version `2.14` ne change aucune règle métier du circuit : elle ajoute uniquement des contrôles d'accès et des garde-fous serveur, donc aucune migration de données n'est nécessaire. La version `2.15` ajoute des contraintes de quantité et une tâche planifiée de purge : aucun changement de schéma, mais un upgrade du module est nécessaire pour créer la tâche planifiée. La version `2.16` retire un circuit parallèle inutilisé : aucun changement de comportement visible, mais un upgrade est nécessaire pour que Odoo cesse de charger les extensions de `stock.picking` et `product.template`. La version `2.17` supprime une méthode qui visait un modèle inexistant : aucun changement fonctionnel, uniquement de la propreté de code.
@@ -61,6 +69,6 @@ Le manifeste expose un numéro de version, mais les sources auditées ne documen
 
 | Repère | À retenir |
 |---|---|
-| Version actuelle | `2.17`, lue dans `__manifest__.py`. |
+| Version actuelle | `2.19`, lue dans `__manifest__.py`. |
 | Historique antérieur | Non reconstituable de manière fiable avec les seuls fichiers audités. |
-| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/` et `migrations/2.6/`. |
+| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19. |

@@ -57,6 +57,13 @@ class DssQtySortieWizard(models.TransientModel):
             # On charge la DSS correspondante
             lines = []  # Liste vide pour contenir les lignes de la demande
             for line in request.line_ids:
+                # Le Basculement diffère maintenant son retour après la sortie.
+                # Les sorties pures et le dépannage conservent leur règle déjà
+                # portée par is_sortie_only ; les autres types sont inchangés.
+                retour_differe = (
+                    line.is_sortie_only
+                    or request.type_intervention == "basculement"
+                )
                 lines.append(
                     (
                         0,
@@ -69,16 +76,17 @@ class DssQtySortieWizard(models.TransientModel):
                                 0.0 if line.is_retour_materiel else line.qty_sortie
                             ),
                             "qty_retour": (
-                                0.0 if line.is_sortie_only else line.qty_retour
+                                0.0 if retour_differe else line.qty_retour
                             ),
                             "is_sortie_only": line.is_sortie_only,
                             "is_retour_materiel": line.is_retour_materiel,
+                            "request_type_intervention": request.type_intervention,
                             "motif_ecart": line.motif_ecart,
                             "qty_sortie_initiale": (
                                 0.0 if line.is_retour_materiel else line.qty_sortie
                             ),
                             "qty_retour_initiale": (
-                                0.0 if line.is_sortie_only else line.qty_retour
+                                0.0 if retour_differe else line.qty_retour
                             ),
                             "motif_ecart_initial": line.motif_ecart,
                         },
@@ -180,7 +188,16 @@ class DssQtySortieWizard(models.TransientModel):
                 )
             # Comparaison entre l'ancienne et la nouvelle Quantité de retour
             ancienne_retour = request_line.qty_retour
-            nouvelle_retour = 0.0 if is_sortie_only else line.qty_retour
+            # Même règle côté serveur : une valeur qty_retour injectée par RPC
+            # dans le wizard d'un Basculement ne doit pas créer de retour anticipé.
+            nouvelle_retour = (
+                0.0
+                if (
+                    is_sortie_only
+                    or request.type_intervention == "basculement"
+                )
+                else line.qty_retour
+            )
             if ancienne_retour != nouvelle_retour:
                 parties.append(
                     u"Qté retour %s \u2192 %s" % (ancienne_retour, nouvelle_retour)
@@ -324,5 +341,11 @@ class DssQtySortieWizardLine(models.TransientModel):
     )
     is_retour_materiel = fields.Boolean(
         related="request_line_id.is_retour_materiel",
+        readonly=True,
+    )
+    # Champ technique masqué dans la vue : il permet de masquer la quantité
+    # retournée uniquement pour le Basculement, sans changer les autres types.
+    request_type_intervention = fields.Selection(
+        related="request_line_id.request_id.type_intervention",
         readonly=True,
     )

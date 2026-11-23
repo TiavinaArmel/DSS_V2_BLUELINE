@@ -28,7 +28,7 @@ Chaque corps est construit en HTML. Le nom de l'utilisateur, le nom des articles
 | `chef_validation` | Groupe Magasin actif et demandeur | Non |
 | `chef_rejection` | Demandeur | Oui |
 | `stock_rejection` | Demandeur et groupe Chef actif | Oui |
-| `stock_approval` | Demandeur et groupe Chef actif | Oui, si une ligne possède `motif_ecart`; rendu dans une liste HTML `<ul><li>` |
+| `stock_approval` | Demandeur et groupe Chef actif, sauf nouveau Basculement | Oui, si une ligne possède `motif_ecart`; rendu dans une liste HTML `<ul><li>` |
 | `return_to_requester` | Demandeur | Oui |
 | `closure` | Groupe Chef, groupe Magasin actif et demandeur | Le contexte peut préciser une clôture exceptionnelle, son acteur et son motif; les retours à l'emplacement d'origine sont listés par article |
 
@@ -44,7 +44,7 @@ Le template XML affiche le demandeur (`demandeur_id`), le service (`service_dema
 | `chef_validation` | Magasin et demandeur | « La demande de **X**, du service **Y**, a été validée par le Chef de service. Elle attend maintenant la validation du magasin. » |
 | `chef_rejection` | Demandeur | « Votre demande a été rejetée par le Chef du service **Y**. Le motif figure ci-dessous. » |
 | `return_to_requester` | Demandeur | « Votre demande vous a été renvoyée pour correction… » |
-| `stock_approval` | Demandeur et Chef | « La demande de **X** a été validée par le magasin. Elle peut maintenant être clôturée. » |
+| `stock_approval` | Demandeur et Chef, sauf nouveau Basculement | « La demande de **X** a été validée par le magasin. Elle peut maintenant être clôturée. » |
 | `stock_rejection` | Demandeur et Chef | « La demande a été rejetée par le magasin. Motif : … » |
 | `closure` | Chef, Magasin et demandeur | « La demande de **X** a été officiellement clôturée. » ou clôture exceptionnelle |
 

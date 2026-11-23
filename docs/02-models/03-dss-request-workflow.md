@@ -6,7 +6,10 @@
 |---|---|---|---|
 | `action_soumettre` | Aucun contrôle d'état explicite | `valide_chef` | Valide les champs requis et les lignes, renseigne demandeur/date, poste un message et prépare une notification. |
 | `action_valider_chef` | Exige `valide_chef` et l'utilisateur doit être le Chef DSS configuré sur le service | `valide_magasin` | Enregistre signataire/date Chef, poste un message et prépare une notification. |
-| `action_valider_magasin` | Exige `valide_magasin` | `approuve` après génération stock | Prépare les quantités, calcule `has_ecart`, enregistre signataire/date Stock, appelle le routeur stock, génère le BL, poste des messages et prépare une notification. |
+| `action_valider_magasin` | Exige `valide_magasin` et le groupe Magasin | `approuve`, ou `attente_retour` pour un Basculement | Autres types : routeur stock inchangé. Basculement : remet le retour anticipé à zéro, crée uniquement la sortie et génère le BL initial sans notification de clôture immédiate. |
+| `action_initier_retour` | Basculement à `attente_retour` ou `saisie_retour`, groupe Magasin | `saisie_retour` à la première initiation | Ouvre la vue dédiée; un nouvel appel rouvre la saisie sans transition ni message supplémentaire. |
+| `action_confirmer_retour` | Basculement à `saisie_retour`, groupe Magasin | `retour_effectue` | Exige un retour positif, plafonne les lignes initiales à `qty_sortie`, autorise les suppléments sans plafond, crée le picking entrant et enregistre son lien, l'acteur et la date. |
+| `action_cloturer_basculement` | Basculement à `retour_effectue`, groupe Magasin et picking `done` | `cloture` | Clôture sans wizard du demandeur ou du Chef, puis réutilise la notification de clôture. |
 | `action_rejeter` | Chef DSS assigné à l'étape Chef, groupe Magasin à l'étape Stock; autres états refusés | `rejete` | Contrôle l'acteur côté serveur, conserve l'état précédent pour le routage, poste le motif et prépare une notification. |
 | `action_confirmer` du wizard de clôture | Demandeur signataire ou Chef DSS en mode exceptionnel; état `approuve` obligatoire | `cloture` | Contrôle l'acteur et l'état; pour les sorties seules, valide les quantités, crée le picking entrant des retours et journalise/notifie la clôture. |
 | `action_renvoyer_demandeur` | Exige groupe Chef et état `rejete` | `brouillon` | Poste le nom du demandeur et prépare un courriel de renvoi. |
@@ -47,8 +50,10 @@ Chaque échec lève `ValidationError` avant l'enregistrement de la soumission. L
 | `date_soumission` | `action_soumettre()` | `fields.Datetime.now()`. |
 | `signataire_chef_id` / `date_validation_chef` | `action_valider_chef()` | Validation Chef. |
 | `signataire_magasin_id` / `date_validation_magasin` | `action_valider_magasin()` | Avant la génération des mouvements. |
+| `picking_retour_id` | `action_confirmer_retour()` | Lien du transfert entrant Basculement; `picking_id` reste celui de la sortie initiale. |
+| `signataire_retour_id` / `date_confirmation_retour` | `action_confirmer_retour()` | Identité et horodatage utilisés dans la signature du bon de retour. |
 
-Les actions de validation Chef et Stock contrôlent l'état attendu, mais leur méthode Python ne vérifie pas directement l'appartenance au groupe; les boutons de la vue sont limités par `groups`.
+Les actions de validation contrôlent l'état attendu et leur acteur côté serveur. Les actions du retour Basculement revérifient systématiquement le type, l'état et le groupe Magasin : les conditions `groups` et `attrs` des vues ne constituent qu'une protection d'interface.
 
 ## 4. Actions d'ouverture des wizards
 

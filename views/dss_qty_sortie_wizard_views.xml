@@ -16,11 +16,20 @@
                         <field name="qty_demandee" readonly="1"/>
                         <field name="is_sortie_only" invisible="1"/>
                         <field name="is_retour_materiel" invisible="1"/>
+                        <field name="request_type_intervention" invisible="1"/>
                         <field name="qty_sortie"
                             attrs="{'readonly': [('is_retour_materiel', '=', True)],
                                     'invisible': [('is_retour_materiel', '=', True)]}"/>
+                        <!-- Le Basculement saisit son retour après la sortie.
+                             La quantité retour est donc masquée et verrouillée
+                             ici pour ce seul type. Les autres règles sont reprises
+                             dans la même condition afin de ne perdre aucun attrs. -->
                         <field name="qty_retour"
-                            attrs="{'readonly': [('is_sortie_only', '=', True)]}"/>
+                            attrs="{'readonly': ['|',
+                                ('is_sortie_only', '=', True),
+                                ('request_type_intervention', '=', 'basculement')],
+                                    'invisible': [
+                                ('request_type_intervention', '=', 'basculement')]}"/>
                         <field name="motif_ecart"/>
                         <field name="qty_sortie_initiale" invisible="1"/>
                         <field name="qty_retour_initiale" invisible="1"/>
