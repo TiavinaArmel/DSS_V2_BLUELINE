@@ -85,31 +85,8 @@
                         string="Renvoyer au demandeur"
                         groups="dss_v2.group_dss_chef"
                         attrs="{'invisible': [('state', '!=', 'rejete')]}" class="oe_highlight" />
-                    <!-- Les autres interventions conservent leur barre actuelle. -->
                     <field name="state" widget="statusbar"
-                        statusbar_visible="brouillon,valide_chef,valide_magasin,approuve,cloture"
-                        attrs="{'invisible': [('type_intervention', '=', 'basculement')]}" />
-
-                    <!-- Nouveau Basculement : la barre s'affiche pendant les trois
-                         états de retour, puis après clôture grâce au lien du picking.
-                         Ce dernier critère distingue une nouvelle DSS clôturée d'une
-                         ancienne DSS Basculement déjà clôturée avant l'évolution. -->
-                    <field name="state" widget="statusbar"
-                        statusbar_visible="brouillon,valide_chef,valide_magasin,attente_retour,saisie_retour,retour_effectue,cloture"
-                        attrs="{'invisible': ['|',
-                            ('type_intervention', '!=', 'basculement'),
-                            '&amp;',
-                                ('state', 'not in', ['attente_retour', 'saisie_retour', 'retour_effectue']),
-                                ('picking_retour_id', '=', False)]}" />
-
-                    <!-- Ancien Basculement : brouillon, validations et historiques
-                         approuve/cloture sans picking_retour_id gardent l'ancienne barre. -->
-                    <field name="state" widget="statusbar"
-                        statusbar_visible="brouillon,valide_chef,valide_magasin,approuve,cloture"
-                        attrs="{'invisible': ['|',
-                            ('type_intervention', '!=', 'basculement'),
-                            ('state', 'in', ['attente_retour', 'saisie_retour', 'retour_effectue']),
-                            ('picking_retour_id', '!=', False)]}" />
+                        statusbar_visible="brouillon,valide_chef,valide_magasin,attente_retour,saisie_retour,retour_effectue,approuve,cloture" />
                 </header>
                 <sheet>
                     <!-- ===================================================== -->

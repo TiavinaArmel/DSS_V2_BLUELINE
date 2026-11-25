@@ -6,9 +6,11 @@ from odoo import (
     fields,
     api,
 )
+
 # AccessError : refuse une action interdite à l'utilisateur connecté.
 # ValidationError : refuse une donnée métier invalide et annule l'écriture.
 from odoo.exceptions import AccessError, ValidationError
+
 # float_compare : compare deux décimaux en respectant une précision donnée.
 # Indispensable ici, car comparer des flottants avec < 0 peut refuser -0.001
 # à cause des arrondis internes de Python.
@@ -158,8 +160,8 @@ class DssRequestLine(
             "dss_v2.group_dss_magasin"
         ):
             raise AccessError(
-                u"Seul un utilisateur du groupe DSS / Magasin peut traiter "
-                u"le retour d'un Basculement client."
+                "Seul un utilisateur du groupe DSS / Magasin peut traiter "
+                "le retour d'un Basculement client."
             )
 
     @api.model
@@ -167,11 +169,11 @@ class DssRequestLine(
         """Marque et protège les articles ajoutés pendant le retour."""
         vals = dict(vals)
         request = self.env["dss.request"].browse(vals.get("request_id"))
-        controlled_return_create = False
         if (
             request
             and request.type_intervention == "basculement"
-            and request.state in (
+            and request.state
+            in (
                 "attente_retour",
                 "saisie_retour",
                 "retour_effectue",
@@ -181,10 +183,9 @@ class DssRequestLine(
             self._check_basculement_return_writer()
             if request.state != "saisie_retour":
                 raise ValidationError(
-                    u"Un article supplémentaire ne peut être ajouté que "
-                    u"pendant la saisie du retour."
+                    "Un article supplémentaire ne peut être ajouté que "
+                    "pendant la saisie du retour."
                 )
-            controlled_return_create = True
             # La création dans la vue de retour transmet déjà cette valeur par
             # défaut. On la force aussi ici pour sécuriser les appels directs.
             vals["is_retour_complement"] = True
@@ -194,35 +195,18 @@ class DssRequestLine(
             vals["qty_sortie"] = 0.0
             vals["qty_installee"] = 0.0
             vals["motif_ecart"] = False
-        else:
-            # Hors du chemin contrôlé, toute nouvelle ligne est une ligne
-            # initiale. Même un appel RPC ne peut donc pas se faire passer pour
-            # un complément afin d'échapper ensuite au plafond de retour.
-            vals["is_retour_complement"] = False
-
-        if controlled_return_create:
-            # L'ACL Magasin n'accorde pas la création générale de lignes DSS et
-            # nous ne l'ouvrons PAS. sudo() est utilisé uniquement APRÈS les
-            # contrôles type + état + groupe ci-dessus, pour ce seul ajout.
-            return super(DssRequestLine, self.sudo()).create(vals)
         return super(DssRequestLine, self).create(vals)
 
     @api.multi
     def write(self, vals):
         """Limite les champs modifiables après la sortie d'un Basculement."""
-        # Le marqueur est fixé à la création et ne doit jamais changer : une
-        # modification transformerait une ligne initiale en complément et
-        # supprimerait le plafond qty_retour <= qty_sortie, même hors retour.
-        if "is_retour_complement" in vals:
-            raise AccessError(
-                u"Le marqueur de ligne supplémentaire ne peut pas être modifié."
-            )
         for line in self:
             request = line.request_id
             if (
                 not request
                 or request.type_intervention != "basculement"
-                or request.state not in (
+                or request.state
+                not in (
                     "attente_retour",
                     "saisie_retour",
                     "retour_effectue",
@@ -234,8 +218,8 @@ class DssRequestLine(
             self._check_basculement_return_writer()
             if request.state != "saisie_retour":
                 raise AccessError(
-                    u"Les lignes de la sortie initiale et du retour sont "
-                    u"verrouillées dans cet état."
+                    "Les lignes de la sortie initiale et du retour sont "
+                    "verrouillées dans cet état."
                 )
 
             # Une ligne initiale ne permet que la saisie du retour et de son
@@ -247,10 +231,10 @@ class DssRequestLine(
             forbidden_fields = set(vals) - allowed_fields
             if forbidden_fields:
                 raise AccessError(
-                    u"Pendant le retour, seuls la quantité retournée et "
-                    u"l'observation sont modifiables sur les lignes initiales. "
-                    u"L'article reste modifiable uniquement sur une nouvelle "
-                    u"ligne supplémentaire."
+                    "Pendant le retour, seuls la quantité retournée et "
+                    "l'observation sont modifiables sur les lignes initiales. "
+                    "L'article reste modifiable uniquement sur une nouvelle "
+                    "ligne supplémentaire."
                 )
         return super(DssRequestLine, self).write(vals)
 
@@ -309,11 +293,11 @@ class DssRequestLine(
                     # _fields[...].string renvoie le libellé du champ
                     # (« Qte Demandee », etc.) : le message reste lisible.
                     raise ValidationError(
-                        u"La quantité « %s » ne peut pas être négative "
-                        u"pour l'article %s (valeur saisie : %s)."
+                        "La quantité « %s » ne peut pas être négative "
+                        "pour l'article %s (valeur saisie : %s)."
                         % (
                             line._fields[field_name].string,
-                            line.product_id.name or u"sans article",
+                            line.product_id.name or "sans article",
                             value,
                         )
                     )
