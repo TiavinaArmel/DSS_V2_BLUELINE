@@ -4,6 +4,11 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.tools import html_escape
 from odoo.tools.float_utils import float_compare
 
+# motif proposé par défaut au magasinier lorsqu'une quantité diffère de
+# la demande. Ce texte suffit à justifier l'écart : le magasinier n'a pas
+# à le réécrire pour valider une simple correction de quantité.
+MOTIF_ECART_DEFAUT = u"Stock insuffisant"
+
 """
 Ce fichier permet au magasin d'ajuster les quantités avant la validation finale.
 
@@ -64,6 +69,13 @@ class DssQtySortieWizard(models.TransientModel):
                     line.is_sortie_only
                     or request.type_intervention == "basculement"
                 )
+                # AM-05 : le motif part du texte déjà saisi sur la ligne, sinon
+                # du motif par défaut. Il est aussi mémorisé comme valeur
+                # initiale : le seul préremplissage ne compte donc pas comme
+                # une modification de la ligne.
+                motif_ecart = (
+                    line.motif_ecart or u""
+                ).strip() or MOTIF_ECART_DEFAUT
                 lines.append(
                     (
                         0,
@@ -81,14 +93,14 @@ class DssQtySortieWizard(models.TransientModel):
                             "is_sortie_only": line.is_sortie_only,
                             "is_retour_materiel": line.is_retour_materiel,
                             "request_type_intervention": request.type_intervention,
-                            "motif_ecart": line.motif_ecart,
+                            "motif_ecart": motif_ecart,
                             "qty_sortie_initiale": (
                                 0.0 if line.is_retour_materiel else line.qty_sortie
                             ),
                             "qty_retour_initiale": (
                                 0.0 if retour_differe else line.qty_retour
                             ),
-                            "motif_ecart_initial": line.motif_ecart,
+                            "motif_ecart_initial": motif_ecart,
                         },
                     )
                     # (0, 0, {...}) = créer une nouvelle ligne One2many
@@ -98,6 +110,16 @@ class DssQtySortieWizard(models.TransientModel):
         return res
         # Sinon, on retourne simplement le résultat du pré-remplissage
         # par défaut.
+
+    @api.model
+    def _motif_ecart_absent(self, motif):
+        """Indique si aucun motif n'accompagne une modification de quantité.
+
+        Le champ est prérempli avec MOTIF_ECART_DEFAUT et ce texte est accepté
+        tel quel : corriger une quantité ne doit pas obliger à réécrire le
+        motif. Seule une valeur vidée par le magasinier est refusée.
+        """
+        return not (motif or u"").strip()
 
     @api.multi
     def action_valider(self):
@@ -148,7 +170,11 @@ class DssQtySortieWizard(models.TransientModel):
                         u"La quantité retournée ne peut pas être négative "
                         u"pour l'article %s." % line.product_id.name
                     )
-                if retour_modifie and not (line.motif_ecart or "").strip():
+                # le motif par défaut suffit à justifier la
+                # variation ; seul un champ vidé est refusé.
+                if retour_modifie and self._motif_ecart_absent(
+                    line.motif_ecart
+                ):
                     raise ValidationError(
                         u"Le motif de modification de la quantité retournée "
                         u"est obligatoire pour l'article %s."
@@ -231,22 +257,29 @@ class DssQtySortieWizard(models.TransientModel):
                 line.qty_demandee,
                 precision_digits=2,
             ) != 0
-            if ligne_modifiee and sortie_differente and not line.motif_ecart:
+            # AM-05 : le motif est prérempli pour éviter une saisie inutile.
+            # Il est accepté tel quel ; seule une valeur vidée par le
+            # magasinier est refusée.
+            if sortie_differente and self._motif_ecart_absent(
+                line.motif_ecart
+            ):
                 raise ValidationError(
                     u"Le motif de l'écart est obligatoire pour l'article %s."
                     % line.product_id.name
                 )
 
-            if line.motif_ecart != request_line.motif_ecart:
+            if ligne_modifiee and line.motif_ecart != request_line.motif_ecart:
                 parties.append(u"Motif de l'écart modifié")
 
-            request_line.write(
-                {
-                    "qty_sortie": nouvelle_sortie,
-                    "qty_retour": nouvelle_retour,
-                    "motif_ecart": line.motif_ecart,
-                }
-            )
+            valeurs = {
+                "qty_sortie": nouvelle_sortie,
+                "qty_retour": nouvelle_retour,
+            }
+            # Une ligne non modifiée ne doit pas hériter du motif prérempli :
+            # il ne décrit qu'un écart réellement constaté.
+            if ligne_modifiee:
+                valeurs["motif_ecart"] = line.motif_ecart
+            request_line.write(valeurs)
             # Si des changements ont été détectés
             if parties:  # parties n'est pas vide → il y a des changements
                 details = (
@@ -331,7 +364,10 @@ class DssQtySortieWizardLine(models.TransientModel):
 
     # Motif propre à la ligne lorsque la quantité sortie diffère de la
     # quantité demandée.
-    motif_ecart = fields.Text(string="Motif de l'écart", default= u"stock insuffisant")
+    #  motif proposé d'emblée; il reste modifiable par le magasinier.
+    motif_ecart = fields.Text(
+        string="Motif de l'écart", default=MOTIF_ECART_DEFAUT
+    )
     qty_sortie_initiale = fields.Float(string="Qte Sortie initiale")
     qty_retour_initiale = fields.Float(string="Qte Retour initiale")
     motif_ecart_initial = fields.Text(string="Motif initial")

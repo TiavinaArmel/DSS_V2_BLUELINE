@@ -50,7 +50,7 @@ class TestDssQuantities(common.TransactionCase):
         self.assertFalse(request.has_ecart)
 
     def test_modified_quantity_requires_motif(self):
-        """Une sortie différente de la demande exige un motif dans le wizard."""
+        """Un motif vidé refuse la modification de la quantité sortie."""
         request, line = self._request_with_line()
         wizard = self.env["dss.qty.sortie.wizard"].create({
             "request_id": request.id,
@@ -60,11 +60,37 @@ class TestDssQuantities(common.TransactionCase):
                 "qty_demandee": 10.0,
                 "qty_sortie": 7.0,
                 "qty_retour": 0.0,
+                "motif_ecart": u"",
             })],
         })
 
         with self.assertRaises(ValidationError):
             wizard.action_valider()
+
+    def test_default_motif_justifies_a_quantity_change(self):
+        """Le motif par défaut, laissé tel quel, suffit à valider l'écart."""
+        request, line = self._request_with_line()
+        wizard = self.env["dss.qty.sortie.wizard"].create({
+            "request_id": request.id,
+            "line_ids": [(0, 0, {
+                "request_line_id": line.id,
+                "product_id": self.product.id,
+                "qty_demandee": 10.0,
+                "qty_sortie": 1.0,
+                "qty_retour": 0.0,
+                "motif_ecart": u"Stock insuffisant",
+                "motif_ecart_initial": u"Stock insuffisant",
+            })],
+        })
+
+        # Aucune popup : le magasinier corrige la quantité sans retoucher
+        # le motif prérempli.
+        wizard.action_valider()
+
+        self.assertEqual(line.qty_sortie, 1.0)
+        self.assertEqual(line.qty_demandee, 10.0)
+        self.assertEqual(line.motif_ecart, u"Stock insuffisant")
+        self.assertTrue(request.is_qty_modified)
 
     def test_modified_quantity_keeps_demand_and_writes_motif(self):
         """Le wizard conserve la demande et reporte le motif sur la ligne DSS."""
@@ -77,7 +103,7 @@ class TestDssQuantities(common.TransactionCase):
                 "qty_demandee": 10.0,
                 "qty_sortie": 7.0,
                 "qty_retour": 0.0,
-                "motif_ecart": "Stock insuffisant",
+                "motif_ecart": u"Rupture de stock fournisseur",
             })],
         })
 
@@ -85,7 +111,7 @@ class TestDssQuantities(common.TransactionCase):
 
         self.assertEqual(line.qty_demandee, 10.0)
         self.assertEqual(line.qty_sortie, 7.0)
-        self.assertEqual(line.motif_ecart, "Stock insuffisant")
+        self.assertEqual(line.motif_ecart, u"Rupture de stock fournisseur")
         self.assertTrue(request.is_qty_modified)
 
     def test_quantity_change_chatter_renders_bullet(self):
@@ -99,7 +125,7 @@ class TestDssQuantities(common.TransactionCase):
                 "qty_demandee": 10.0,
                 "qty_sortie": 7.0,
                 "qty_retour": 0.0,
-                "motif_ecart": "Stock insuffisant",
+                "motif_ecart": u"Rupture de stock fournisseur",
             })],
         })
 
@@ -120,7 +146,7 @@ class TestDssQuantities(common.TransactionCase):
         self.assertIn(u"Article DSS Quantity Test Product", audit_message.body)
         self.assertIn(u"Quantité demandée : 10.0", audit_message.body)
         self.assertIn(u"Quantité sortie : 7.0", audit_message.body)
-        self.assertIn(u"Motif de modification : Stock insuffisant", audit_message.body)
+        self.assertIn(u"Motif de modification : Rupture de stock fournisseur", audit_message.body)
 
     def test_sortie_only_return_is_deferred_to_closure(self):
         """Le wizard Stock ne peut pas enregistrer un retour pour une sortie seule."""
@@ -181,7 +207,7 @@ class TestDssQuantities(common.TransactionCase):
         self.assertFalse(request.has_ecart)
 
     def test_return_material_quantity_change_requires_motif(self):
-        """Toute variation de la quantité retournée exige un motif au Stock."""
+        """Un motif vidé refuse la variation de la quantité retournée."""
         request, line = self._return_material_request(4.0)
         wizard = self.env["dss.qty.sortie.wizard"].create({
             "request_id": request.id,
@@ -190,6 +216,7 @@ class TestDssQuantities(common.TransactionCase):
                 "product_id": self.product.id,
                 "qty_retour": 2.0,
                 "qty_retour_initiale": 4.0,
+                "motif_ecart": u"",
             })],
         })
 
@@ -295,16 +322,19 @@ class TestDssQuantities(common.TransactionCase):
                     "qty_retour": 0.0,
                     "qty_sortie_initiale": 0.0,
                     "qty_retour_initiale": 0.0,
-                    "motif_ecart": "Stock insuffisant",
+                    "motif_ecart": u"Rupture de stock fournisseur",
                 }),
                 (0, 0, {
                     "request_line_id": second.id,
                     "product_id": second_product.id,
                     "qty_demandee": 5.0,
+                    # Ligne laissée intacte : le motif initial vaut le défaut
+                    # prérempli, la ligne ne doit donc pas être modifiée.
                     "qty_sortie": 0.0,
                     "qty_retour": 0.0,
                     "qty_sortie_initiale": 0.0,
                     "qty_retour_initiale": 0.0,
+                    "motif_ecart_initial": u"Stock insuffisant",
                 }),
             ],
         })
@@ -312,7 +342,7 @@ class TestDssQuantities(common.TransactionCase):
         wizard.action_valider()
 
         self.assertEqual(first.qty_sortie, 7.0)
-        self.assertEqual(first.motif_ecart, "Stock insuffisant")
+        self.assertEqual(first.motif_ecart, u"Rupture de stock fournisseur")
         self.assertEqual(second.qty_sortie, 5.0)
         self.assertFalse(second.motif_ecart)
 

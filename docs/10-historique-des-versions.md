@@ -4,6 +4,8 @@
 
 | Version ou repère | Information vérifiable |
 |---|---|
+| `2.22` | Le motif d'écart prérempli « Stock insuffisant » suffit à justifier une correction de quantité : `action_valider()` ne bloque plus une ligne dont le motif est resté au texte par défaut, seul un motif vidé est refusé. |
+| `2.21` | Améliorations AM-01 et AM-05 : le BCI reste en lecture seule tant que le type d'intervention n'est pas choisi (acquis en 2.20), et le motif d'écart du wizard Stock est prérempli avec « Stock insuffisant ». Ce texte par défaut, laissé tel quel, ne justifie aucun écart : la confirmation est refusée dès que la quantité sortie diffère de la demande. |
 | `2.20` | Durcissement de sécurité issu de l'audit (corrections P0) : règles `attrs` du BCI et du wizard de clôture rendues valides, verrou d'état serveur sur `dss.request` et `dss.request.line`, suppression d'un `dss.service` réservée à son Chef, réinitialisation des traces du circuit au renvoi au demandeur. |
 | `2.19` | Nouveau circuit **Basculement client** : sortie seule à la validation Stock, états `attente_retour`, `saisie_retour`, `retour_effectue`, transfert entrant différé, lignes supplémentaires protégées, bon combiné sortie/retour et clôture réservée au Magasin. Les anciennes DSS déjà `approuve` ou `cloture` restent inchangées. |
 | `2.18` | Cohérence fonctionnelle : libellés de sélection accentués, bandeau de rejet, renommage du menu Sécurité en consultation et pré-migration de normalisation/contrôle des BCI. |
@@ -28,7 +30,7 @@ Les fichiers présents ne fournissent pas un journal complet des changements pou
 | Clé | Valeur |
 |---|---|
 | Nom | DSS V2 - Demande de Sortie de Stock |
-| Version | `2.20` |
+| Version | `2.22` |
 | Auteur | Tiavina Armel |
 | Dépendances | `web`, `stock`, `mail` |
 | Installable | Oui (`installable=True`) |
@@ -81,10 +83,32 @@ L'audit de sécurité a identifié quatre failles critiques, corrigées sans mod
 
 Les actions du circuit écrivent leurs champs techniques avec `_dss_write_workflow()`, qui pose le contexte `dss_workflow_write`. Ce chemin est réservé aux méthodes qui ont déjà contrôlé l'acteur et l'état ; il n'est jamais alimenté par le client Web. Les wizards de rejet et de clôture l'utilisent également pour reporter le motif de rejet et les quantités de clôture.
 
+## 6 bis. Améliorations AM-01 et AM-05 (version 2.21)
+
+Deux améliorations fonctionnelles sont livrées sans changement de schéma. Un `-u dss_v2` suffit : aucune migration de données n'est nécessaire.
+
+| Référence | État et contenu | Fichier |
+|---|---|---|
+| AM-01 — BCI après le type d'intervention | `attrs` du champ `bci` : lecture seule hors `brouillon` **ou** tant que `type_intervention` est vide ; le domaine est le OU explicite de ces deux conditions, identique à celui livré en 2.20. Le champ reste facultatif (`required=False`) : une DSS sans BCI reste acceptable à la saisie, la soumission exigeant toujours un BCI non vide. Cette règle était déjà en place avec la livraison 2.20. | `views/dss_request_views.xml`, `models/dss_request.py` |
+| AM-05 — Motif d'écart par défaut | `motif_ecart` de `dss.qty.sortie.wizard.line` reçoit `default=u"Stock insuffisant"` via la constante `MOTIF_ECART_DEFAUT`. `default_get()` préremplit ce motif (et la valeur initiale associée) uniquement lorsque la ligne DSS n'en porte pas déjà un. | `models/dss_qty_sortie_wizard.py` |
+| AM-05 — Correction de l'audit | `action_valider()` refuse un motif vide ou exactement « Stock insuffisant » dès que `qty_sortie` diffère de `qty_demandee`, avec `ValidationError(u"Veuillez confirmer ou modifier le motif de l'écart pour justifier la modification.")`. Cette exigence est assouplie en 2.22 (voir § 6 ter) : le motif par défaut est désormais accepté. La même exigence s'appliquait à une variation de `qty_retour` d'un retour de matériel. Le motif n'est recopié sur la ligne DSS que si celle-ci est réellement modifiée, afin qu'aucune ligne sans écart ne conserve le texte par défaut. | `models/dss_qty_sortie_wizard.py` |
+
+Le préremplissage ne crée pas de faux écart : `has_ecart` reste calculé sur les seules quantités, et `motif_ecart_initial` vaut le motif affiché, donc l'ouverture du wizard ne marque aucune ligne comme modifiée.
+
+## 6 ter. Motif d'écart par défaut accepté (version 2.22)
+
+La garde introduite avec AM-05 en 2.21 obligeait le magasinier à réécrire le motif dès qu'il corrigeait une quantité, ce qui déclenchait une fenêtre d'erreur lors d'une simple correction laissant le texte prérempli. La règle est assouplie : `MOTIF_ECART_DEFAUT` (« Stock insuffisant ») est accepté tel quel et justifie l'écart.
+
+| Référence | Correction appliquée | Fichier |
+|---|---|---|
+| Motif par défaut | `_motif_ecart_absent()` remplace `_motif_ecart_non_justifie()` : seul un motif vide (ou réduit à des espaces) est refusé. Le contrôle s'applique toujours à une `qty_sortie` différente de `qty_demandee` et à une variation de `qty_retour` d'un retour de matériel, avec les messages `Le motif de l'écart est obligatoire pour l'article ...` et `Le motif de modification de la quantité retournée est obligatoire pour l'article ...`. | `models/dss_qty_sortie_wizard.py` |
+
+Le préremplissage, la mémorisation dans `motif_ecart_initial` et l'écriture du motif limitée aux lignes réellement modifiées sont inchangés. Aucun changement de schéma : un `-u dss_v2` suffit, sans migration de données.
+
 ## 7. Fiche de mémorisation
 
 | Repère | À retenir |
 |---|---|
-| Version actuelle | `2.20`, lue dans `__manifest__.py`. |
+| Version actuelle | `2.22`, lue dans `__manifest__.py`. |
 | Historique antérieur | Non reconstituable de manière fiable avec les seuls fichiers audités. |
-| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19 ni en 2.20. |
+| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19, 2.20, 2.21 ni 2.22. |

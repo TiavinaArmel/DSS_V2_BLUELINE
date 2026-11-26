@@ -20,6 +20,16 @@ Les wizards de quantité et de clôture utilisent `default_get()` pour lire `def
 
 Pour le wizard de quantités, le motif est porté par `dss.qty.sortie.wizard.line` afin de permettre un motif différent pour chaque article. Le champ est recopié depuis `dss.request.line` à l'ouverture.
 
+Depuis 2.21 (AM-05), `motif_ecart` est prérempli avec `u"Stock insuffisant"` (`MOTIF_ECART_DEFAUT`) quand la ligne DSS n'en porte pas. Le préremplissage est aussi recopié dans `motif_ecart_initial` : ouvrir le wizard ne marque donc aucune ligne comme modifiée.
+
+Depuis 2.22, ce motif par défaut justifie l'écart : corriger une quantité sans retoucher le motif valide la ligne sans aucune fenêtre d'erreur. Seul un motif vidé par le magasinier est refusé, dès que la quantité sortie diffère de la quantité demandée :
+
+```text
+ValidationError(u"Le motif de l'écart est obligatoire pour l'article ...")
+```
+
+La même règle s'applique au retour de matériel lorsque `qty_retour` varie (`Le motif de modification de la quantité retournée est obligatoire pour l'article ...`). Le motif n'est écrit sur la ligne DSS que si celle-ci est réellement modifiée : une ligne sans écart ne conserve jamais le texte par défaut.
+
 ### Compatibilité Unicode avec Odoo 10
 
 Le serveur Odoo 10 fonctionne avec Python 2. Les messages construits dans `action_valider()` utilisent donc des chaînes Unicode préfixées par `u` lorsqu'ils incorporent des valeurs Odoo comme `product_id.name` ou `env.user.name`. Cette précaution évite une conversion ASCII implicite et l'erreur `UnicodeDecodeError` lorsqu'un article, un utilisateur ou un motif contient des caractères accentués.
@@ -27,7 +37,7 @@ Le serveur Odoo 10 fonctionne avec Python 2. Les messages construits dans `actio
 | Wizard | Valeurs modifiables dans l'assistant | Effets à la confirmation |
 |---|---|---|
 | Rejet | `motif` requis | Copie dans `motif_rejet`, puis appelle `action_rejeter()`. |
-| Quantités | `qty_sortie`, `qty_retour`, `motif_ecart` | Compare chaque ligne à ses valeurs initiales, exige un motif uniquement pour une ligne réellement modifiée, initialise les autres lignes avec `qty_demandee` et conserve `qty_demandee`. Pour `retour_materiel`, la quantité retournée est préremplie; toute variation exige un motif et les autres quantités restent à zéro. |
+| Quantités | `qty_sortie`, `qty_retour`, `motif_ecart` | Compare chaque ligne à ses valeurs initiales, exige un motif uniquement pour une ligne réellement modifiée, initialise les autres lignes avec `qty_demandee` et conserve `qty_demandee`. Depuis 2.21 le motif est prérempli à « Stock insuffisant » ; depuis 2.22 ce texte est accepté tel quel, donc corriger `qty_sortie` ne demande plus de ressaisie du motif, seul un motif vidé étant refusé. Pour `retour_materiel`, la quantité retournée est préremplie; toute variation exige un motif non vide (le défaut convient) et les autres quantités restent à zéro. |
 | Clôture | `qty_installee`, `qty_retour`, `mode_saisie`, `is_exception`, `motif_exception` | Pour les sens `Sortie` et `Transfert` (`appro_distant`) ainsi que pour le `depannage`, installe = sortie et retour = 0 par défaut; le demandeur choisit une quantité à saisir, l'autre est calculée et contrôlée entre 0 et la sortie. Un retour positif est transféré à l'emplacement source (picking entrant pour une sortie ou un dépannage, transfert interne depuis `location_dest_id` pour un approvisionnement distant). Pour `retour_materiel`, l'assistant affiche la quantité validée au Stock en lecture seule et ne réécrit pas la ligne ni ne crée de mouvement. Le Chef doit toujours fournir le motif de clôture exceptionnelle. |
 | Confirmation Chef | Aucune donnée métier saisie | Appelle `action_valider_chef()`. |
 | Confirmation Stock | Aucune donnée métier saisie | Appelle `action_valider_magasin()`. |
