@@ -10,9 +10,9 @@ Sans règle, un utilisateur qui possède le droit de lecture peut ouvrir n'impor
 
 | Fichier | Contenu |
 |---|---|
-| [`security/dss_security.xml`](../../security/dss_security.xml) | Catégorie DSS et quatre groupes `res.groups`. |
+| [`security/dss_security.xml`](../../security/dss_security.xml) | Catégorie DSS et **cinq groupes** `res.groups`. |
 | [`security/ir.model.access.csv`](../../security/ir.model.access.csv) | ACL par modèle et par rôle. |
-| [`security/dss_record_rules.xml`](../../security/dss_record_rules.xml) | **Dix règles d'enregistrement** depuis la version `2.14` : cinq sur `dss.request`, cinq sur `dss.request.line`. |
+| [`security/dss_record_rules.xml`](../../security/dss_record_rules.xml) | **Seize règles d'enregistrement** : dix depuis la version `2.14` (cinq sur `dss.request`, cinq sur `dss.request.line`), et six ajoutées en `2.23` (deux pour le groupe Chef Magasin, deux pour la suppléance, deux sur `dss.delegation`). |
 
 Le fichier de règles est déclaré dans le manifeste **après** les ACL, car il référence les groupes créés par `dss_security.xml`.
 
@@ -80,7 +80,7 @@ Ces tests se trouvent dans [`tests/test_dss_security.py`](../../tests/test_dss_s
 
 | Repère | À retenir |
 |---|---|
-| État du module | Dix règles déclarées dans `security/dss_record_rules.xml` depuis 2.14. |
+| État du module | Seize règles déclarées dans `security/dss_record_rules.xml` : dix depuis 2.14, six ajoutées en 2.23. |
 | Principe | Un demandeur voit ses demandes, un Chef son service, le Magasin tout. |
 | Combinaison | OU entre les groupes d'un même utilisateur. |
 | Limite | Une règle ne remplace pas un contrôle dans la méthode pour une action précise. |

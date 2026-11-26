@@ -4,6 +4,7 @@
 
 | Version ou repère | Information vérifiable |
 |---|---|
+| `2.23` | Fondations de la double validation, sans logique de flux : groupe Chef Magasin autonome, ACL et règles de visibilité, indicateur `stock.location.double_validation_requise`, état `attente_validation_finale`, huit champs sur `dss.request`, modèle `dss.delegation` et fonction `_dss_role_actor()`, verrou des champs de validation, `dss_chef_id` réservé à l'administrateur, état exposé dans les vues, filtres et menus. |
 | `2.22` | Le motif d'écart prérempli « Stock insuffisant » suffit à justifier une correction de quantité : `action_valider()` ne bloque plus une ligne dont le motif est resté au texte par défaut, seul un motif vidé est refusé. |
 | `2.21` | Améliorations AM-01 et AM-05 : le BCI reste en lecture seule tant que le type d'intervention n'est pas choisi (acquis en 2.20), et le motif d'écart du wizard Stock est prérempli avec « Stock insuffisant ». Ce texte par défaut, laissé tel quel, ne justifie aucun écart : la confirmation est refusée dès que la quantité sortie diffère de la demande. |
 | `2.20` | Durcissement de sécurité issu de l'audit (corrections P0) : règles `attrs` du BCI et du wizard de clôture rendues valides, verrou d'état serveur sur `dss.request` et `dss.request.line`, suppression d'un `dss.service` réservée à son Chef, réinitialisation des traces du circuit au renvoi au demandeur. |
@@ -30,7 +31,7 @@ Les fichiers présents ne fournissent pas un journal complet des changements pou
 | Clé | Valeur |
 |---|---|
 | Nom | DSS V2 - Demande de Sortie de Stock |
-| Version | `2.22` |
+| Version | `2.23` |
 | Auteur | Tiavina Armel |
 | Dépendances | `web`, `stock`, `mail` |
 | Installable | Oui (`installable=True`) |
@@ -124,6 +125,6 @@ Le manifeste passe à la version `2.23` ; les tests sont ajoutés au manifeste e
 
 | Repère | À retenir |
 |---|---|
-| Version actuelle | `2.22`, lue dans `__manifest__.py`. |
+| Version actuelle | `2.23`, lue dans `__manifest__.py`. |
 | Historique antérieur | Non reconstituable de manière fiable avec les seuls fichiers audités. |
-| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19, 2.20, 2.21 ni 2.22. |
+| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19, 2.20, 2.21, 2.22 ni 2.23. |

@@ -15,7 +15,7 @@
 
 Un CSV ne supporte pas les commentaires : toute ligne commençant par `#` serait interprétée comme un droit. La documentation joue donc ce rôle.
 
-## 2. Droits déclarés par le module (version 2.14)
+## 2. Droits déclarés par le module (version 2.14, complétés en 2.23)
 
 ### Demandes et lignes d'articles
 
