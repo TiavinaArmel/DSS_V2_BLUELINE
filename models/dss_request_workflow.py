@@ -208,9 +208,12 @@ class DssRequestWorkflow(models.Model):
             rec._check_lines_have_positive_quantity()
             if rec.type_intervention == "retour_materiel":
                 rec._normalize_return_material_lines(clear_motifs=True)
-            rec.signataire_demandeur_id = self.env.user
-            # Enregistre l'heure serveur Odoo de la soumission.
-            rec.date_soumission = fields.Datetime.now()
+            # Signature et date passent par le contexte du workflow : write()
+            # refuse désormais toute écriture directe d'un champ de validation.
+            rec._dss_write_workflow({
+                "signataire_demandeur_id": self.env.user.id,
+                "date_soumission": fields.Datetime.now(),
+            })
             # Passage obligé par _dss_set_state() : write() refuse l'écriture
             # directe du champ state.
             rec._dss_set_state("valide_chef")
@@ -308,8 +311,12 @@ class DssRequestWorkflow(models.Model):
             if rec.state != "valide_magasin":
                 raise ValidationError("La demande doit etre en Validation Stock.")
 
-            rec.signataire_magasin_id = self.env.user
-            rec.date_validation_magasin = fields.Datetime.now()
+            # Même règle qu'à la soumission : la signature du magasinier est
+            # un champ de validation, donc écrite via le contexte du workflow.
+            rec._dss_write_workflow({
+                "signataire_magasin_id": self.env.user.id,
+                "date_validation_magasin": fields.Datetime.now(),
+            })
 
             # Depuis le nouveau circuit Basculement, le retour est saisi après
             # la sortie. Une valeur éventuellement présente sur une ancienne

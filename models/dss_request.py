@@ -340,6 +340,14 @@ class DssRequest(models.Model):
         if "bci" in vals:
             vals["bci"] = (vals["bci"] or "").strip() or False
 
+        # L'indicateur de double validation est MÉMORISÉ par la validation du
+        # magasinier : il ne se saisit pas à la création. Le superutilisateur
+        # et l'administrateur restent libres (maintenance, tests, migration).
+        if self.env.uid != SUPERUSER_ID and not self.env.user.has_group(
+            "base.group_system"
+        ):
+            vals.pop("double_validation_requise", None)
+
         if self.env.uid == SUPERUSER_ID:
             target_user_id = self.env.context.get("dss_user_id", self.env.uid)
             target_user = self.env["res.users"].sudo().browse(target_user_id).exists()
@@ -476,6 +484,57 @@ class DssRequest(models.Model):
         """
         return self.with_context(dss_workflow_write=True).write(vals)
 
+    # ------------------------------------------------------------------
+    # CHAMPS DE VALIDATION (spécification, section Sécurité)
+    # Le champ state est déjà protégé par write(). Les signatures, dates et
+    # indicateurs de validation le sont ici : sans ce verrou, un utilisateur
+    # disposant de l'écriture ACL (Demandeur, Magasin, Chef Magasin) pouvait
+    # écrire signataire_validation_finale_id = lui-même par un appel RPC.
+    # ------------------------------------------------------------------
+    _DSS_PROTECTED_FIELDS = (
+        "double_validation_requise",
+        "signataire_demandeur_id",
+        "date_soumission",
+        "signataire_chef_id",
+        "date_validation_chef",
+        "signataire_magasin_id",
+        "date_validation_magasin",
+        "signataire_validation_finale_id",
+        "date_validation_finale",
+        "validation_finale_pour_id",
+        "retourne_par_validation_finale",
+        "nombre_retours_validation_finale",
+        "motif_retour_validation_finale",
+        "auto_validee_chef",
+        "signataire_retour_id",
+        "date_confirmation_retour",
+    )
+
+    def _check_protected_validation_fields(self, vals):
+        """Refuse l'écriture directe des champs de validation.
+
+        Seuls passent : une action du circuit (contexte dss_workflow_write),
+        le superutilisateur et l'administrateur système. Le contrôle couvre
+        tous les états, y compris le brouillon : une demande ne doit pas
+        pouvoir être créée ou modifiée avec un indicateur de validation déjà
+        positionné.
+        """
+        if not vals:
+            return
+        if not (set(vals) & set(self._DSS_PROTECTED_FIELDS)):
+            return
+        if self.env.uid == SUPERUSER_ID:
+            return
+        if self.env.user.has_group("base.group_system"):
+            return
+        if self._dss_write_is_workflow():
+            return
+        raise AccessError(
+            u"Les champs de validation d'une demande DSS (signatures, dates, "
+            u"indicateurs) ne peuvent pas être modifiés directement. "
+            u"Utilisez les boutons du circuit."
+        )
+
     def _check_locked_state_write(self, vals):
         """Refuse toute écriture hors brouillon, sauf acteurs autorisés.
 
@@ -534,6 +593,9 @@ class DssRequest(models.Model):
         # Avant toute écriture métier, verrouille l'en-tête des nouveaux
         # Basculements pendant leur retour. Les autres types ne sont pas filtrés.
         self._check_basculement_return_readonly(vals)
+        # Puis les champs de validation (signatures, dates, indicateurs) :
+        # eux aussi réservés aux méthodes du circuit.
+        self._check_protected_validation_fields(vals)
         # Puis refuse toute modification d'une demande déjà soumise, hors
         # acteurs autorisés (verrou d'état, faille S1).
         self._check_locked_state_write(vals)
