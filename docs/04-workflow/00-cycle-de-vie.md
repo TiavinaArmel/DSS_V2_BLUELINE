@@ -33,6 +33,10 @@ Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le par
 | `cloture` | Clôturé | État assigné par le wizard de clôture. |
 | `rejete` | Rejeté | État assigné par l'action de rejet. |
 
+## 2 bis. État de la double validation (fondations 2.23)
+
+`attente_validation_finale` (« Attente validation finale ») est déclaré dans la sélection `state`, **après `valide_magasin`**. Aucune transition, aucun bouton et aucun assistant ne l'utilise encore : les fondations posées s'arrêtent aux données, à la sécurité et aux verrous (voir [`dss.request`](../02-models/01-dss-request.md)).
+
 ## 3. Transitions
 
 | De | Vers | Action | Contrôle explicite dans le code |
