@@ -20,6 +20,8 @@ Sources : `docs/DSS_SPEC_DOUBLE_VALIDATION.md` (spécification) ·
 | `2307999` | 2.3 (correction) — visibilité du suppléant par Many2many stocké + tâche planifiée |
 | `f168bee` | tests des fondations + ce journal |
 
+<!-- dispatché vers : 10-historique-des-versions.md, 26/11/2026 -->
+
 ## 2. Noms définitifs
 
 | élément | nom | fichier |
@@ -39,6 +41,8 @@ lecture seule), `signataire_validation_finale_id`, `date_validation_finale`,
 « Magasin validé par / date » réutilise les champs existants
 `signataire_magasin_id` et `date_validation_magasin` (aucun doublon créé).
 
+<!-- dispatché vers : 00-glossaire.md, 02-models/01-dss-request.md, 02-models/09-dss-delegation.md, 07-securite/00-groupes.md, 26/11/2026 -->
+
 ## 3. Détail par sous-étape
 
 ### 2.1 Groupe Chef Magasin et visibilité
@@ -55,6 +59,8 @@ lecture seule), `signataire_validation_finale_id`, `date_validation_finale`,
   n'existe avant l'étape 3, et une ligne ACL ne peut pas référencer un modèle
   inexistant (le module refuserait de se charger).
 
+<!-- dispatché vers : 07-securite/00-groupes.md, 07-securite/01-droits-crud.md, 07-securite/02-regles-enregistrement.md, 26/11/2026 -->
+
 ### 2.2 Données
 - `stock.location.double_validation_requise` (booléen) : affiché dans la fiche
   emplacement sous `groups="base.group_system"` **et** contrôlé côté serveur
@@ -62,7 +68,9 @@ lecture seule), `signataire_validation_finale_id`, `date_validation_finale`,
   n'est pas administrateur. Un gestionnaire de stock est donc refusé aussi.
 - Nouvel état `attente_validation_finale` placé après `valide_magasin`.
 - `dss.request.double_validation_requise` : stocké, recopié depuis
-  l'emplacement ; `create()` ignore une valeur forcée par un non-administrateur.
+  emplacement ; `create()` ignore une valeur forcée par un non-administrateur.
+
+<!-- dispatché vers : 02-models/01-dss-request.md, 02-models/00-vue-ensemble.md, 06-integrations/00-stock.md, 26/11/2026 -->
 
 ### 2.3 Délégation et fonction centrale
 - `dss.delegation` : une seule table pour les deux rôles (`chef_service`,
@@ -83,6 +91,8 @@ lecture seule), `signataire_validation_finale_id`, `date_validation_finale`,
 - Visibilité du suppléant Chef Magasin : assurée par la règle de groupe du 2.1
   (pas de règle redondante, documenté).
 
+<!-- dispatché vers : 02-models/09-dss-delegation.md, 07-securite/02-regles-enregistrement.md, 09-maintenance/00-depannage.md, 26/11/2026 -->
+
 ### 2.4 Verrous
 - `dss.request._DSS_PROTECTED_FIELDS` (14 champs : signatures, dates,
   `double_validation_requise`, indicateurs de retour) + `write()` refuse toute
@@ -96,11 +106,15 @@ lecture seule), `signataire_validation_finale_id`, `date_validation_finale`,
   que `brouillon` et `valide_magasin` ; `attente_validation_finale` est donc
   verrouillé sans modification de code (vérifié par test).
 
+<!-- dispatché vers : 02-models/01-dss-request.md, 02-models/03-dss-request-workflow.md, 07-securite/02-regles-enregistrement.md, 08-tests/00-tests-notifications.md, 26/11/2026 -->
+
 ### 2.5 `dss.service`
 - `write()` refuse la modification de `dss_chef_id` si l'auteur n'est pas
   administrateur, **sauf** s'il réécrit la valeur déjà en place (pas de
   régression sur les écritures d'écran qui renvoient le formulaire complet).
 - Création inchangée. Aucun conflit détecté avec l'usage actuel.
+
+<!-- dispatché vers : 07-securite/01-droits-crud.md, 08-tests/00-tests-notifications.md, 26/11/2026 -->
 
 ### 2.6 Vues
 - État présent dans les **deux** barres d'état, dans la fiche (`valide_magasin`
@@ -108,6 +122,8 @@ lecture seule), `signataire_validation_finale_id`, `date_validation_finale`,
   filtre de recherche et dans un menu/action « À valider (validation finale) »
   pour le Chef Magasin (séquence 25).
 - Le rapport s'appuie sur le libellé automatique de `state` : rien à ajouter.
+
+<!-- dispatché vers : 03-views/01-vues-form.md, 03-views/03-vues-search.md, 03-views/04-menus.md, 04-workflow/00-cycle-de-vie.md, 05-rapports/00-vue-ensemble.md, 26/11/2026 -->
 
 ## 4. Pièges Odoo 10 rencontrés (à retenir pour l'étape 3)
 
@@ -131,6 +147,8 @@ lecture seule), `signataire_validation_finale_id`, `date_validation_finale`,
 5. **`sudo()` ciblé** : `_dss_role_actor()` lit le service en `sudo()` pour
    répondre « autorisé / refusé » avec un message clair au lieu de laisser
    remonter un `AccessError` de lecture.
+
+<!-- dispatché vers : 09-maintenance/00-depannage.md, 26/11/2026 -->
 
 ## 5. Tests
 
@@ -171,6 +189,8 @@ lecture seule), `signataire_validation_finale_id`, `date_validation_finale`,
 - Rejouer la suite dans une base où `purchase` est chargé avant `dss_v2`.
 - Étape 3 : assistants, transitions, rapports (non commencés).
 
+<!-- dispatché vers : 08-tests/00-tests-notifications.md, 26/11/2026 -->
+
 ## 6. Points ouverts
 - Visibilité du suppléant Chef Magasin : repose sur le groupe, pas sur une
   règle dédiée — à confirmer avec le métier si un Chef Magasin peut cumuler
@@ -179,3 +199,5 @@ lecture seule), `signataire_validation_finale_id`, `date_validation_finale`,
   quotidienne (le refus d'agir, lui, est immédiat).
 - Reste de la chaîne (état `attente_validation_finale` → actions, retours,
   notifications) : à traiter à l'étape 3.
+
+<!-- dispatché vers : 09-maintenance/00-depannage.md, 04-workflow/00-cycle-de-vie.md, 26/11/2026 -->
