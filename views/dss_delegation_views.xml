@@ -1,0 +1,67 @@
+<odoo>
+    <!--
+        Délégations DSS (suppléance Chef DSS / Chef Magasin).
+
+        Aucune logique métier ici : le formulaire ne fait que déclarer une
+        absence. Les contrôles d'identité sont dans models/dss_delegation.py
+        et models/dss_request.py (_dss_role_actor).
+    -->
+    <record id="view_dss_delegation_tree" model="ir.ui.view">
+        <field name="name">dss.delegation.tree</field>
+        <field name="model">dss.delegation</field>
+        <field name="arch" type="xml">
+            <tree string="Délégations DSS" default_order="date_debut desc">
+                <field name="titulaire_id"/>
+                <field name="suppleant_id"/>
+                <field name="role"/>
+                <field name="service_id"/>
+                <field name="date_debut"/>
+                <field name="date_fin"/>
+                <field name="active"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_dss_delegation_form" model="ir.ui.view">
+        <field name="name">dss.delegation.form</field>
+        <field name="model">dss.delegation</field>
+        <field name="arch" type="xml">
+            <form string="Délégation DSS">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="titulaire_id"/>
+                            <field name="suppleant_id"/>
+                            <field name="role"/>
+                            <field name="service_id"
+                                attrs="{'required': [('role', '=', 'chef_service')],
+                                        'invisible': [('role', '!=', 'chef_service')]}"/>
+                        </group>
+                        <group>
+                            <field name="date_debut"/>
+                            <field name="date_fin"/>
+                            <field name="active"/>
+                        </group>
+                    </group>
+                    <group string="Motif">
+                        <field name="motif" nolabel="1"
+                            placeholder="Absence, congés, mission..."/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_dss_delegation" model="ir.actions.act_window">
+        <field name="name">Délégations</field>
+        <field name="res_model">dss.delegation</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+
+    <menuitem id="menu_dss_delegation"
+        name="Délégations"
+        parent="menu_dss_root"
+        action="action_dss_delegation"
+        groups="dss_v2.group_dss_chef,dss_v2.group_dss_chef_magasin"
+        sequence="95"/>
+</odoo>

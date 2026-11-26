@@ -167,4 +167,57 @@
         <field name="domain_force">[('request_id.location_id.double_validation_requise', '=', True)]</field>
     </record>
 
+    <!-- ================================================================= -->
+    <!-- 4. SUPPLÉANCE (délégations actives)                                -->
+    <!-- ================================================================= -->
+    <!--
+        Ces deux règles ÉTENDENT la visibilité, sans toucher aux règles
+        existantes : Odoo combine par OU les règles d'un même groupe. Un
+        suppléant de Chef DSS voit donc, en plus de son propre service, ceux
+        pour lesquels il est désigné pendant l'absence du titulaire.
+
+        dss_suppleance_service_ids est un champ calculé non stocké de
+        res.users : la fenêtre début/fin est réévaluée à chaque contrôle.
+    -->
+    <record id="rule_dss_request_chef_suppleance" model="ir.rule">
+        <field name="name">DSS - Demande : services en suppleance (chef)</field>
+        <field name="model_id" ref="model_dss_request"/>
+        <field name="groups" eval="[(4, ref('group_dss_chef'))]"/>
+        <field name="domain_force">[('service_demandeur_id', 'in', user.dss_suppleance_service_ids.ids)]</field>
+    </record>
+
+    <record id="rule_dss_request_line_chef_suppleance" model="ir.rule">
+        <field name="name">DSS - Ligne : services en suppleance (chef)</field>
+        <field name="model_id" ref="model_dss_request_line"/>
+        <field name="groups" eval="[(4, ref('group_dss_chef'))]"/>
+        <field name="domain_force">[('request_id.service_demandeur_id', 'in', user.dss_suppleance_service_ids.ids)]</field>
+    </record>
+
+    <!--
+        Chef Magasin suppléant : aucune règle supplémentaire n'est nécessaire.
+        La contrainte du modèle de délégation impose le groupe DSS / Chef
+        Magasin au suppléant, et la règle rule_dss_request_chef_magasin
+        couvre déjà TOUTES les demandes à double validation. Ajouter une
+        seconde règle au domaine identique n'ajouterait aucun droit.
+    -->
+
+    <!-- ================================================================= -->
+    <!-- 5. MODÈLE dss.delegation - LES DÉLÉGATIONS                         -->
+    <!-- ================================================================= -->
+    <!-- Chacun ne voit que les délégations dont il est le titulaire ou le
+         suppléant ; l'administrateur voit tout (règle ci-dessous). -->
+    <record id="rule_dss_delegation_own" model="ir.rule">
+        <field name="name">DSS - Delegation : ses propres delegations</field>
+        <field name="model_id" ref="model_dss_delegation"/>
+        <field name="groups" eval="[(4, ref('group_dss_chef')), (4, ref('group_dss_chef_magasin'))]"/>
+        <field name="domain_force">['|', ('titulaire_id', '=', user.id), ('suppleant_id', '=', user.id)]</field>
+    </record>
+
+    <record id="rule_dss_delegation_system" model="ir.rule">
+        <field name="name">DSS - Delegation : acces administrateur</field>
+        <field name="model_id" ref="model_dss_delegation"/>
+        <field name="groups" eval="[(4, ref('base.group_system'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+
 </odoo>

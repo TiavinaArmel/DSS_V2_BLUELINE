@@ -55,6 +55,8 @@
         # Menus et actions
         "views/dss_menu.xml",
         "views/dss_group_menus.xml",
+        # Délégations (suppléance) : après dss_menu.xml, dont elles utilisent le menu racine.
+        "views/dss_delegation_views.xml",
 
         # Vues d'affichage
         "views/dss_request_display_views.xml",

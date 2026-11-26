@@ -1,0 +1,314 @@
+# -*- coding: utf-8 -*-
+
+from odoo import SUPERUSER_ID, api, fields, models
+from odoo.exceptions import AccessError, ValidationError
+
+
+class DssDelegation(models.Model):
+    """Délégation DSS : suppléance d'un Chef DSS ou d'un Chef Magasin.
+
+    SPÉCIFICATION, DÉCISION 11 : UN SEUL mécanisme pour les deux rôles.
+        Le titulaire (ou un administrateur) déclare un suppléant DÉSIGNÉ avec
+        une période début/fin. Le contrôle d'accès réel est fait côté serveur
+        par dss.request._dss_role_actor(), qui interroge _dss_active_delegation()
+        ci-dessous. Aucune vue ne participe à la décision.
+
+    POURQUOI LE SUPPLÉANT DOIT AUSSI PORTER LE GROUPE
+        En Odoo 10, l'ACL est portée par les groupes : un utilisateur hors
+        groupe DSS / Chef (ou DSS / Chef Magasin) ne peut ni ouvrir la demande
+        ni lire ses lignes, quelle que soit la délégation. La contrainte
+        _check_delegation impose donc le groupe au suppléant, pour que la
+        délégation soit immédiatement utilisable.
+    """
+
+    _name = "dss.delegation"
+    _description = u"Délégation DSS (suppléance)"
+    _order = "date_debut desc, id desc"
+
+    titulaire_id = fields.Many2one(
+        "res.users",
+        string=u"Titulaire absent",
+        required=True,
+        ondelete="cascade",
+    )
+    suppleant_id = fields.Many2one(
+        "res.users",
+        string=u"Suppléant désigné",
+        required=True,
+        ondelete="cascade",
+    )
+    role = fields.Selection(
+        [
+            ("chef_service", u"Chef DSS"),
+            ("chef_magasin", u"Chef Magasin"),
+        ],
+        string=u"Rôle délégué",
+        required=True,
+        default="chef_service",
+    )
+    service_id = fields.Many2one(
+        "dss.service",
+        string=u"Service concerné",
+        help=u"Obligatoire pour une délégation de Chef DSS. Ignoré pour "
+             u"une délégation de Chef Magasin.",
+    )
+    date_debut = fields.Datetime(
+        string=u"Début",
+        required=True,
+        default=fields.Datetime.now,
+    )
+    date_fin = fields.Datetime(
+        string=u"Fin",
+        required=True,
+    )
+    motif = fields.Text(string=u"Motif de l'absence")
+    active = fields.Boolean(string=u"Active", default=True)
+
+    # ------------------------------------------------------------------
+    # LECTURE DE LA DÉLÉGATION ACTIVE (utilisée par la fonction centrale)
+    # ------------------------------------------------------------------
+    @api.model
+    def _dss_active_delegation(
+        self, role, suppleant, titulaire=None, service=None
+    ):
+        """Retourne la délégation active pour ce suppléant, ou un recordset vide.
+
+        « Active » signifie : enregistrement actif, drapeau active coché et
+        date du serveur comprise entre date_debut et date_fin. C'est le SEUL
+        endroit où cette fenêtre de temps est évaluée.
+        """
+        if not suppleant:
+            return self.browse()
+        now = fields.Datetime.now()
+        domain = [
+            ("role", "=", role),
+            ("suppleant_id", "=", suppleant.id),
+            ("active", "=", True),
+            ("date_debut", "<=", now),
+            ("date_fin", ">=", now),
+        ]
+        if titulaire:
+            domain.append(("titulaire_id", "=", titulaire.id))
+        if service:
+            # Une délégation peut couvrir tous les services (service vide).
+            domain += [
+                "|",
+                ("service_id", "=", False),
+                ("service_id", "=", service.id),
+            ]
+        return self.search(domain, limit=1)
+
+    # ------------------------------------------------------------------
+    # INTÉGRITÉ
+    # ------------------------------------------------------------------
+    @api.constrains(
+        "titulaire_id",
+        "suppleant_id",
+        "role",
+        "service_id",
+        "date_debut",
+        "date_fin",
+    )
+    def _check_delegation(self):
+        for rec in self:
+            if rec.titulaire_id == rec.suppleant_id:
+                raise ValidationError(
+                    u"Le suppléant doit être une autre personne que le "
+                    u"titulaire : une délégation ne sert pas à se remplacer "
+                    u"soi-même."
+                )
+            if rec.date_fin < rec.date_debut:
+                raise ValidationError(
+                    u"La fin de la délégation doit être postérieure à son "
+                    u"début."
+                )
+            if rec.role == "chef_service":
+                if not rec.service_id:
+                    raise ValidationError(
+                        u"Une délégation de Chef DSS doit préciser le "
+                        u"service concerné."
+                    )
+                if rec.service_id.dss_chef_id != rec.titulaire_id:
+                    raise ValidationError(
+                        u"Le titulaire déclaré n'est pas le Chef DSS du "
+                        u"service %s." % (rec.service_id.name or u"")
+                    )
+                if not rec.suppleant_id.has_group("dss_v2.group_dss_chef"):
+                    raise ValidationError(
+                        u"Le suppléant d'un Chef DSS doit appartenir au "
+                        u"groupe DSS / Chef, sinon il ne peut pas ouvrir la "
+                        u"demande."
+                    )
+            else:
+                if not rec.titulaire_id.has_group(
+                    "dss_v2.group_dss_chef_magasin"
+                ):
+                    raise ValidationError(
+                        u"Le titulaire d'une délégation de Chef Magasin doit "
+                        u"appartenir au groupe DSS / Chef Magasin."
+                    )
+                if not rec.suppleant_id.has_group(
+                    "dss_v2.group_dss_chef_magasin"
+                ):
+                    raise ValidationError(
+                        u"Le suppléant d'un Chef Magasin doit appartenir au "
+                        u"groupe DSS / Chef Magasin, sinon il ne peut pas "
+                        u"ouvrir la demande."
+                    )
+                # Spécification, décision 11 : jamais le magasinier habituel.
+                if rec.suppleant_id.has_group("dss_v2.group_dss_magasin"):
+                    raise ValidationError(
+                        u"Un magasinier ne peut pas être le suppléant du "
+                        u"Chef Magasin : la validation finale doit rester "
+                        u"séparée de la validation du stock."
+                    )
+
+    # ------------------------------------------------------------------
+    # DÉCLARATION : LE TITULAIRE OU UN ADMINISTRATEUR
+    # ------------------------------------------------------------------
+    @api.model
+    def _check_declaration_right(self, titulaire_id):
+        """Refuse une déclaration faite pour le compte d'un autre titulaire."""
+        if self.env.uid == SUPERUSER_ID:
+            return
+        if self.env.user.has_group("base.group_system"):
+            return
+        if not titulaire_id or titulaire_id != self.env.uid:
+            raise AccessError(
+                u"Seul le titulaire concerné ou un administrateur peut "
+                u"déclarer une absence et désigner un suppléant."
+            )
+
+    @api.model
+    def create(self, vals):
+        self._check_declaration_right(vals.get("titulaire_id"))
+        return super(DssDelegation, self).create(vals)
+
+    @api.multi
+    def write(self, vals):
+        if "titulaire_id" in vals:
+            self._check_declaration_right(vals["titulaire_id"])
+        else:
+            for rec in self:
+                self._check_declaration_right(rec.titulaire_id.id)
+        return super(DssDelegation, self).write(vals)
+
+    @api.multi
+    def unlink(self):
+        for rec in self:
+            self._check_declaration_right(rec.titulaire_id.id)
+        return super(DssDelegation, self).unlink()
+
+
+class DssRequestRoleActor(models.Model):
+    """Fonction centrale d'identité du circuit DSS.
+
+    Spécification, décision 11 : « Contrôle SERVEUR via UNE fonction centrale
+    utilisée par valider, rejeter, renvoyer, retourner. » C'est exactement le
+    rôle de _dss_role_actor() ci-dessous : les actions du circuit l'appelleront
+    au lieu de tester elles-mêmes les groupes et les utilisateurs.
+    """
+
+    _inherit = "dss.request"
+
+    _DSS_ROLES = ("chef_service", "chef_magasin")
+
+    @api.multi
+    def _dss_role_actor(self, role, user=None):
+        """Retourne (utilisateur qui agit, titulaire remplacé ou False).
+
+        Contrôles effectués, dans cet ordre :
+          1. rôle connu ;
+          2. identité : titulaire assigné, ou suppléant DÉSIGNÉ par une
+             délégation active (début/fin comprises) ;
+          3. groupe requis par le rôle (l'ACL en dépend) ;
+          4. séparation des tâches (décision 7) : personne ne valide sa propre
+             demande, même en suppléance ; le validateur final n'est pas le
+             magasinier qui a validé la sortie ; une même personne ne valide
+             pas deux étapes.
+
+        Lève AccessError si l'utilisateur ne peut pas agir à cette étape.
+        Le second élément du couple permet d'écrire la traçabilité
+        « validé par X à la place de Y » sans recalculer la délégation.
+        """
+        self.ensure_one()
+        user = user or self.env.user
+        if role not in self._DSS_ROLES:
+            raise ValidationError(u"Rôle DSS inconnu : %s." % role)
+        # Le superutilisateur garde l'accès complet (maintenance et tests),
+        # comme dans tous les garde-fous du module.
+        if self.env.uid == SUPERUSER_ID:
+            return (user, False)
+
+        Delegation = self.env["dss.delegation"]
+        service = self.service_demandeur_id
+
+        if role == "chef_service":
+            titulaire = service.dss_chef_id if service else False
+            if (
+                not titulaire
+                or not titulaire.active
+                or not titulaire.has_group("dss_v2.group_dss_chef")
+            ):
+                raise AccessError(
+                    u"Aucun Chef DSS actif n'est assigné au service de cette "
+                    u"demande : la validation est impossible."
+                )
+            if user == titulaire:
+                pour = False
+            else:
+                delegation = Delegation._dss_active_delegation(
+                    "chef_service",
+                    user,
+                    titulaire=titulaire,
+                    service=service,
+                )
+                if not delegation:
+                    raise AccessError(
+                        u"Seul le Chef DSS assigné à ce service, ou son "
+                        u"suppléant désigné pendant son absence, peut agir "
+                        u"sur cette demande."
+                    )
+                pour = titulaire
+        else:
+            # Chef Magasin : le groupe porte l'ACL, il est donc exigé même
+            # pour un suppléant (voir la contrainte du modèle de délégation).
+            if not user.has_group("dss_v2.group_dss_chef_magasin"):
+                raise AccessError(
+                    u"Seul un utilisateur du groupe DSS / Chef Magasin peut "
+                    u"effectuer la validation finale d'une demande."
+                )
+            delegation = Delegation._dss_active_delegation(
+                "chef_magasin", user
+            )
+            # S'il existe une délégation active, l'action est tracée comme
+            # faite « à la place de » son titulaire.
+            pour = delegation.titulaire_id if delegation else False
+
+        # --- Séparation des tâches (spécification, décision 7) ----------
+        if self.demandeur_id and user == self.demandeur_id:
+            raise AccessError(
+                u"Vous ne pouvez pas valider votre propre demande DSS, y "
+                u"compris en tant que suppléant."
+            )
+        if self.signataire_magasin_id and user == self.signataire_magasin_id:
+            raise AccessError(
+                u"Le validateur final doit être une autre personne que le "
+                u"magasinier qui a validé la sortie : une même personne ne "
+                u"valide pas deux étapes."
+            )
+        if self.signataire_chef_id and user == self.signataire_chef_id:
+            raise AccessError(
+                u"Une même personne ne valide pas deux étapes de la même "
+                u"demande DSS."
+            )
+        if (
+            role == "chef_magasin"
+            and self.signataire_validation_finale_id
+            and user == self.signataire_validation_finale_id
+        ):
+            raise AccessError(
+                u"Cette demande a déjà été validée par vous à l'étape de "
+                u"validation finale."
+            )
+        return (user, pour)
