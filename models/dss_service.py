@@ -62,6 +62,18 @@ class DssService(models.Model):
                     raise AccessError(
                         u"Seul le Chef DSS de ce service peut le modifier."
                     )
+        # Spécification, section Sécurité : l'affectation du Chef DSS est
+        # réservée à l'administrateur. Sans ce verrou, un Chef pouvait
+        # réaffecter son service à un autre utilisateur (ou s'en retirer), ce
+        # qui change qui valide toutes les demandes du service. Écrire la
+        # même valeur reste autorisé : les formulaires renvoient le champ.
+        if not is_admin and "dss_chef_id" in vals:
+            for rec in self:
+                if vals["dss_chef_id"] != rec.dss_chef_id.id:
+                    raise AccessError(
+                        u"Seul un administrateur peut modifier le Chef DSS "
+                        u"d'un service."
+                    )
         if "dss_demandeurs_ids" in vals:
             assigned_by_service = {}
             for rec in self:
