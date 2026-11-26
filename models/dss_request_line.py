@@ -152,6 +152,63 @@ class DssRequestLine(
     # appel RPC peut les contourner. Les mêmes règles sont donc répétées ici,
     # côté serveur. Les autres types d'intervention ne sont pas concernés.
     # ------------------------------------------------------------------
+    # Champs de quantité protégés après la sortie de stock.
+    _DSS_QUANTITY_FIELDS = (
+        "qty_demandee",
+        "qty_sortie",
+        "qty_installee",
+        "qty_retour",
+        "motif_ecart",
+    )
+
+    def _dss_write_workflow(self, vals):
+        """Écrit une quantité depuis une action interne du circuit.
+
+        Réservé aux méthodes qui ont déjà contrôlé l'acteur et l'état
+        (clôture, normalisation à la validation Stock).
+        """
+        return self.with_context(dss_workflow_write=True).write(vals)
+
+    def _check_locked_quantity_write(self, vals):
+        """Interdit la modification des quantités hors des étapes autorisées.
+
+        Les quantités ne se corrigent qu'en brouillon (demandeur) ou à
+        l'étape Validation Stock (Magasin). Après la sortie, une écriture
+        directe fausserait les mouvements déjà enregistrés et l'historique.
+        """
+        # Le superutilisateur garde l'accès complet (maintenance et tests).
+        if self.env.uid == SUPERUSER_ID:
+            return
+        # Une action du workflow a déjà contrôlé son acteur et son étape.
+        if self.env.context.get("dss_workflow_write") or self.env.context.get(
+            "dss_return_confirmation"
+        ):
+            return
+
+        quantity_fields = set(vals) & set(self._DSS_QUANTITY_FIELDS)
+        if not quantity_fields:
+            return
+
+        for line in self:
+            request = line.request_id
+            if not request:
+                continue
+            if request.state in ("brouillon", "valide_magasin"):
+                continue
+            # Retour Basculement : le Magasin ne saisit que la quantité
+            # retournée à l'étape dédiée, jamais les autres quantités.
+            if (
+                request.type_intervention == "basculement"
+                and request.state == "saisie_retour"
+                and quantity_fields <= set(("qty_retour",))
+            ):
+                continue
+            raise AccessError(
+                u"Les quantités de cette ligne ne sont plus modifiables dans "
+                u"l'état actuel de la demande. Elles ne se corrigent qu'en "
+                u"brouillon ou à l'étape Validation Stock."
+            )
+
     def _check_basculement_return_writer(self):
         """Exige le groupe Magasin pour modifier le retour d'un Basculement."""
         # Le superutilisateur reste disponible pour les migrations et les tests,
@@ -200,6 +257,8 @@ class DssRequestLine(
     @api.multi
     def write(self, vals):
         """Limite les champs modifiables après la sortie d'un Basculement."""
+        # Verrou des quantités après la sortie de stock (faille S1).
+        self._check_locked_quantity_write(vals)
         for line in self:
             request = line.request_id
             if (

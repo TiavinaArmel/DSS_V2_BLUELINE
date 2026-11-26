@@ -216,7 +216,10 @@ class DssClotureWizard(models.TransientModel):
             # Écrit les nouvelles quantités dans la VRAIE ligne DSS.
             # Comme pour le wizard de quantité, le wizard travaille
             # sur une COPIE, puis écrit dans la vraie ligne à la validation.
-            line.request_line_id.write({
+            # Écriture passée par le contexte du workflow : la demande est
+            # approuvée, donc le verrou d'état de dss.request.line.write()
+            # refuserait une modification directe des quantités.
+            line.request_line_id._dss_write_workflow({
                 'qty_installee': qty_installee,
                 'qty_retour': qty_retour,
             })
@@ -268,7 +271,9 @@ class DssClotureWizard(models.TransientModel):
         # C'est ICI que le mystère du champ has_ecart est résolu :
         # il est enfin mis à jour par le wizard de clôture.
         if not is_retour_materiel:
-            request.has_ecart = bool(ecarts)
+            # La demande est approuvée : l'indicateur est écrit depuis le
+            # contexte du workflow, pas par une écriture directe verrouillée.
+            request._dss_write_workflow({'has_ecart': bool(ecarts)})
 
         # Fait passer la DSS à l'état 'cloture'.
         # _dss_set_state() est le passage obligé : write() refuse une écriture

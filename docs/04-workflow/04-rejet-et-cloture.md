@@ -17,7 +17,11 @@ Le motif de rejet provient d'une saisie libre : il passe par `html_escape()` ava
 
 ## 2. Renvoi au demandeur
 
-Le renvoi est affiché au Chef quand l'état vaut `rejete`. Le code vérifie également côté serveur l'appartenance au groupe Chef et l'état rejeté. L'état passe à `brouillon`, le chatter est mis à jour et une notification `return_to_requester` est préparée à l'adresse du signataire ou, à défaut, du créateur. Le motif précédent est conservé et transmis au template.
+Le renvoi est affiché au Chef quand l'état vaut `rejete`. Le code vérifie également côté serveur l'appartenance au groupe Chef et l'état rejeté. L'état passe à `brouillon`, le chatter est mis à jour et une notification `return_to_requester` est préparée à l'adresse du signataire ou, à défaut, du créateur.
+
+Depuis 2.20, le renvoi réinitialise les traces de l'essai précédent : `has_ecart`, `is_qty_modified`, `motif_rejet`, `signataire_chef_id`, `date_validation_chef`, `signataire_magasin_id` et `date_validation_magasin`. La demande corrigée repart ainsi d'un circuit vierge, sans écart ni signature hérités. Le motif du rejet est mémorisé avant la remise à zéro et transmis explicitement à `_dss_notify_return_to_requester()` : il reste donc lisible dans le courriel de renvoi, alors que le champ de la demande est vide.
+
+L'écriture de ces remises à zéro passe par `_dss_write_workflow()` : la demande est encore `rejete`, donc le verrou d'état de `write()` refuserait une écriture directe.
 
 ## 3. Clôture
 

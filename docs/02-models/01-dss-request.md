@@ -44,7 +44,7 @@ Les champs métiers de soumission ne portent pas `required=True` dans le modèle
 | `_onchange_type_intervention_lines` | `@api.onchange('type_intervention')` | Met à jour `qty_demandee_readonly` des lignes pour un retour matériel. |
 | `create` | `@api.model` | Détermine le demandeur cible, affecte son service actif et génère le numéro DSS si `name` vaut `/`. |
 | `_default_service_demandeur` | `@api.model` | Préremplit le service actif du demandeur, s'il en a un. |
-| `write` | `@api.multi` | Réserve la modification du service au superuser/administrateur et trace les changements après soumission. |
+| `write` | `@api.multi` | Réserve la modification du service au superuser/administrateur, trace les changements après soumission et refuse toute écriture hors brouillon (verrou d'état, voir § 5 ter). |
 | `_onchange_location_id_qty_standard` | `@api.onchange('location_id')` | Recalcule la disponibilité des articles pour l'emplacement sélectionné. |
 
 Les méthodes de transition sont documentées dans [le workflow](03-dss-request-workflow.md).
@@ -84,6 +84,21 @@ Les libellés sont accentués depuis la version `2.18` et déclarés en chaînes
 ## 5 bis. Verrouillage du retour Basculement
 
 Depuis 2.19, `_check_basculement_return_readonly()` protège l'en-tête des nouveaux Basculements pendant `attente_retour`, `saisie_retour`, `retour_effectue` et `cloture`. Pendant la saisie, le Magasin ne peut écrire que `line_ids` ; chaque commande est ensuite contrôlée dans le modèle de ligne. Les champs `picking_retour_id`, `signataire_retour_id` et `date_confirmation_retour` ne sont autorisés que par le contexte technique de confirmation. Les autres interventions et les anciens Basculements `approuve` ne sont pas concernés.
+
+## 5 ter. Verrou d'état des écritures (depuis 2.20)
+
+`write()` appelle `_check_locked_state_write()` après le garde-fou du champ `state`. Une demande qui n'est plus en `brouillon` refuse toute modification, afin qu'un appel RPC, un import ou un script ne puisse pas réécrire le client, l'emplacement ou un signataire hors circuit.
+
+| Cas autorisé | Justification |
+|---|---|
+| Superutilisateur (`uid = 1`) | Maintenance et tests. |
+| Administrateur système (`base.group_system`) | Corrections d'affectation demandeur/service, déjà contrôlées et tracées dans le chatter ; le champ `state` reste protégé séparément. |
+| Magasin à l'étape `valide_magasin` | Il prépare la sortie, ajuste les quantités et signe sa validation. |
+| Magasin à `saisie_retour`, avec `line_ids` seul | Enregistrement du formulaire de retour Basculement ; chaque ligne est contrôlée par `dss.request.line.write()`. |
+| Champs `message_*` seuls | Compteurs techniques du chatter, sans donnée métier. |
+| Contexte `dss_workflow_write` / `dss_return_confirmation` | Écritures internes des actions du circuit et de la confirmation du retour, posées uniquement côté serveur. |
+
+Toute autre écriture lève une `AccessError` invitant à repasser la demande en brouillon. Les actions du workflow utilisent `_dss_write_workflow(vals)` pour leurs champs techniques (signatures, motif de rejet, réinitialisations) ; le contexte correspondant n'est jamais fourni par le client Web.
 
 ## 6. Limite connue : module mono-société
 

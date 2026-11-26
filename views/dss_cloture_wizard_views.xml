@@ -26,19 +26,23 @@
                             attrs="{'invisible': [('is_retour_materiel', '=', True)]}"/>
                         <field name="mode_saisie"
                             attrs="{'invisible': [('is_sortie_only', '=', False)]}"/>
+                        <!-- Domaine rendu en notation préfixée valide :
+                             readonly si retour de matériel OU (sortie seule ET
+                             saisie d'une quantité retournée). -->
                         <field name="qty_installee"
                             attrs="{'invisible': [('is_retour_materiel', '=', True)],
                                 'readonly': ['|',
                                     ('is_retour_materiel', '=', True),
-                                    '&amp;',
-                                ('is_sortie_only', '=', True),
-                                ('mode_saisie', '!=', 'installee')]}"/>
+                                    '&amp;', ('is_sortie_only', '=', True),
+                                             ('mode_saisie', '!=', 'installee')]}"/>
+                        <!-- Même règle pour la quantité retournée : readonly si
+                             retour de matériel OU (sortie seule ET saisie de
+                             la quantité installée). -->
                         <field name="qty_retour"
                             attrs="{'readonly': ['|',
                                 ('is_retour_materiel', '=', True),
-                                '&amp;',
-                                ('is_sortie_only', '=', True),
-                                ('mode_saisie', '!=', 'retour')]}"/>
+                                '&amp;', ('is_sortie_only', '=', True),
+                                         ('mode_saisie', '!=', 'retour')]}"/>
                     </tree>
                 </field>
                 <footer>

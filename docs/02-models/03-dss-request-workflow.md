@@ -12,7 +12,7 @@
 | `action_cloturer_basculement` | Basculement à `retour_effectue`, groupe Magasin et picking `done` | `cloture` | Clôture sans wizard du demandeur ou du Chef, puis réutilise la notification de clôture. |
 | `action_rejeter` | Chef DSS assigné à l'étape Chef, groupe Magasin à l'étape Stock; autres états refusés | `rejete` | Contrôle l'acteur côté serveur, conserve l'état précédent pour le routage, poste le motif et prépare une notification. |
 | `action_confirmer` du wizard de clôture | Demandeur signataire ou Chef DSS en mode exceptionnel; état `approuve` obligatoire | `cloture` | Contrôle l'acteur et l'état; pour les sorties seules, valide les quantités, crée le picking entrant des retours et journalise/notifie la clôture. |
-| `action_renvoyer_demandeur` | Exige groupe Chef et état `rejete` | `brouillon` | Poste le nom du demandeur et prépare un courriel de renvoi. |
+| `action_renvoyer_demandeur` | Exige groupe Chef et état `rejete` | `brouillon` | Réinitialise écart, motif de rejet et signatures des étapes précédentes, poste le nom du demandeur et prépare un courriel de renvoi. |
 
 Les actions métier et leur ordre réel sont implémentés dans [`dss_request_workflow.py`](../../models/dss_request_workflow.py). Les contrôles d'accès visuels et les contrôles serveur ne sont pas équivalents.
 
@@ -76,5 +76,5 @@ Une septième méthode, `action_open_wizard_approuver()`, référençait `dss.va
 |---|---|
 | Transitions | Chef puis Stock; l'approbation suit la réussite du routeur de mouvements. |
 | Rejet | Le wizard exige un motif; `action_rejeter()` contrôle l'état et le groupe via `_check_rejet_access()`. |
-| Renvoi | Contrôles serveur explicites du groupe Chef et de l'état rejeté. |
+| Renvoi | Contrôles serveur explicites du groupe Chef et de l'état rejeté. Depuis 2.20, le renvoi remet aussi à zéro `has_ecart`, `is_qty_modified`, `motif_rejet`, `signataire_chef_id`, `date_validation_chef`, `signataire_magasin_id` et `date_validation_magasin` : la demande corrigée repart d'un circuit vierge. |
 | Source | [`models/dss_request_workflow.py`](../../models/dss_request_workflow.py). |

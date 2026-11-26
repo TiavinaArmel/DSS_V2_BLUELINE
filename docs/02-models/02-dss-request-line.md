@@ -46,13 +46,17 @@ Depuis 2.19, `create()` et `write()` protègent le retour Basculement côté ser
 
 L'ACL Magasin reste à `perm_create=0` : elle n'est pas ouverte globalement. Le `create()` utilise un `sudo()` strictement limité au seul ajout d'un complément après contrôle du type, de l'état et du groupe.
 
+Depuis 2.20, `write()` appelle `_check_locked_quantity_write()` : hors superutilisateur et hors écritures internes du workflow, les champs `qty_demandee`, `qty_sortie`, `qty_installee`, `qty_retour` et `motif_ecart` ne sont modifiables que si la demande parente est en `brouillon` ou à l'étape `valide_magasin`. Seule exception métier : `qty_retour` pendant `saisie_retour` d'un Basculement, où le Magasin saisit le retour sans pouvoir toucher à la sortie initiale. Une demande approuvée ou clôturée est donc figée pour les quantités, même par appel RPC.
+
+Les actions qui écrivent légitimement des quantités hors de ces étapes (clôture du demandeur, clôture exceptionnelle du Chef, normalisation à la validation Stock) passent par `_dss_write_workflow()`, qui pose le contexte `dss_workflow_write` après leurs propres contrôles d'acteur et d'état.
+
 ## 5. Fiche de mémorisation
 
 | Repère | À retenir |
 |---|---|
 | Relation | Une demande possède plusieurs lignes; chaque ligne pointe vers un seul article. |
 | Disponibilité locale | `qty_standard` est calculé depuis `stock.quant` avec `location_id = request_id.location_id`; les sous-emplacements sont exclus. |
-| Quantités | Pour les sorties seules, l'approvisionnement distant et le dépannage, installation et retour sont saisis à la clôture, l'un étant calculé à partir de l'autre; un retour positif est remis à l'emplacement source. Depuis 2.19, le retour Basculement est saisi après la sortie : les lignes initiales sont plafonnées par `qty_sortie`, les suppléments sont sans plafond. Les anciennes DSS `approuve` ou `cloture` restent inchangées. |
+| Quantités | Pour les sorties seules, l'approvisionnement distant et le dépannage, installation et retour sont saisis à la clôture, l'un étant calculé à partir de l'autre; un retour positif est remis à l'emplacement source. Depuis 2.19, le retour Basculement est saisi après la sortie : les lignes initiales sont plafonnées par `qty_sortie`, les suppléments sont sans plafond. Les anciennes DSS `approuve` ou `cloture` restent inchangées. Depuis 2.20, les quantités sont verrouillées en écriture hors `brouillon` et `valide_magasin`. |
 | Signe des quantités | Aucune quantité ne peut être négative (contrainte serveur depuis 2.15). Une quantité sortie négative rendait la clôture impossible, le contrôle imposant `0 ≤ saisie ≤ quantité sortie`. |
 | Retour de matériel | `qty_retour` est la seule quantité métier; les quantités demandée, sortie et installée sont normalisées à zéro à la soumission et à la validation Stock. |
 | Source | [`models/dss_request_line.py`](../../models/dss_request_line.py). |

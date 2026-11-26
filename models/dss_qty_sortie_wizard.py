@@ -331,7 +331,7 @@ class DssQtySortieWizardLine(models.TransientModel):
 
     # Motif propre à la ligne lorsque la quantité sortie diffère de la
     # quantité demandée.
-    motif_ecart = fields.Text(string="Motif de l'écart")
+    motif_ecart = fields.Text(string="Motif de l'écart", default= u"stock insuffisant")
     qty_sortie_initiale = fields.Float(string="Qte Sortie initiale")
     qty_retour_initiale = fields.Float(string="Qte Retour initiale")
     motif_ecart_initial = fields.Text(string="Motif initial")

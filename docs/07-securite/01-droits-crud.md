@@ -34,6 +34,8 @@ Un CSV ne supporte pas les commentaires : toute ligne commençant par `#` serait
 
 **Aucun rôle DSS ne peut supprimer une demande.** La suppression est réservée à l'administrateur système, ce qui protège l'historique et les mouvements de stock déjà générés.
 
+La ligne ACL `access_dss_service_chef` accorde `perm_unlink=1` à tout le groupe Chef : elle ne peut pas distinguer quel service appartient à quel Chef. Depuis 2.20, `DssService.unlink()` ajoute donc le contrôle manquant : hors superutilisateur, seul le Chef affecté au service peut le supprimer, sinon `AccessError("Seul le Chef de ce service peut le supprimer.")`.
+
 ### Configuration et assistants
 
 | Modèle | Groupe | Lire | Écrire | Créer | Supprimer |
@@ -72,6 +74,6 @@ La lecture de `dss.service` reste ouverte à tout utilisateur interne : ce modè
 |---|---|
 | CRUD | R = lecture, W = écriture, C = création, U dans l'usage courant = suppression (`perm_unlink`). |
 | Groupe vide | Interdit depuis 2.14 sur les modèles du module. |
-| Suppression | Réservée à l'administrateur système. |
+| Suppression | Réservée à l'administrateur système pour les demandes ; pour un `dss.service`, seul son Chef (ou le superutilisateur) peut le supprimer depuis 2.20. |
 | Vue | Masquer un bouton n'est pas une restriction ACL serveur. |
 | Source | [`security/ir.model.access.csv`](../../security/ir.model.access.csv). |

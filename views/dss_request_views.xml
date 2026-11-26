@@ -121,7 +121,8 @@
                             <!-- Ces informations sont modifiables uniquement tant que la demande
                             est en brouillon. -->
                             <field name="bci"
-                                attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
+                                attrs="{'readonly': ['|', ('state', '!=', 'brouillon'), ('type_intervention', '=', False)]}" />
+                            <!-- le champs de BCI sera grisé si la DSS n'est plus en brouillon ou si le type d'intervention est vide -->
                             <field name="partner_id"
                                 attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <!-- Le service est déterminé automatiquement depuis le profil du

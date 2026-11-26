@@ -65,7 +65,7 @@ class DssRequest(models.Model):
         string="Statut",
         default="brouillon",
     )
-    bci = fields.Char(string="BCI")
+    bci = fields.Char(string="BCI", required=False)
     partner_id = fields.Many2one("res.partner", string="Client")
     lieu_intervention = fields.Char(string="Lieu d intervention")
     date_intervention = fields.Date(
@@ -377,6 +377,86 @@ class DssRequest(models.Model):
                 u"peuvent être modifiées par le Magasin."
             )
 
+    # ------------------------------------------------------------------
+    # VERROU D'ÉTAT DE LA DEMANDE (faille S1)
+    # Les vues rendent l'en-tête en lecture seule hors brouillon, mais un
+    # appel RPC, un import ou un script pouvaient encore écrire n'importe quel
+    # champ (client, emplacement, quantités de référence…). Le contrôle est
+    # donc répété côté serveur, ici et dans le modèle de ligne.
+    # ------------------------------------------------------------------
+
+    def _dss_write_is_workflow(self):
+        """Indique si l'écriture courante vient d'une action interne du circuit.
+
+        `dss_workflow_write` est posé par _dss_set_state() et par
+        _dss_write_workflow() ; `dss_return_confirmation` l'est par
+        action_confirmer_retour(), après ses propres contrôles de rôle et de
+        quantités. Ces deux clés ne sont jamais fournies par le client Web.
+        """
+        return bool(
+            self.env.context.get("dss_workflow_write")
+            or self.env.context.get("dss_return_confirmation")
+        )
+
+    def _dss_write_workflow(self, vals):
+        """Écrit des champs techniques depuis une action du workflow.
+
+        À utiliser uniquement dans les méthodes métier qui ont déjà contrôlé
+        l'acteur et l'état : signatures, motif de rejet, réinitialisations.
+        """
+        return self.with_context(dss_workflow_write=True).write(vals)
+
+    def _check_locked_state_write(self, vals):
+        """Refuse toute écriture hors brouillon, sauf acteurs autorisés.
+
+        Règles appliquées :
+          - le superutilisateur reste libre (maintenance et tests) ;
+          - une action du workflow écrit avec `dss_workflow_write` ;
+          - les compteurs techniques du chatter (`message_*`) restent mis à
+            jour automatiquement, sans donnée métier ;
+          - le Magasin peut travailler à l'étape Validation Stock, ainsi que
+            saisir les lignes du retour Basculement à l'étape dédiée.
+
+        Toute autre écriture sur une demande soumise lève une AccessError.
+        """
+        # Le superutilisateur garde l'accès complet.
+        if self.env.uid == SUPERUSER_ID:
+            return
+        # Un administrateur système conserve ses corrections d'affectation
+        # (demandeur, service), déjà contrôlées et tracées plus bas. Le champ
+        # state reste protégé par le garde-fou du workflow ci-dessus.
+        if self.env.user.has_group("base.group_system"):
+            return
+        # Les transitions et écritures techniques du module sont déjà contrôlées.
+        if self._dss_write_is_workflow():
+            return
+        # Odoo met à jour les compteurs du chatter sans intervention métier.
+        if vals and all(key.startswith("message_") for key in vals):
+            return
+
+        is_magasinier = self.env.user.has_group("dss_v2.group_dss_magasin")
+        for request in self:
+            # Le brouillon est l'étape de saisie du demandeur : rien à verrouiller.
+            if request.state == "brouillon":
+                continue
+            # Le Magasin prépare la sortie : il complète la fiche et signe.
+            if is_magasinier and request.state == "valide_magasin":
+                continue
+            # Retour Basculement : la vue dédiée enregistre les lignes via le
+            # champ line_ids. Le détail de chaque ligne est contrôlé ensuite
+            # par dss.request.line.write().
+            if (
+                is_magasinier
+                and request.state == "saisie_retour"
+                and set(vals) <= set(("line_ids",))
+            ):
+                continue
+            raise AccessError(
+                u"Cette demande est verrouillée dans son état actuel : seuls "
+                u"les boutons du circuit peuvent la faire évoluer. Repassez la "
+                u"demande en brouillon pour corriger ses informations."
+            )
+
     @api.multi
     def write(self, vals):
         """Réserve le service aux admins et trace les corrections après soumission."""
@@ -384,6 +464,9 @@ class DssRequest(models.Model):
         # Avant toute écriture métier, verrouille l'en-tête des nouveaux
         # Basculements pendant leur retour. Les autres types ne sont pas filtrés.
         self._check_basculement_return_readonly(vals)
+        # Puis refuse toute modification d'une demande déjà soumise, hors
+        # acteurs autorisés (verrou d'état, faille S1).
+        self._check_locked_state_write(vals)
         # ------------------------------------------------------------------
         # GARDE-FOU DU WORKFLOW
         # L'état d'une demande ne se modifie que par les boutons du circuit.

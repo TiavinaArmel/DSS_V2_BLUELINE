@@ -266,8 +266,15 @@ class DssRequestWorkflow(models.Model):
             # _dss_set_state() est le passage obligé : write() refuse une
             # écriture directe du champ state.
             rec._dss_set_state("valide_magasin")
-            rec.signataire_chef_id = self.env.user
-            rec.date_validation_chef = fields.Datetime.now()
+            # Signature et date sont écrites par le contexte du workflow :
+            # la demande n'est plus en brouillon, donc le verrou d'état de
+            # write() refuserait une écriture directe.
+            rec._dss_write_workflow(
+                {
+                    "signataire_chef_id": self.env.user.id,
+                    "date_validation_chef": fields.Datetime.now(),
+                }
+            )
             # Le chatter garde une trace lisible de l'utilisateur ayant validé la demande.
             rec.message_post(
                 body=(
@@ -645,6 +652,25 @@ class DssRequestWorkflow(models.Model):
             # Le destinataire du renvoi est le propriétaire de la demande.
             demandeur = rec.demandeur_id
             nom_demandeur = demandeur.name if demandeur else "demandeur"
+            # Mémorise le motif du rejet : le champ est remis à zéro juste
+            # après, mais le courriel de renvoi doit toujours le citer.
+            motif_precedent = rec.motif_rejet
+            # Réinitialise les traces du circuit précédent : sans cela, la
+            # demande renvoyée en brouillon conserve l'écart, le motif de rejet
+            # et les signatures des étapes déjà franchies (point 14.2).
+            # Écriture via le contexte du workflow : la demande est encore
+            # rejetée, donc verrouillée pour une écriture directe.
+            rec._dss_write_workflow(
+                {
+                    "has_ecart": False,
+                    "is_qty_modified": False,
+                    "motif_rejet": False,
+                    "signataire_chef_id": False,
+                    "date_validation_chef": False,
+                    "signataire_magasin_id": False,
+                    "date_validation_magasin": False,
+                }
+            )
             # Remet la demande en brouillon avant d'ajouter la trace du renvoi au chatter.
             # _dss_set_state() est le passage obligé : write() refuse une
             # écriture directe du champ state.
@@ -658,7 +684,7 @@ class DssRequestWorkflow(models.Model):
                 ),
                 subtype="mail.mt_note",
             )
-            rec._dss_notify_return_to_requester()
+            rec._dss_notify_return_to_requester(motif_precedent)
 
     @api.multi
     def action_open_modifier_qte_sortie(self):

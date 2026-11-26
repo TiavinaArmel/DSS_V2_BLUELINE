@@ -33,6 +33,7 @@ Les actions Chef et Magasin sont des boutons directs du `<header>`; aucun `<span
 | Zone | Champs et comportement |
 |---|---|
 | Général | BCI, client, lieu, date, emplacement source, destination et type d'intervention. |
+| BCI | Depuis 2.20, le champ est en lecture seule hors `brouillon` **ou** tant que le type d'intervention n'est pas choisi : `['|', ('state', '!=', 'brouillon'), ('type_intervention', '=', False)]`. Le domaine précédent était syntaxiquement invalide (parenthèse et guillemet manquants). |
 | Destination | Invisible hors `appro_distant`, marquée obligatoire pour `appro_distant`. |
 | Sens et écart | `sens_mouvement`, `has_ecart` et `motif_ecart` sont affichés sans modification depuis la fiche principale. |
 | Articles | `line_ids` devient readonly hors brouillon; article reçoit `dss_location_id` depuis `parent.location_id`. |
@@ -51,6 +52,6 @@ Depuis 2.19, `view_dss_request_return_form` est une vue autonome réservée au M
 |---|---|
 | Bouton | `type="object"` délègue à une méthode Python; les boutons de validation ouvrent d'abord un wizard. |
 | Visibilité | `groups` et `attrs` pilotent l'affichage côté interface. |
-| Restrictions | La vue « readonly » ne constitue pas une règle d'enregistrement. |
+| Restrictions | La vue « readonly » ne constitue pas une règle d'enregistrement ; depuis 2.20, `write()` verrouille aussi l'état côté serveur. |
 | Attributs de vue | Un `position="attributes"` **remplace** l'attribut : la dernière vue appliquée gagne. Toute règle à conserver doit être répétée dans cette vue. |
 | Source | [`views/dss_request_views.xml`](../../views/dss_request_views.xml), [`views/dss_request_display_views.xml`](../../views/dss_request_display_views.xml). |

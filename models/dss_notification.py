@@ -533,9 +533,13 @@ class DssRequestNotification(models.Model):
         return motifs
 
     @api.multi
-    def _dss_notify_return_to_requester(self):
+    def _dss_notify_return_to_requester(self, motif=None):
         # Parcourt chaque demande renvoyee au demandeur.
         for rec in self:
+            # Depuis 2.20, le renvoi remet motif_rejet a zero sur la demande.
+            # L'appelant transmet donc le motif du rejet pour que le courriel
+            # reste explicite ; sans argument, on garde l'ancien comportement.
+            motif_affiche = rec.motif_rejet if motif is None else motif
             # Au renvoi, adresse la notification au demandeur de la DSS.
             rec._dss_notify_workflow(
                 # Identifie l'evenement de retour pour eviter les doublons.
@@ -544,8 +548,8 @@ class DssRequestNotification(models.Model):
                 "Renvoi au demandeur",
                 # Recupere l'adresse du signataire ou, a defaut, du createur.
                 rec._dss_requester_emails(),
-                # Reprend dans l'e-mail le motif conserve apres le rejet.
-                rec.motif_rejet,
+                # Reprend dans l'e-mail le motif du rejet qui a precede.
+                motif_affiche,
             )
 
     @api.multi

@@ -44,6 +44,17 @@ Les mêmes règles existent sur `dss.request.line`, avec le préfixe `request_id
 
 Les quatre premiers mécanismes ne remplacent pas le cinquième : un appel RPC contourne l'interface, donc les méthodes sensibles revérifient le rôle et l'état côté serveur.
 
+## 4 bis. Verrou d'état serveur (depuis 2.20)
+
+Une règle d'enregistrement ne dit rien de l'étape d'une demande : un Magasin peut atteindre toutes les DSS, y compris celles déjà approuvées. Le contrôle de l'état est donc porté par `write()` :
+
+| Modèle | Blocage | Exceptions |
+|---|---|---|
+| `dss.request` | Toute écriture lorsque la demande n'est plus `brouillon`. | Superutilisateur, administrateur système (affectations tracées), Magasin à `valide_magasin` et pour `line_ids` à `saisie_retour`, champs `message_*`, contextes internes `dss_workflow_write` et `dss_return_confirmation`. |
+| `dss.request.line` | Modification de `qty_demandee`, `qty_sortie`, `qty_installee`, `qty_retour` ou `motif_ecart` hors `brouillon` et `valide_magasin`. | Superutilisateur, `qty_retour` pendant `saisie_retour` d'un Basculement, contextes internes du workflow. |
+
+Le champ `state` reste protégé séparément : seul `_dss_set_state()` peut l'écrire, grâce à la clé de contexte `dss_workflow_write`. Ces contrôles s'appliquent aux appels RPC et aux imports, que les `attrs` des vues ne couvrent pas.
+
 ## 5. Vérification
 
 | Contrôle | Méthode |
@@ -63,4 +74,5 @@ Ces tests se trouvent dans [`tests/test_dss_security.py`](../../tests/test_dss_s
 | Principe | Un demandeur voit ses demandes, un Chef son service, le Magasin tout. |
 | Combinaison | OU entre les groupes d'un même utilisateur. |
 | Limite | Une règle ne remplace pas un contrôle dans la méthode pour une action précise. |
+| Verrou d'état | Depuis 2.20, `write()` refuse les modifications hors `brouillon` (demande) et hors `brouillon`/`valide_magasin` (quantités). |
 | Rigidité | Si un Chef change de service, il perd l'accès aux demandes de l'ancien service. |

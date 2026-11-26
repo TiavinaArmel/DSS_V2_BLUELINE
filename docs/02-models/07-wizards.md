@@ -34,6 +34,8 @@ Le serveur Odoo 10 fonctionne avec Python 2. Les messages construits dans `actio
 
 Chaque ligne du wizard mémorise ses valeurs initiales (`qty_sortie_initiale`, `qty_retour_initiale`, `motif_ecart_initial`). Une ligne non modifiée reçoit automatiquement `qty_sortie = qty_demandee` et `qty_retour = 0.0`.
 
+Depuis 2.20, les règles `attrs` de `qty_installee` et `qty_retour` sont écrites en notation préfixée valide : lecture seule pour un retour de matériel, ou lorsqu'une intervention de sortie seule saisit déjà l'autre quantité (`mode_saisie`). L'opérateur `&amp;` n'est plus isolé entre deux conditions. Les wizards de rejet et de clôture écrivent ensuite le motif et les quantités validées via `_dss_write_workflow()` : la demande n'est plus en brouillon, donc le verrou d'état de `write()` refuserait une écriture directe.
+
 Pour les deux interventions dont le sens est uniquement `Sortie` (« Nouvelle installation client » et « Installation interne »), pour l'approvisionnement distant (`appro_distant`, sens `Transfert`) et pour le `depannage`, `qty_installee` et `qty_retour` ne sont pas modifiables sur la demande ni dans le wizard Stock; ils le sont uniquement dans le wizard de clôture. Par ligne, `mode_saisie` choisit le champ actif. Le serveur recalcule la valeur complémentaire et rejette une quantité saisie négative ou supérieure à `qty_sortie`, même si l'on contourne l'interface.
 
 Pour `retour_materiel`, le wizard Stock compare `qty_retour` à sa valeur initiale et exige un motif si elle diffère, quelle que soit la direction du changement. La clôture est une confirmation seule; les valeurs transmises par le wizard ne peuvent pas remplacer la quantité déjà validée au Stock.

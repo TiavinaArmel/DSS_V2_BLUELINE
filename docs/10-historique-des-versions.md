@@ -4,6 +4,7 @@
 
 | Version ou repère | Information vérifiable |
 |---|---|
+| `2.20` | Durcissement de sécurité issu de l'audit (corrections P0) : règles `attrs` du BCI et du wizard de clôture rendues valides, verrou d'état serveur sur `dss.request` et `dss.request.line`, suppression d'un `dss.service` réservée à son Chef, réinitialisation des traces du circuit au renvoi au demandeur. |
 | `2.19` | Nouveau circuit **Basculement client** : sortie seule à la validation Stock, états `attente_retour`, `saisie_retour`, `retour_effectue`, transfert entrant différé, lignes supplémentaires protégées, bon combiné sortie/retour et clôture réservée au Magasin. Les anciennes DSS déjà `approuve` ou `cloture` restent inchangées. |
 | `2.18` | Cohérence fonctionnelle : libellés de sélection accentués, bandeau de rejet, renommage du menu Sécurité en consultation et pré-migration de normalisation/contrôle des BCI. |
 | `2.17` | Suppression de la méthode fantôme `action_open_wizard_approuver()`, qui ouvrait une fenêtre sur le modèle inexistant `dss.validation.approuver.wizard`. Aucun bouton ne l'appelait. |
@@ -27,7 +28,7 @@ Les fichiers présents ne fournissent pas un journal complet des changements pou
 | Clé | Valeur |
 |---|---|
 | Nom | DSS V2 - Demande de Sortie de Stock |
-| Version | `2.19` |
+| Version | `2.20` |
 | Auteur | Tiavina Armel |
 | Dépendances | `web`, `stock`, `mail` |
 | Installable | Oui (`installable=True`) |
@@ -65,10 +66,25 @@ La version `2.7` retire `hr` des dépendances du module et supprime le fichier d
 
 Le manifeste expose un numéro de version, mais les sources auditées ne documentent pas de règle de versioning complète ni un changelog exhaustif. Ajouter une entrée datée et sourcée lors d'une évolution future permettrait d'établir cet historique sans le reconstruire par supposition.
 
-## 6. Fiche de mémorisation
+## 6. Corrections de sécurité P0 (version 2.20)
+
+L'audit de sécurité a identifié quatre failles critiques, corrigées sans modification du schéma de base. Un `-u dss_v2` est nécessaire : les deux vues corrigées et les contrôles Python sont rechargés, mais aucune migration de données n'est requise.
+
+| Référence | Correction appliquée | Fichier |
+|---|---|---|
+| `attrs` du BCI | Le domaine était syntaxiquement invalide (parenthèse et guillemet manquants sur `type_intervention`). Il est remplacé par un OU explicite : lecture seule hors `brouillon` **ou** tant que le type d'intervention n'est pas choisi. | `views/dss_request_views.xml` |
+| `attrs` du wizard de clôture | Les domaines de `qty_installee` et `qty_retour` étaient mal formés (`&amp;` isolé entre deux conditions). Ils sont réécrits en notation préfixée valide : lecture seule si retour de matériel, ou si intervention de sortie seule et que l'autre quantité est celle saisie. | `views/dss_cloture_wizard_views.xml` |
+| Verrou d'état (S1) | `write()` refuse désormais toute modification d'une demande hors `brouillon`. Restent autorisés : le superutilisateur, les administrateurs système (corrections d'affectation tracées), le Magasin à `valide_magasin` (et la saisie `line_ids` du retour Basculement), les compteurs techniques `message_*` du chatter et les écritures internes marquées par le contexte `dss_workflow_write` ou `dss_return_confirmation`. | `models/dss_request.py` |
+| Verrou des quantités (S1) | `write()` de la ligne refuse toute modification de `qty_demandee`, `qty_sortie`, `qty_installee`, `qty_retour` ou `motif_ecart` hors `brouillon` et `valide_magasin`, à l'exception de `qty_retour` pendant `saisie_retour` d'un Basculement et des écritures internes du workflow. | `models/dss_request_line.py` |
+| Suppression d'un service (S3) | `unlink()` est surchargé : hors superutilisateur, seul le Chef affecté au service peut le supprimer, sinon `AccessError("Seul le Chef de ce service peut le supprimer.")`. L'ACL accordait auparavant cette suppression à tout le groupe Chef. | `models/dss_service.py` |
+| Réinitialisation au renvoi (14.2) | `action_renvoyer_demandeur()` remet à zéro `has_ecart`, `is_qty_modified`, `motif_rejet`, `signataire_chef_id`, `date_validation_chef`, `signataire_magasin_id` et `date_validation_magasin` : une demande renvoyée repart en brouillon sans conserver l'écart, le motif de rejet ni les signatures de l'essai précédent. | `models/dss_request_workflow.py` |
+
+Les actions du circuit écrivent leurs champs techniques avec `_dss_write_workflow()`, qui pose le contexte `dss_workflow_write`. Ce chemin est réservé aux méthodes qui ont déjà contrôlé l'acteur et l'état ; il n'est jamais alimenté par le client Web. Les wizards de rejet et de clôture l'utilisent également pour reporter le motif de rejet et les quantités de clôture.
+
+## 7. Fiche de mémorisation
 
 | Repère | À retenir |
 |---|---|
-| Version actuelle | `2.19`, lue dans `__manifest__.py`. |
+| Version actuelle | `2.20`, lue dans `__manifest__.py`. |
 | Historique antérieur | Non reconstituable de manière fiable avec les seuls fichiers audités. |
-| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19. |
+| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19 ni en 2.20. |

@@ -82,6 +82,24 @@ class DssService(models.Model):
                     assigned_by_service[user_id] = rec
         return super(DssService, self).write(vals)
 
+    @api.multi
+    def unlink(self):
+        """Réserve la suppression d'un service à son Chef (faille S3).
+
+        L'ACL accorde `perm_unlink` à tout le groupe DSS / Chef : sans ce
+        contrôle, n'importe quel Chef pourrait supprimer le service d'un autre,
+        et les demandes rattachées perdraient leur service de référence. Le
+        superutilisateur reste autorisé pour la maintenance et les tests.
+        """
+        for rec in self:
+            if self.env.uid == SUPERUSER_ID:
+                continue
+            if rec.dss_chef_id != self.env.user:
+                raise AccessError(
+                    u"Seul le Chef de ce service peut le supprimer."
+                )
+        return super(DssService, self).unlink()
+
     @api.model
     def _requester_ids_from_commands(self, current_ids, commands):
         """Calcule les utilisateurs qui resteront affiliés après les commandes M2M."""

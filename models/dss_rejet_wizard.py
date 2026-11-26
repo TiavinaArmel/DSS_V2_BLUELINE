@@ -25,7 +25,9 @@ class DssRejetWizard(models.TransientModel):
     @api.multi
     def action_confirmer(self):
         self.ensure_one()
-        self.request_id.motif_rejet = self.motif
+        # Écriture via le contexte du workflow : le Chef rejette une demande
+        # qui n'est plus en brouillon, donc verrouillée en écriture directe.
+        self.request_id._dss_write_workflow({"motif_rejet": self.motif})
         # on reporte le motif saisi dans le wizard vers le champ
         # motif_rejet de la VRAIE demande DSS (request_id)
         self.request_id.action_rejeter()
