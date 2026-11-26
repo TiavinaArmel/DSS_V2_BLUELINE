@@ -13,6 +13,7 @@
 # attendant leur suppression physique. Ne pas réactiver ces imports sans avoir
 # relu leur en-tête.
 from . import product_product  # filtre de recherche des articles en stock
+from . import stock_location  # indicateur « double validation requise »
 from . import dss_service  # services du workflow DSS
 from . import dss_request  # modèles principaux DSS
 from . import dss_request_line  # lignes des demandes DSS

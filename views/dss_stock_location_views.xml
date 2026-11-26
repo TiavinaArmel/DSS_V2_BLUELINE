@@ -1,0 +1,21 @@
+<odoo>
+    <!--
+        Indicateur « double validation requise » sur l'emplacement de stock.
+
+        Le champ est ajouté au formulaire standard de l'emplacement, mais
+        uniquement visible et modifiable par un administrateur : l'attribut
+        groups masque le champ pour tous les autres profils, et le contrôle
+        serveur de models/stock_location.py refuse de toute façon l'écriture.
+    -->
+    <record id="view_dss_stock_location_form" model="ir.ui.view">
+        <field name="name">stock.location.form.dss</field>
+        <field name="model">stock.location</field>
+        <field name="inherit_id" ref="stock.view_location_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='return_location']" position="after">
+                <field name="double_validation_requise"
+                    groups="base.group_system"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

@@ -52,6 +52,11 @@ class DssRequest(models.Model):
             ("brouillon", "Brouillon"),
             ("valide_chef", "Validation Chef"),
             ("valide_magasin", "Validation Stock"),
+            # Étape ajoutée par la double validation : le magasinier a validé
+            # la sortie, le Chef Magasin doit encore la valider. Cet état n'est
+            # atteint que si la demande a mémorisé une double validation
+            # requise (voir double_validation_requise ci-dessous).
+            ("attente_validation_finale", u"Attente validation finale"),
             # Ces trois états ne sont utilisés que par le nouveau circuit
             # « Basculement client ». Les autres interventions continuent de
             # passer directement de valide_magasin à approuve.
@@ -178,6 +183,71 @@ class DssRequest(models.Model):
     date_validation_magasin = fields.Datetime(
         string="Date validation Stock",
         readonly=True,
+    )
+
+    # ------------------------------------------------------------------
+    # DOUBLE VALIDATION (validation finale par le Chef Magasin)
+    # ------------------------------------------------------------------
+    # La validation du magasinier reste portée par signataire_magasin_id et
+    # date_validation_magasin ci-dessus : aucun champ « magasin validé par"
+    # / date » n'a donc été dupliqué.
+    #
+    # double_validation_requise est MÉMORISÉ au moment de la validation du
+    # magasinier (spécification, décision 8) : après cette étape, la demande ne
+    # dépend plus de l'emplacement, qui n'est de toute façon plus modifiable.
+    double_validation_requise = fields.Boolean(
+        string=u"Double validation requise",
+        default=False,
+        readonly=True,
+        copy=False,
+        help=u"Mémorisé à la validation du magasinier : vrai si l'emplacement "
+             u"choisi exigeait une validation finale.",
+    )
+    signataire_validation_finale_id = fields.Many2one(
+        "res.users",
+        string=u"Validé par Chef Magasin",
+        readonly=True,
+        copy=False,
+    )
+    date_validation_finale = fields.Datetime(
+        string=u"Date validation finale",
+        readonly=True,
+        copy=False,
+    )
+    # Renseigné seulement quand le validateur final agit en suppléance :
+    # « validé par X à la place de Y » (spécification, décision 11).
+    validation_finale_pour_id = fields.Many2one(
+        "res.users",
+        string=u"Validation finale à la place de",
+        readonly=True,
+        copy=False,
+    )
+    # Indicateur « retournée par la validation finale » (décision 9) et son
+    # compteur, remis à zéro dès que le magasinier revalide (décision 10).
+    retourne_par_validation_finale = fields.Boolean(
+        string=u"Retournée par la validation finale",
+        default=False,
+        readonly=True,
+        copy=False,
+    )
+    nombre_retours_validation_finale = fields.Integer(
+        string=u"Nombre de retours validation finale",
+        default=0,
+        readonly=True,
+        copy=False,
+    )
+    motif_retour_validation_finale = fields.Text(
+        string=u"Motif du retour validation finale",
+        readonly=True,
+        copy=False,
+    )
+    # Indicateur « auto-validée » du chef qui soumet sa propre demande
+    # (spécification, décision 12).
+    auto_validee_chef = fields.Boolean(
+        string=u"Validée par le chef demandeur",
+        default=False,
+        readonly=True,
+        copy=False,
     )
 
     @api.model
