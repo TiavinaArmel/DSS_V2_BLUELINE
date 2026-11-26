@@ -30,6 +30,10 @@ Le rapport utilise `report.html_container` et le layout QWeb dédié `report_bon
 
 Le test rapporté confirme la réparation fonctionnelle de l'incident, mais ne prouve pas que le serveur utilise la dernière version de chaque fichier local. Pour un prochain déploiement, vérifier les empreintes des fichiers, le modèle et le nom QWeb de l'action de rapport, puis imprimer un PDF de contrôle. La marge supérieure A5 et `header_spacing` ont été fixés localement à 15 mm; leur déploiement serveur et leur rendu PDF restent à vérifier.
 
+## 4 bis. Double validation (version 2.23)
+
+Le journal ne signale aucune modification de rapport pour les fondations : le rapport s'appuie sur le libellé automatique de `state`, rien n'a été ajouté. L'état `attente_validation_finale` n'a donc pas de rendu propre.
+
 ## 5. Fiche de mémorisation
 
 | Repère | À retenir |
