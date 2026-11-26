@@ -138,4 +138,33 @@
         <field name="domain_force">[(1, '=', 1)]</field>
     </record>
 
+    <!-- ================================================================= -->
+    <!-- 3. CHEF MAGASIN - VALIDATION FINALE (double validation)            -->
+    <!-- ================================================================= -->
+    <!--
+        Le Chef Magasin ne voit QUE les demandes dont l'emplacement exige
+        une double validation. Le domaine traverse location_id : un
+        emplacement non marqué ne lui est jamais visible, même en
+        connaissant son identifiant.
+
+        Les sous-emplacements ne sont pas gérés (spécification, décision 1) :
+        l'indicateur est lu sur l'emplacement de la demande, sans héritage.
+        Ce champ est ajouté au module par la même livraison, dans
+        models/stock_location.py.
+    -->
+    <record id="rule_dss_request_chef_magasin" model="ir.rule">
+        <field name="name">DSS - Demande : emplacements a double validation (chef magasin)</field>
+        <field name="model_id" ref="model_dss_request"/>
+        <field name="groups" eval="[(4, ref('group_dss_chef_magasin'))]"/>
+        <field name="domain_force">[('location_id.double_validation_requise', '=', True)]</field>
+    </record>
+
+    <!-- Les lignes suivent leur demande : même périmètre, via request_id. -->
+    <record id="rule_dss_request_line_chef_magasin" model="ir.rule">
+        <field name="name">DSS - Ligne : emplacements a double validation (chef magasin)</field>
+        <field name="model_id" ref="model_dss_request_line"/>
+        <field name="groups" eval="[(4, ref('group_dss_chef_magasin'))]"/>
+        <field name="domain_force">[('request_id.location_id.double_validation_requise', '=', True)]</field>
+    </record>
+
 </odoo>

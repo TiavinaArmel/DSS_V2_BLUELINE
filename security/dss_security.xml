@@ -32,6 +32,17 @@
         <field name="category_id" ref="module_category_dss"/>
     </record>
 
+    <!-- Groupe : Chef Magasin (validation finale des demandes dont
+         l'emplacement exige une double validation).
+         INDÉPENDANT : aucun implied_ids, il n'hérite donc PAS du groupe
+         DSS / Magasin (spécification, décision 6). Il ne fait que la
+         validation finale : il n'a ni les assistants de quantités, ni
+         l'assistant de validation Stock. -->
+    <record id="group_dss_chef_magasin" model="res.groups">
+        <field name="name">DSS / Chef Magasin</field>
+        <field name="category_id" ref="module_category_dss"/>
+    </record>
+
     <!-- Groupe : Sécurité (contrôle de la sortie de stock) -->
     <record id="group_dss_securite" model="res.groups">
         <field name="name">DSS / Securite</field>
