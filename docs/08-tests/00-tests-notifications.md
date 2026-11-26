@@ -121,6 +121,31 @@ Le fichier [`tests/test_dss_security.py`](../../tests/test_dss_security.py) vér
 
 Le test de validation Stock neutralise uniquement la génération PDF, car `wkhtmltopdf` n'est pas une dépendance du scénario de workflow. Le test du transfert de retour utilise de vrais `stock.picking` et `stock.move`, sans écriture directe de `stock.quant`.
 
+## 2 sexies. Tests des fondations de la double validation (version 2.23)
+
+[`tests/test_dss_double_validation.py`](../../tests/test_dss_double_validation.py) contient 17 tests couvrant les contrôles ci-dessous.
+
+| Vérification | Contrôles |
+|---|---|
+| Groupes et ACL | Groupe Chef Magasin présent et sans `implied_ids`; 2 ACL; 2 règles; aucune ACL d'assistant; création et suppression refusées. |
+| Visibilité | Limitée aux emplacements à double validation, pour la demande et ses lignes. |
+| Indicateur d'emplacement | Modifiable par l'administrateur seulement, refusé au gestionnaire de stock; valeur forcée à la création ignorée. |
+| État et champs | État et 8 champs présents. |
+| Délégations | Déclaration réservée au titulaire; tiers refusé; magasinier jamais suppléant Chef Magasin; suppléant actif autorisé et tracé (pour = titulaire); suppléant voit le service délégué; délégation expirée refusée et visibilité perdue. |
+| Verrous | `write({'state'})` direct refusé; champ de validation direct refusé; écriture métier normale permise; quantités et en-tête verrouillés en `attente_validation_finale`. |
+| `dss.service` | `dss_chef_id` refusé au Chef DSS (même valeur acceptée), permis à l'administrateur; autres champs du service permis. |
+| Vues | État présent dans les barres d'état, la fiche, le filtre et le menu. |
+
+### Exécution réelle et blocage de l'environnement
+
+| Contrôle | Résultat |
+|---|---|
+| `-u dss_v2 --stop-after-init` | Code retour 0, aucune `ERROR`/`CRITICAL` au journal, 37 modules chargés. |
+| Vérification à comptes réels (aucun superutilisateur), script hors dépôt, transaction annulée | 43 contrôles, 43 réussis, 0 échec. |
+| Suite `--test-enable` | **Bloquée** : tous les `setUp` échouent sur `IntegrityError: null value in column "purchase_warn"` (`res.partner`) / `"purchase_line_warn"` (`product.template`). |
+| Cause | `dss_v2` est chargé en 33/37 et exécute ses tests avant `purchase` (37/37) : les colonnes NOT NULL laissées par `purchase` n'ont pas de champ ORM correspondant. |
+| À faire | Migration de schéma de la base (non appliquée), puis rejouer la suite dans une base où `purchase` est chargé avant `dss_v2`. |
+
 ## 3. Mode opératoire d'exécution
 
 ### 3.1 Préparer une base de test
