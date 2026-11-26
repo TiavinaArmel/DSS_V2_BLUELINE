@@ -26,6 +26,7 @@
 | Magasin | À valider Stock | `state = valide_magasin`. |
 | Magasin | Approuvées (à remettre) | `state = approuve`. |
 | Magasin | Mes validations Stock | `signataire_magasin_id = uid`. |
+| Chef Magasin | À valider (validation finale) | porte sur l'état `attente_validation_finale`. |
 
 Les filtres temporels utilisent `context_today()` et `relativedelta`; `uid` représente l'utilisateur connecté. L'accès aux filtres limités par `groups` ne constitue pas une règle de sécurité des enregistrements.
 

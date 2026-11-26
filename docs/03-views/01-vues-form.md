@@ -46,6 +46,10 @@ Une vue héritée réservée aux groupes Chef, Magasin et Sécurité désactive 
 
 Depuis 2.19, `view_dss_request_return_form` est une vue autonome réservée au Magasin. Ouverte par `action_initier_retour()`, elle permet l'édition contrôlée du retour sans desserrer le formulaire standard : en-tête readonly, lignes initiales limitées à `qty_retour` et `observation`, ajout de lignes supplémentaires marquées `is_retour_complement`.
 
+## 3 bis. Double validation (version 2.23)
+
+L'état `attente_validation_finale` est présent dans les **deux** barres d'état et dans la fiche, aux côtés de `valide_magasin`. Les champs de double validation de la demande y sont également affichés. Aucun bouton ni transition ne l'accompagne à ce stade.
+
 ## 4. Fiche de mémorisation
 
 | Repère | À retenir |

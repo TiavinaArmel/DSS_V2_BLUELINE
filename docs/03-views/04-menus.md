@@ -11,6 +11,7 @@
 | À valider Stock | DSS | Magasin | Active par défaut le filtre `magasin_filter_a_valider_stock`. |
 | À remettre | DSS | Magasin | Active par défaut le filtre `magasin_filter_approuvees_a_remettre`. |
 | Demandes approuvées | DSS | Sécurité | Domaine fixe `state = approuve`. |
+| À valider (validation finale) | DSS | Chef Magasin | Menu et action sur l'état `attente_validation_finale` (séquence 25). |
 
 ## 2. Menu par groupe
 
