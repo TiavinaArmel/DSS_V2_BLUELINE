@@ -7,6 +7,7 @@
 | `product.product` | Article de la ligne DSS et unité de mesure du mouvement. |
 | `stock.quant` | Quantité `qty` agrégée pour le contrôle de sortie et de transfert. |
 | `stock.location` | Emplacement source, destination interne ou emplacement client. |
+| `stock.location` (double validation) | Indicateur `double_validation_requise`, modifiable par l'administrateur seulement ; aucun effet sur les mouvements à ce stade. |
 | `stock.picking.type` | Type de picking recherché par code. |
 | `stock.picking` | En-tête du transfert créé. |
 | `stock.move` | Mouvement associé à chaque ligne traitée. |
