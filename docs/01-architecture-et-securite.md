@@ -70,20 +70,28 @@ Le groupe Sécurité n'ajoute pas d'étape au workflow `dss.request`. Les états
 | État | `attente_validation_finale`, déclaré après `valide_magasin`. |
 | Périmètre | Données, sécurité et verrous uniquement : aucune logique de flux. |
 
-Les sections 4 et 6 intègrent ces ajouts. Le tableau d'ACL de la section 5 date de la version `2.14` et ne détaille pas les lignes ajoutées : voir [les droits CRUD](07-securite/01-droits-crud.md).
+Les sections 4, 5 et 6 intègrent ces ajouts ; le détail ligne par ligne des ACL reste dans [les droits CRUD](07-securite/01-droits-crud.md).
 
 ## 5. Droits CRUD
 
-| Modèle | Groupe dans l'ACL | Lire | Écrire | Créer | Supprimer |
-|---|---|---:|---:|---:|---:|
-| `dss.request` | Aucun (`group_id` vide) | Oui | Oui | Oui | Oui |
-| `dss.request.line` | Aucun (`group_id` vide) | Oui | Oui | Oui | Oui |
-| `dss.qty.sortie.wizard` et sa ligne | DSS / Magasin | Oui | Oui | Oui | Oui |
-| `dss.rejet.wizard` | Aucun (`group_id` vide) | Oui | Oui | Oui | Oui |
-| `dss.cloture.wizard` et sa ligne | DSS / Chef | Oui | Oui | Oui | Oui |
-| `dss.notification.log` | Aucun (`group_id` vide) | Oui | Oui | Oui | Non |
+Toutes les lignes de `security/ir.model.access.csv` portent un groupe depuis la version `2.14`. Le tableau donne les droits déclarés par rôle, en 2.23 ; `L` = lire, `É` = écrire, `C` = créer, `S` = supprimer.
 
-Les droits effectifs peuvent aussi dépendre des ACL des autres modules et des groupes hérités de l'utilisateur. Les restrictions `groups`, `attrs` et les vues en lecture seule ne remplacent pas les contrôles serveur.
+| Modèle | Demandeur | Chef | Magasin | Sécurité | Chef Magasin | Administrateur |
+|---|---|---|---|---|---|---|
+| `dss.request` | L É C | L É | L É | L | L É | L É C S |
+| `dss.request.line` | L É C | L É | L É C | L | L | L É C S |
+| `dss.service` | L | L É C S | L | L | — | L É C S |
+| `dss.delegation` | — | L É C | — | — | L É C | L É C S |
+| `dss.validation.chef.wizard` | — | L É C S | — | — | — | — |
+| `dss.validation.stock.wizard` | — | — | L É C S | — | — | — |
+| `dss.qty.sortie.wizard` et sa ligne | — | — | L É C S | — | — | — |
+| `dss.rejet.wizard` | — | L É C S | L É C S | — | — | — |
+| `dss.cloture.wizard` et sa ligne | L É C S | L É C S | — | — | — | — |
+| `dss.notification.log` | — | — | — | — | — | L É C |
+
+Aucun rôle métier ne supprime une demande : la suppression est réservée à l'administrateur système. Un Chef ne supprime un `dss.service` que s'il en est le Chef affecté (contrôle dans `unlink()`, depuis `2.20`), et les suppléants agissent par `_dss_role_actor()` sans ACL propre. Seuls `dss.request`, `dss.request.line`, `dss.service`, `dss.delegation` et `dss.notification.log` portent une ligne `base.group_system` ; le superutilisateur ignore de toute façon les ACL. Le détail ligne par ligne figure dans [les droits CRUD](07-securite/01-droits-crud.md).
+
+Les droits effectifs peuvent aussi dépendre des ACL des autres modules et des groupes hérités de l'utilisateur. Les restrictions `groups`, `attrs` et les vues en lecture seule ne remplacent pas les contrôles serveur ; Odoo 10 n'applique pas les ACL aux `TransientModel`, donc les assistants doivent contrôler leurs actions dans leurs méthodes.
 
 ## 6. Règles d'enregistrement
 
