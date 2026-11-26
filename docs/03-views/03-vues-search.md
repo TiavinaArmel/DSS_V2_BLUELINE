@@ -49,6 +49,6 @@ Les filtres temporels utilisent `context_today()` et `relativedelta`; `uid` repr
 | Repère | À retenir |
 |---|---|
 | Filtres | Ils ajoutent un domaine de recherche, ils ne limitent pas les accès ORM. |
-| Groupes | Les filtres Chef et Magasin portent des attributs `groups`. |
+| Groupes | Les filtres Chef, Magasin et Chef Magasin portent des attributs `groups`. |
 | Demandeur/Sécurité | Aucun filtre spécifique à ces groupes n'est déclaré dans cette vue. |
 | Source | [`views/dss_request_search_views.xml`](../../views/dss_request_search_views.xml). |

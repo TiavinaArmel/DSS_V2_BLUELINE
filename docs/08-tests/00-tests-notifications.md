@@ -2,7 +2,7 @@
 
 ## 1. Fichier et périmètre
 
-Le manifeste déclare des tests de notifications, d'emplacements, de services, de clôture et de quantités. Ils utilisent `odoo.tests.common.TransactionCase`. Les tests de notifications vérifient le routage, le journal et le rendu des courriels; les tests de quantités vérifient la validation directe, la modification par wizard, le motif obligatoire, la conservation de `qty_demandee` et la précision à deux décimales. Les tests de clôture vérifient l'accès, les motifs exceptionnels, le calcul des retours et leur transfert vers l'emplacement source. Les cas « Retour de matériel » couvrent aussi la correction motivée de `qty_retour`, sa conservation si elle est inchangée et la clôture sans réécriture ni nouveau mouvement.
+Le manifeste déclare des tests de notifications, d'emplacements, de services, de clôture, de quantités, de sécurité, de garde-fou, de retour Basculement et de double validation. Ils utilisent `odoo.tests.common.TransactionCase`. Les tests de notifications vérifient le routage, le journal et le rendu des courriels; les tests de quantités vérifient la validation directe, la modification par wizard, le motif obligatoire, la conservation de `qty_demandee` et la précision à deux décimales. Les tests de clôture vérifient l'accès, les motifs exceptionnels, le calcul des retours et leur transfert vers l'emplacement source. Les cas « Retour de matériel » couvrent aussi la correction motivée de `qty_retour`, sa conservation si elle est inchangée et la clôture sans réécriture ni nouveau mouvement.
 
 ## 2. Cas couverts
 

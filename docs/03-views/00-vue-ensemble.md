@@ -11,6 +11,9 @@
 | `dss_cloture_wizard_views.xml` | Formulaire modal | `dss.cloture.wizard` |
 | `dss_rejet_wizard_views.xml` | Formulaire modal | `dss.rejet.wizard` |
 | `dss_validation_wizard_views.xml` | Deux formulaires modaux | Wizards de validation Chef et Stock |
+| `dss_service_views.xml` | Formulaires et liste de configuration | `dss.service` |
+| `dss_stock_location_views.xml` | Vue héritée de l'emplacement | `stock.location` |
+| `dss_delegation_views.xml` | Formulaires, liste et action de délégation | `dss.delegation` |
 | `dss_menu.xml` | Menu DSS et action générique | Application DSS |
 | `dss_group_menus.xml` | Actions et menus conditionnés par groupe | `dss.request` |
 | `assets_backend.xml` | Extension du bundle CSS Web | `web.assets_backend` |
@@ -26,7 +29,7 @@ La vue de demande comprend l'en-tête d'actions, les informations administrative
 | Asset | Déclaration | Cible |
 |---|---|---|
 | `dss_chatter.css` | `views/assets_backend.xml` | Bundle `web.assets_backend`. |
-| `report_bl.css` | `report/dss_report.xml` | Bundle commun des rapports. |
+| `report_bl_server.css` | `report/dss_report.xml` | Feuille de style du rapport (le fichier `report_bl.css` n'est pas référencé par le XML). |
 
 ## 4. Fiche de mémorisation
 

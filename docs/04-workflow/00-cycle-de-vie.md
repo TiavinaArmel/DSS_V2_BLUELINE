@@ -17,7 +17,7 @@ saisie_retour --Confirmer retour + picking entrant--> retour_effectue
 retour_effectue --Clôture par le Magasin--> cloture
 ```
 
-Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le parcours DSS séparé ajouté à `stock.picking` est décrit dans [l'intégration Stock](../06-integrations/00-stock.md).
+Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le circuit DSS séparé autrefois porté par `stock.picking` a été retiré en `2.16` (voir [l'intégration Stock](../06-integrations/00-stock.md)). Le groupe Chef Magasin n'a pas non plus de transition : `attente_validation_finale` est déclaré dans la sélection mais aucune action ne l'atteint (§ 2 bis).
 
 ## 2. États
 
@@ -26,6 +26,7 @@ Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le par
 | `brouillon` | Brouillon | État par défaut et destination du renvoi par un Chef. |
 | `valide_chef` | Validation Chef | Attente de l'action Chef. |
 | `valide_magasin` | Validation Stock | Attente de l'action Magasin. |
+| `attente_validation_finale` | Attente validation finale | Double validation : état déclaré après `valide_magasin`, atteint par aucune transition à ce stade (§ 2 bis). |
 | `attente_retour` | En attente de retour | Basculement : sortie terminée, retour pas encore initié. |
 | `saisie_retour` | Saisie du retour | Basculement : quantités retournées et observations modifiables par le Magasin. |
 | `retour_effectue` | Retour effectué | Basculement : transfert entrant terminé, clôture Magasin possible. |
@@ -54,7 +55,7 @@ Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le par
 
 ## 4. Cas particuliers
 
-Le rejet conserve son motif dans `motif_rejet`. Le renvoi retourne l'état à `brouillon`; le code de cette action ne vide pas les signataires, dates ou le motif existants. Pour les deux types d'intervention de sens `Sortie`, la clôture impose `qty_installee + qty_retour = qty_sortie`; les retours positifs sont transférés à l'emplacement source d'origine.
+Le rejet conserve son motif dans `motif_rejet`. Le renvoi retourne l'état à `brouillon`; depuis `2.20`, il remet aussi à zéro les traces de l'essai précédent (`has_ecart`, `is_qty_modified`, `motif_rejet`, signataires et dates Chef/Stock), le motif étant transmis explicitement au courriel de renvoi. Voir [rejet et clôture](04-rejet-et-cloture.md). Pour les deux types d'intervention de sens `Sortie`, la clôture impose `qty_installee + qty_retour = qty_sortie`; les retours positifs sont transférés à l'emplacement source d'origine.
 
 ## 5. Fiche de mémorisation
 

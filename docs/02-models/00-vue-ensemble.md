@@ -57,7 +57,7 @@ L'ordre des imports est défini dans [`models/__init__.py`](../../models/__init_
 
 ## 4. Convention de nommage
 
-Les modèles propres à DSS utilisent des noms techniques `dss.*`. Les assistants se déclarent avec `models.TransientModel`. Une classe d'extension utilise `_inherit` seul lorsqu'elle ajoute un comportement à un modèle déjà déclaré. Les modèles standards `product.product`, `product.template`, `stock.picking` et `stock.immediate.transfer` sont étendus, pas recréés.
+Les modèles propres à DSS utilisent des noms techniques `dss.*`. Les assistants se déclarent avec `models.TransientModel`. Une classe d'extension utilise `_inherit` seul lorsqu'elle ajoute un comportement à un modèle déjà déclaré. Le seul modèle standard étendu est `product.product`, rejoint en `2.23` par `stock.location` ; tous deux sont étendus avec `_inherit`, pas recréés. `product.template`, `stock.picking` et `stock.immediate.transfer` ne sont plus étendus depuis `2.16`.
 
 ## 5. Fiche de mémorisation
 
@@ -65,4 +65,4 @@ Les modèles propres à DSS utilisent des noms techniques `dss.*`. Les assistant
 |---|---|
 | En-tête et lignes | `dss.request` et `dss.request.line` sont deux modèles persistants liés par One2many/Many2one. |
 | Extensions | Le workflow, le stock, le BL et les notifications étendent `dss.request` dans des fichiers distincts. |
-| État distinct | L'extension `stock.picking` possède ses propres champs DSS et ne constitue pas le workflow de `dss.request`. |
+| État distinct | Le circuit DSS porté par `stock.picking` a été retiré en `2.16`; seul subsiste le workflow de `dss.request`, complété en `2.23` par l'indicateur de `stock.location`. |

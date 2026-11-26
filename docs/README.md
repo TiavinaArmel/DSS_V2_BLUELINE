@@ -35,7 +35,7 @@ python odoo-bin -c odoo.conf -d NOM_DE_LA_BASE -u dss_v2
 | Catégorie | Documentation |
 |---|---|
 | Général | [Glossaire](00-glossaire.md), [architecture et sécurité](01-architecture-et-securite.md) |
-| Modèles | [Vue d'ensemble](02-models/00-vue-ensemble.md), [`dss.request`](02-models/01-dss-request.md), [lignes](02-models/02-dss-request-line.md), [workflow](02-models/03-dss-request-workflow.md), [stock](02-models/04-dss-request-stock.md), [bon de livraison](02-models/05-dss-request-bon-de-livraison.md), [notifications](02-models/06-dss-notifications.md), [wizards](02-models/07-wizards.md), [héritages](02-models/08-heritages.md) |
+| Modèles | [Vue d'ensemble](02-models/00-vue-ensemble.md), [`dss.request`](02-models/01-dss-request.md), [lignes](02-models/02-dss-request-line.md), [workflow](02-models/03-dss-request-workflow.md), [stock](02-models/04-dss-request-stock.md), [bon de livraison](02-models/05-dss-request-bon-de-livraison.md), [notifications](02-models/06-dss-notifications.md), [wizards](02-models/07-wizards.md), [héritages](02-models/08-heritages.md), [délégations](02-models/09-dss-delegation.md) |
 | Vues | [Vue d'ensemble](03-views/00-vue-ensemble.md), [formulaire](03-views/01-vues-form.md), [liste](03-views/02-vues-tree.md), [recherche](03-views/03-vues-search.md), [menus](03-views/04-menus.md) |
 | Workflow | [Cycle de vie](04-workflow/00-cycle-de-vie.md), [soumission](04-workflow/01-soumission.md), [validation Chef](04-workflow/02-validation-chef.md), [validation Stock](04-workflow/03-validation-magasin.md), [rejet et clôture](04-workflow/04-rejet-et-cloture.md) |
 | Rapports | [Vue d'ensemble](05-rapports/00-vue-ensemble.md), [bon de livraison](05-rapports/01-bon-de-livraison.md), [bon de retour](05-rapports/02-bon-de-retour.md) |

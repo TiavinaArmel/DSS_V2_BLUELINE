@@ -27,10 +27,10 @@ Les fichiers compilés Python (`.pyc`) présents localement ne sont pas des sour
 | Modèles | `models/` | Définit la demande, ses lignes, les extensions Odoo et les traitements métier. |
 | Interface | `views/` | Déclare les vues, filtres, menus et fenêtres modales. |
 | Sécurité | `security/` | Crée cinq groupes, déclare les ACL CSV par rôle et **seize règles d'enregistrement** : dix depuis la version `2.14`, six ajoutées en `2.23`. |
-| Données | `data/` | Déclare la séquence DSS et le template de courriel. |
-| Rapport | `report/` | Déclare le rapport QWeb du bon de livraison et son format A5 paysage. |
+| Données | `data/` | Déclare la séquence DSS, le template de courriel et la tâche planifiée de purge des courriels. |
+| Rapport | `report/` | Déclare les rapports QWeb du bon de livraison et du bon de retour, et le format A5 paysage. |
 | Assets | `static/`, `views/assets_backend.xml` | Fournit les CSS du chatter et du rapport. |
-| Tests | `tests/` | Couvre les notifications, services, quantités, emplacements et clôtures DSS. |
+| Tests | `tests/` | Couvre les notifications, services, quantités, emplacements, clôtures, la sécurité, les garde-fous et la double validation. |
 
 ## 3. Chargement et flux de données
 

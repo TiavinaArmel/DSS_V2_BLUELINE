@@ -11,13 +11,14 @@
 | Rapport PDF et pièce jointe | `models/dss_request_bon_livraison.py` |
 | Notifications et journal | `models/dss_notification.py` |
 | Wizards | `models/dss_*_wizard.py` |
-| Extension d'un modèle standard | `models/product_product.py` uniquement depuis 2.16 |
+| Délégations de suppléance et fonction centrale du rôle | `models/dss_delegation.py` |
+| Extensions de modèles standards | `models/product_product.py`, et `models/stock_location.py` depuis 2.23 |
 
 > `models/stock_picking.py` et `models/product_template.py` ne sont plus importés depuis la version `2.16` : le circuit DSS parallèle qu'ils portaient a été retiré. Les fichiers restent sur le disque, documentés, en attente de leur suppression physique.
 
 ## 2. Chargement des extensions
 
-`models/__init__.py` importe les modules Python. L'ordre actuel charge notamment les modèles standards étendus, puis `dss.request`, sa ligne et ses extensions stock, BL, workflow et notification, avant les assistants et le modèle d'affichage.
+`models/__init__.py` importe les modules Python. L'ordre actuel charge notamment les modèles standards étendus (`product_product`, `stock_location`), puis `dss.request`, sa ligne et ses extensions stock, BL et workflow, `dss_delegation` (après le workflow, dont il utilise la fonction centrale), puis les assistants et le modèle d'affichage.
 
 Les relations entre modèles utilisent leurs noms techniques Odoo; les classes d'extension de `dss.request` déclarent `_inherit = 'dss.request'`. Toute modification de l'ordre d'import ou d'un nom technique doit être vérifiée contre le manifeste, les vues, les wizards, le rapport et les ACL.
 
