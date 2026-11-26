@@ -12,8 +12,11 @@
 | `dss_v2.group_dss_chef` | DSS / Chef | Validations Chef, rejet au niveau Chef, renvoi et clôture exceptionnelle. |
 | `dss_v2.group_dss_magasin` | DSS / Magasin | Validation Stock, rejet au niveau Stock, modification des quantités et impression du BL. |
 | `dss_v2.group_dss_securite` | DSS / Securite | Vue de demande en lecture seule et menu de consultation « Demandes approuvées ». Aucune étape de validation. |
+| `dss_v2.group_dss_chef_magasin` | DSS / Chef Magasin | Groupe autonome de la double validation : **sans `implied_ids`**, il n'hérite ni des ACL, ni des menus, ni des règles du groupe Magasin. Lecture + écriture sur `dss.request`, lecture seule sur les lignes, visibilité limitée aux emplacements marqués `double_validation_requise`. |
 
 Le groupe Sécurité n'a pas de transition dans le workflow principal `dss.request`; le libellé du groupe ne prouve donc pas qu'une étape d'approbation est implémentée.
+
+Le groupe Chef Magasin ne forme pas encore une étape du workflow : les fondations posées en 2.23 s'arrêtent aux données, aux ACL, aux règles et aux verrous.
 
 La clôture normale est réservée au demandeur d'origine de la DSS. Le groupe Chef conserve l'action de clôture exceptionnelle, qui exige un motif obligatoire et fait l'objet d'un contrôle serveur.
 

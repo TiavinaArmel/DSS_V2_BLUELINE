@@ -55,6 +55,16 @@ Une règle d'enregistrement ne dit rien de l'étape d'une demande : un Magasin p
 
 Le champ `state` reste protégé séparément : seul `_dss_set_state()` peut l'écrire, grâce à la clé de contexte `dss_workflow_write`. Ces contrôles s'appliquent aux appels RPC et aux imports, que les `attrs` des vues ne couvrent pas.
 
+## 4 ter. Double validation et suppléance (version 2.23)
+
+| Règle | Modèle | Groupe | Domaine |
+|---|---|---|---|
+| `rule_dss_request_chef_magasin` | `dss.request` | DSS / Chef Magasin | `[('location_id.double_validation_requise', '=', True)]` |
+| `rule_dss_request_line_chef_magasin` | `dss.request.line` | DSS / Chef Magasin | `[('request_id.location_id.double_validation_requise', '=', True)]` |
+| Suppléance Chef DSS (demande et ligne) | `dss.request` et `dss.request.line` | — | `[('service_demandeur_id.dss_suppleants_ids', 'in', [user.id])]`, et la même chose via `request_id` pour les lignes. |
+
+Les règles existantes n'ont pas été modifiées : uniquement des ajouts. La visibilité du suppléant Chef Magasin repose sur la règle de groupe, sans règle dédiée. Le domaine de suppléance ne lit que `user.id` et traverse un Many2many stocké : voir [les pièges Odoo 10](../09-maintenance/00-depannage.md).
+
 ## 5. Vérification
 
 | Contrôle | Méthode |

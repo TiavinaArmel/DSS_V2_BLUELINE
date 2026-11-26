@@ -36,6 +36,15 @@ Un CSV ne supporte pas les commentaires : toute ligne commençant par `#` serait
 
 La ligne ACL `access_dss_service_chef` accorde `perm_unlink=1` à tout le groupe Chef : elle ne peut pas distinguer quel service appartient à quel Chef. Depuis 2.20, `DssService.unlink()` ajoute donc le contrôle manquant : hors superutilisateur, seul le Chef affecté au service peut le supprimer, sinon `AccessError("Seul le Chef de ce service peut le supprimer.")`.
 
+### Double validation (version 2.23)
+
+| Modèle | Groupe | Lire | Écrire | Créer | Supprimer |
+|---|---|---:|---:|---:|---:|
+| `dss.request` | DSS / Chef Magasin | 1 | 1 | 0 | 0 |
+| `dss.request.line` | DSS / Chef Magasin | 1 | 0 | 0 | 0 |
+
+Aucune ACL d'assistant n'est déclarée à ce stade : aucun assistant de validation finale n'existe avant l'étape 3, et une ligne ACL ne peut pas référencer un modèle inexistant.
+
 ### Configuration et assistants
 
 | Modèle | Groupe | Lire | Écrire | Créer | Supprimer |
@@ -67,6 +76,7 @@ La lecture de `dss.service` reste ouverte à tout utilisateur interne : ce modè
 - Une ACL autorise un rôle sur un **modèle** ; elle ne filtre pas **quels enregistrements** sont accessibles. Ce filtrage est assuré par les règles d'enregistrement décrites dans [les règles d'enregistrement](02-regles-enregistrement.md).
 - Les droits des modèles standards (`product.product`, `stock.picking`, `mail.*`) relèvent des autres modules Odoo et ne sont pas modifiés ici.
 - Modifier les ACL exige une montée de version du module (`-u dss_v2`) : les droits sont stockés en base.
+- Odoo 10 n'applique pas les ACL aux `TransientModel` : une ligne ACL sur un assistant ne suffit pas à protéger l'action, qui doit être contrôlée dans ses méthodes.
 
 ## 5. Fiche de mémorisation
 
