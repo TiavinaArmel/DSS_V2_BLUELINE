@@ -2,6 +2,8 @@
 
 Base : `docs/DSS_SPEC_DOUBLE_VALIDATION.md` · Module v2.22 · **aucun fichier métier modifié**. Rien de la double validation n'existe encore : aucun champ « double validation » sur `stock.location`, aucun état `attente_validation_finale`, aucun groupe Chef Magasin.
 
+> **Instantané.** Cet audit décrit l'état du module **avant** les fondations (commit `615b69b`). Il reste la référence de l'existant (workflow, rejet, notifications, verrous). Pour l'état courant — ce qui a été ajouté en 2.1 → 2.6, les corrections et les tests — voir `docs/DSS_PROGRESS.md`.
+
 ## A. Modèles, états, actions, groupes
 
 Modèles : `dss.request` (`models/dss_request.py`), `dss.request.line`, `dss.service`, `dss.notification.log` (`dss_notification.py`) ; assistants : `dss.rejet.wizard`, `dss.qty.sortie.wizard(+.line)`, `dss.cloture.wizard(+.line)`, `dss.validation.chef.wizard`, `dss.validation.stock.wizard` ; extension additive `product.product.name_search`. `state` = 9 valeurs (`dss_request.py::state`, l.50) : `brouillon`, `valide_chef`, `valide_magasin`, `attente_retour`, `saisie_retour`, `retour_effectue`, `approuve`, `cloture`, `rejete`. Défaut `brouillon`.

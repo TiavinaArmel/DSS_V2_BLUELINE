@@ -1,39 +1,181 @@
-# DSS — Journal de progression (double validation)
+# DSS — Fondations de la double validation (2.1 → 2.6)
 
-- Prompt 1 : audit commencé
-- Prompt 1 : spec lue (docs/DSS_SPEC_DOUBLE_VALIDATION.md)
-- Prompt 1 : lecture ciblée models/ (request, workflow, stock, notifications, assistants, service)
-- Prompt 1 : lecture ciblée security/, views/, data/, report/
-- Prompt 1 : rapport écrit dans docs/DSS_AUDIT.md
-- Prompt 1 : audit terminé (lecture seule, aucun fichier métier modifié)
-- 2.1 : groupe `group_dss_chef_magasin` (indépendant) + 2 lignes ACL + 2 ir.rule de visibilité (request + line)
-- 2.2 : `stock.location.double_validation_requise` (booléen, admin seulement : vue + contrôle serveur)
-- 2.5 : `dss.service.write()` refuse le changement de `dss_chef_id` hors administrateur (même valeur autorisée) ; pas de conflit avec l'usage actuel (création inchangée)
-- 2.6 : état ajouté aux 2 statusbar, aux champs de la fiche, à un filtre de recherche et à un menu/action Chef Magasin (rapport : libellé automatique)
-- 2.4 : verrou `_DSS_PROTECTED_FIELDS` + `_check_protected_validation_fields()` ; `create()` ignore `double_validation_requise` hors admin
-- 2.4 : soumission et validation Stock passent par `_dss_write_workflow()` (plus d'écriture directe de signature)
-- 2.4 : lignes déjà verrouillées en `attente_validation_finale` par `dss_request_line._check_locked_quantity_write` (aucun changement nécessaire, vérifié par test)
-- 2.3 : modèle `dss.delegation` (titulaire, suppléant, rôle, service, début, fin, actif, motif) + ACL + règles + menu
-- 2.3 : fonction centrale `dss.request._dss_role_actor(role, user=None)` (rôles `chef_service` / `chef_magasin`, décision 7)
-- 2.3 : visibilité suppléant Chef DSS via `dss.service.dss_suppleants_ids` (Many2many stocké) + 2 ir.rule ; suppléant Chef Magasin = via le groupe (documenté)
-- 2.3 (correction) : un domaine d'ir.rule qui lit un attribut Python de `user` (ex. `user.mon_champ.ids`) n'est PAS fiable — observé : domaine évalué à `in []` alors que le champ valait `[36]`, suppléant invisible. Le domaine ne lit plus que `user.id` et traverse un Many2many stocké sur `dss.service`, traduit en SQL.
-- 2.3 (correction) : `dss_suppleants_ids` resynchronisé par `dss.delegation.create/write/unlink` + tâche planifiée quotidienne « DSS - Synchro des suppléances » (expirations). `_dss_role_actor()` lit le service en `sudo()` : le refus doit être motivé, pas un AccessError de lecture.
-- 2.2 : état `attente_validation_finale` + 8 champs de double validation sur `dss.request`
-- 2.1 : PAS d'ACL assistant — aucun assistant de validation finale n'existe encore (créé à l'étape 3) ; une ligne ACL ne peut pas référencer un modèle inexistant
+Documentation de référence de ce qui a été posé entre `615b69b` et `f168bee`.
+Périmètre : **données, sécurité, verrous uniquement**. Aucune logique de flux :
+pas de bouton, pas de transition, pas d'assistant de validation finale.
 
-## Tests
+Sources : `docs/DSS_SPEC_DOUBLE_VALIDATION.md` (spécification) ·
+`docs/DSS_AUDIT.md` (état initial, instantané **avant** travaux).
+
+## 1. Chronologie des commits
+
+| commit | contenu |
+|---|---|
+| `615b69b` | 2.1 — groupe Chef Magasin indépendant, ACL, règles de visibilité |
+| `06e597c` | 2.2 — indicateur sur `stock.location`, état `attente_validation_finale`, 8 champs |
+| `7497d38` | 2.3 — modèle `dss.delegation` + fonction centrale `_dss_role_actor()` |
+| `32e0ecb` | 2.4 — verrou des champs de validation et de `state` |
+| `0235468` | 2.5 — `dss_chef_id` réservé à l'administrateur |
+| `d7d7453` | 2.6 — nouvel état dans les vues, filtres et menus |
+| `2307999` | 2.3 (correction) — visibilité du suppléant par Many2many stocké + tâche planifiée |
+| `f168bee` | tests des fondations + ce journal |
+
+## 2. Noms définitifs
+
+| élément | nom | fichier |
+|---|---|---|
+| groupe | `group_dss_chef_magasin` (« DSS / Chef Magasin »), **sans** `implied_ids` | `security/dss_security.xml` |
+| état | `attente_validation_finale` (« Attente validation finale ») | `models/dss_request.py` (sélection `state`) |
+| fonction centrale | `dss.request._dss_role_actor(role, user=None)` → `(acteur, titulaire remplacé ou False)` | `models/dss_delegation.py` |
+| lookups | `_dss_active_delegation()`, `_dss_sync_suppleance_services()`, `_dss_cron_sync_suppleances()` | `models/dss_delegation.py` |
+| modèle | `dss.delegation` (titulaire, suppléant, rôle, service, début, fin, actif, motif) | `models/dss_delegation.py` |
+| tâche planifiée | « DSS - Synchro des suppléances » (quotidienne) | `data/dss_cron.xml` |
+
+Champs ajoutés à `dss.request` (2.2) : `double_validation_requise` (stocké,
+lecture seule), `signataire_validation_finale_id`, `date_validation_finale`,
+`validation_finale_pour_id` (« pour le compte de »),
+`retourne_par_validation_finale`, `nombre_retours_validation_finale`,
+`motif_retour_validation_finale`, `auto_validee_chef`.
+« Magasin validé par / date » réutilise les champs existants
+`signataire_magasin_id` et `date_validation_magasin` (aucun doublon créé).
+
+## 3. Détail par sous-étape
+
+### 2.1 Groupe Chef Magasin et visibilité
+- Groupe autonome : il **n'implique pas** `group_dss_magasin` (vérifié par test),
+  donc aucune ACL, aucun menu et aucune règle du magasinier ne lui sont hérités.
+- ACL (`security/ir.model.access.csv`) : `access_dss_request_chef_magasin`
+  (lecture + écriture sur `dss.request`), `access_dss_request_line_chef_magasin`
+  (lecture seule sur `dss.request.line`).
+- Règles (`security/dss_record_rules.xml`), limitées aux emplacements marqués :
+  - `rule_dss_request_chef_magasin` : `[('location_id.double_validation_requise', '=', True)]`
+  - `rule_dss_request_line_chef_magasin` : `[('request_id.location_id.double_validation_requise', '=', True)]`
+- Les règles existantes n'ont pas été modifiées : uniquement des ajouts.
+- **Écart assumé** : aucune ACL d'assistant. Aucun assistant de validation finale
+  n'existe avant l'étape 3, et une ligne ACL ne peut pas référencer un modèle
+  inexistant (le module refuserait de se charger).
+
+### 2.2 Données
+- `stock.location.double_validation_requise` (booléen) : affiché dans la fiche
+  emplacement sous `groups="base.group_system"` **et** contrôlé côté serveur
+  (`models/stock_location.py`) en `create()` et `write()` : refus si l'auteur
+  n'est pas administrateur. Un gestionnaire de stock est donc refusé aussi.
+- Nouvel état `attente_validation_finale` placé après `valide_magasin`.
+- `dss.request.double_validation_requise` : stocké, recopié depuis
+  l'emplacement ; `create()` ignore une valeur forcée par un non-administrateur.
+
+### 2.3 Délégation et fonction centrale
+- `dss.delegation` : une seule table pour les deux rôles (`chef_service`,
+  `chef_magasin`), avec fenêtre `date_debut` / `date_fin`, `active` et `motif`.
+- Contraintes : le suppléant doit porter le groupe du rôle (l'ACL en dépend) ;
+  un membre du groupe Magasin ne peut jamais être suppléant du Chef Magasin
+  (« jamais le magasinier habituel ») ; la déclaration est réservée au titulaire
+  (ou à l'administrateur).
+- `_dss_role_actor(role, user=None)` répond à « cet utilisateur peut-il agir à
+  cette étape, en titulaire ou suppléant actif ? » et applique la séparation des
+  tâches de la spec (points 7 et 11) : personne ne valide sa propre demande,
+  même en suppléance ; le validateur final n'est pas le magasinier qui a validé
+  la sortie ; une même personne ne valide pas deux étapes.
+- Visibilité du suppléant Chef DSS : `dss.service.dss_suppleants_ids`
+  (Many2many stocké) + 2 règles de domaine
+  `[('service_demandeur_id.dss_suppleants_ids', 'in', [user.id])]`
+  (et via `request_id` pour les lignes).
+- Visibilité du suppléant Chef Magasin : assurée par la règle de groupe du 2.1
+  (pas de règle redondante, documenté).
+
+### 2.4 Verrous
+- `dss.request._DSS_PROTECTED_FIELDS` (14 champs : signatures, dates,
+  `double_validation_requise`, indicateurs de retour) + `write()` refuse toute
+  écriture directe hors méthodes officielles et hors superutilisateur.
+- `state` reste protégé par le garde-fou existant `_check_locked_state_write`,
+  qui couvre désormais aussi le nouvel état.
+- Les écritures légitimes du workflow passent par `_dss_write_workflow()`
+  (soumission, validation Stock, chef) : plus aucune écriture de signature en
+  direct.
+- Lignes : `dss.request.line._check_locked_quantity_write` n'autorisait déjà
+  que `brouillon` et `valide_magasin` ; `attente_validation_finale` est donc
+  verrouillé sans modification de code (vérifié par test).
+
+### 2.5 `dss.service`
+- `write()` refuse la modification de `dss_chef_id` si l'auteur n'est pas
+  administrateur, **sauf** s'il réécrit la valeur déjà en place (pas de
+  régression sur les écritures d'écran qui renvoient le formulaire complet).
+- Création inchangée. Aucun conflit détecté avec l'usage actuel.
+
+### 2.6 Vues
+- État présent dans les **deux** barres d'état, dans la fiche (`valide_magasin`
+  et `attente_validation_finale`), dans les champs de double validation, dans un
+  filtre de recherche et dans un menu/action « À valider (validation finale) »
+  pour le Chef Magasin (séquence 25).
+- Le rapport s'appuie sur le libellé automatique de `state` : rien à ajouter.
+
+## 4. Pièges Odoo 10 rencontrés (à retenir pour l'étape 3)
+
+1. **Domaine d'`ir.rule` et attributs Python.** Un `domain_force` qui lit un
+   attribut de `user` autre que `user.id` (ex. `user.mon_champ.ids`) n'est pas
+   fiable : observé en vérification, le domaine était évalué à `in []` alors que
+   le champ valait `[36]` → suppléant invisible malgré une délégation active.
+   Le domaine ne lit donc que `user.id` et traverse un Many2many **stocké** sur
+   le modèle parent (`dss.service.dss_suppleants_ids`), traduit en SQL.
+2. **Cache des domaines.** `ir.rule._compute_domain()` est mis en cache par
+   utilisateur. Toute donnée qui change la visibilité doit être stockée et
+   suivie d'un `self.env["ir.rule"].clear_caches()` (fait dans
+   `_dss_sync_suppleance_services`) ; les expirations sont rattrapées par la
+   tâche planifiée quotidienne. Le droit d'**agir** reste contrôlé en direct sur
+   les dates : la visibilité peut avoir un jour de retard, jamais l'autorisation.
+3. **ACL des TransientModel.** Odoo 10 n'applique pas les ACL aux
+   `TransientModel` (`ir_model.py` : « TransientModel records have no access
+   rights ») : la protection des assistants devra passer par leurs méthodes.
+4. **Ordre des imports** dans `models/__init__.py` : `dss_delegation` (qui étend
+   `dss.request`) doit venir **après** `dss_request_workflow`.
+5. **`sudo()` ciblé** : `_dss_role_actor()` lit le service en `sudo()` pour
+   répondre « autorisé / refusé » avec un message clair au lieu de laisser
+   remonter un `AccessError` de lecture.
+
+## 5. Tests
 
 ### Faits
-- Mise à jour du module : `-u dss_v2 --stop-after-init` -> code retour 0, aucune `ERROR`/`CRITICAL` dans le journal (tables, vues, règles, tâche planifiée créées).
-- Vérification à comptes RÉELS (aucun superutilisateur dans les contrôles), script hors dépôt, transaction annulée : **43 contrôles, 43 réussis, 0 échec**.
-  - 2.1 : groupe Chef Magasin présent, sans `implied_ids` ; 2 ACL ; 2 règles ; aucune ACL d'assistant ; visibilité limitée aux emplacements à double validation (demande + lignes) ; création/suppression refusées.
-  - 2.2 : `stock.location.double_validation_requise` modifiable par l'administrateur seulement (refusé au gestionnaire de stock) ; état et 8 champs présents ; `double_validation_requise` forcée à la création ignorée.
-  - 2.3 : déclaration de délégation réservée au titulaire ; tiers refusé ; magasinier jamais suppléant Chef Magasin ; suppléant actif autorisé et tracé (pour = titulaire) ; suppléant voit le service délégué ; délégation expirée -> refus + visibilité perdue.
-  - 2.4 : `write({'state'})` direct refusé ; champ de validation direct refusé ; écriture métier normale permise ; quantités et en-tête verrouillés en `attente_validation_finale`.
-  - 2.5 : `dss_chef_id` refusé au Chef DSS (même valeur acceptée), permis à l'administrateur ; autres champs du service permis.
-  - 2.6 : état présent dans les deux barres d'état, la fiche, le filtre et le menu.
+- Mise à jour du module : `-u dss_v2 --stop-after-init` → code retour 0,
+  **aucune** `ERROR` / `CRITICAL` au journal (tables, vues, règles, tâche
+  planifiée créées), 37 modules chargés.
+- Vérification à comptes **réels** (aucun superutilisateur dans les contrôles),
+  script hors dépôt, transaction annulée : **43 contrôles, 43 réussis, 0 échec**.
+  - 2.1 : groupe présent, sans `implied_ids` ; 2 ACL ; 2 règles ; aucune ACL
+    d'assistant ; visibilité limitée aux emplacements à double validation
+    (demande + lignes) ; création et suppression refusées.
+  - 2.2 : indicateur d'emplacement modifiable par l'administrateur seulement
+    (refusé au gestionnaire de stock) ; état et 8 champs présents ; indicateur
+    forcé à la création ignoré.
+  - 2.3 : déclaration réservée au titulaire ; tiers refusé ; magasinier jamais
+    suppléant Chef Magasin ; suppléant actif autorisé et tracé (pour =
+    titulaire) ; suppléant voit le service délégué ; délégation expirée → refus
+    + visibilité perdue.
+  - 2.4 : `write({'state'})` direct refusé ; champ de validation direct refusé ;
+    écriture métier normale permise ; quantités et en-tête verrouillés en
+    `attente_validation_finale`.
+  - 2.5 : `dss_chef_id` refusé au Chef DSS (même valeur acceptée), permis à
+    l'administrateur ; autres champs du service permis.
+  - 2.6 : état présent dans les barres d'état, la fiche, le filtre et le menu.
+- `tests/test_dss_double_validation.py` : 17 tests couvrant les mêmes points
+  (écrits, **non exécutables** ici, voir ci-dessous).
 
 ### À faire
-- Suite `--test-enable` du module : BLOQUÉE dans cet environnement, hors périmètre du code. Tous les `setUp` (y compris les 7 fichiers de tests antérieurs au travail) échouent sur `IntegrityError: null value in column "purchase_warn"` (`res.partner`) / `"purchase_line_warn"` (`product.template`). Cause : dans ce registre `dss_v2` est chargé en 33/37 et exécute ses tests AVANT `purchase` (37/37) ; les colonnes NOT NULL laissées par `purchase` n'ont alors pas de champ ORM correspondant. Correctif = migration de schéma de la base de l'utilisateur, non appliqué.
-- Rejouer la suite dans une base où `purchase` est chargé avant `dss_v2` (ou après réparation du schéma).
-- Étapes suivantes (3+) : assistants, transitions, rapports — non commencées (mission = fondations).
+- Suite `--test-enable` du module : **bloquée dans cet environnement**, hors
+  périmètre du code. Tous les `setUp` (y compris les 7 fichiers de tests
+  antérieurs) échouent sur `IntegrityError: null value in column "purchase_warn"`
+  (`res.partner`) / `"purchase_line_warn"` (`product.template`) : dans ce
+  registre, `dss_v2` est chargé en 33/37 et exécute ses tests **avant**
+  `purchase` (37/37), donc les colonnes NOT NULL laissées par `purchase` n'ont
+  pas de champ ORM correspondant. Correctif = migration de schéma de la base,
+  non appliqué (données de l'utilisateur).
+- Rejouer la suite dans une base où `purchase` est chargé avant `dss_v2`.
+- Étape 3 : assistants, transitions, rapports (non commencés).
+
+## 6. Points ouverts
+- Visibilité du suppléant Chef Magasin : repose sur le groupe, pas sur une
+  règle dédiée — à confirmer avec le métier si un Chef Magasin peut cumuler
+  plusieurs emplacements à double validation.
+- Les expirations de délégation ne retirent la visibilité qu'à la tâche
+  quotidienne (le refus d'agir, lui, est immédiat).
+- Reste de la chaîne (état `attente_validation_finale` → actions, retours,
+  notifications) : à traiter à l'étape 3.
