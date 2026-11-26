@@ -100,6 +100,21 @@ Depuis 2.19, `_check_basculement_return_readonly()` protège l'en-tête des nouv
 
 Toute autre écriture lève une `AccessError` invitant à repasser la demande en brouillon. Les actions du workflow utilisent `_dss_write_workflow(vals)` pour leurs champs techniques (signatures, motif de rejet, réinitialisations) ; le contexte correspondant n'est jamais fourni par le client Web.
 
+## 5 quater. Fondations de la double validation (version 2.23)
+
+Ces éléments sont posés sans aucune logique de flux : ni bouton, ni transition, ni assistant de validation finale.
+
+| Élément | Contenu |
+|---|---|
+| État | `attente_validation_finale` (« Attente validation finale »), ajouté à la sélection `state` après `valide_magasin`. |
+| `double_validation_requise` | Booléen stocké, recopié depuis l'emplacement ; `create()` ignore une valeur forcée par un non-administrateur. |
+| Champs de validation finale | `signataire_validation_finale_id`, `date_validation_finale`, `validation_finale_pour_id` (« pour le compte de »), `retourne_par_validation_finale`, `nombre_retours_validation_finale`, `motif_retour_validation_finale`, `auto_validee_chef`. |
+| Magasin validé par / date | Aucun champ ajouté : `signataire_magasin_id` et `date_validation_magasin` sont réutilisés. |
+| Champs protégés | `_DSS_PROTECTED_FIELDS` énumère 14 champs (signatures, dates, `double_validation_requise`, indicateurs de retour) ; `write()` refuse toute écriture directe hors méthodes officielles et hors superutilisateur. |
+| Lignes | `dss.request.line._check_locked_quantity_write` n'autorisait déjà que `brouillon` et `valide_magasin` : `attente_validation_finale` est donc verrouillé sans modification de code (vérifié par test). |
+
+Le verrou d'état des versions précédentes est conservé ; il couvre désormais aussi le nouvel état.
+
 ## 6. Limite connue : module mono-société
 
 `dss.request` ne possède **aucun champ `company_id`**. Le module est donc conçu pour une seule société : dans une base Odoo multi-société, les demandes de toutes les sociétés seraient visibles par les rôles DSS autorisés, sans cloisonnement. Cette limite est assumée et documentée ; l'ajouter supposerait un champ société, une règle d'enregistrement par société et une valeur par défaut à la création.

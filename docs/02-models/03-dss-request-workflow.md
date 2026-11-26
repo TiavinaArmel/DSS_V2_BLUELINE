@@ -42,6 +42,12 @@ La méthode `_prepare_quantities_before_stock_validation()` applique la règle s
 
 Chaque échec lève `ValidationError` avant l'enregistrement de la soumission. Le code ne vérifie pas explicitement que l'état initial est `brouillon`.
 
+## 2 ter. Écritures internes et périmètre des fondations (version 2.23)
+
+Les écritures légitimes du workflow passent par `_dss_write_workflow()` : la soumission et la validation Stock n'écrivent plus directement les champs de signature.
+
+Aucune logique de flux n'a été ajoutée à cette étape : ni bouton, ni transition, ni assistant de validation finale. L'état `attente_validation_finale` et les champs associés sont décrits dans [la fiche `dss.request`](01-dss-request.md).
+
 ## 3. Traçabilité
 
 | Champ | Renseigné par | Moment |

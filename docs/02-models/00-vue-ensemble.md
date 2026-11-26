@@ -17,6 +17,8 @@
 | `dss.cloture.wizard` et `.line` | [`dss_cloture_wizard.py`](../../models/dss_cloture_wizard.py) | `TransientModel` | Saisie des quantités installées/retournées, clôture normale par le demandeur ou clôture exceptionnelle justifiée par le Chef. |
 | `dss.validation.chef.wizard` et `dss.validation.stock.wizard` | [`dss_validation_wizard.py`](../../models/dss_validation_wizard.py) | `TransientModel` | Confirmation avant les validations Chef et Stock. |
 | `product.product` | [`product_product.py`](../../models/product_product.py) | Extension | Filtre les articles proposés si le contexte contient `dss_location_id`. |
+| `dss.delegation` | [`dss_delegation.py`](../../models/dss_delegation.py) | Modèle persistant | Délégation (suppléance) d'un rôle Chef DSS ou Chef Magasin, avec fenêtre de dates et motif. Voir [la fiche dédiée](09-dss-delegation.md). |
+| `stock.location` (extension) | [`stock_location.py`](../../models/stock_location.py) | Extension | Indicateur `double_validation_requise`, modifiable par l'administrateur seulement. |
 
 > Depuis la version `2.16`, le module n'étend plus `product.template`, `stock.picking` ni `stock.immediate.transfer` : le circuit DSS parallèle qu'ils portaient n'a jamais été utilisé et a été retiré. Voir [les extensions](08-heritages.md).
 
@@ -48,8 +50,10 @@ dss.notification.log -> dss.request + mail.mail
 | `dss_request_bon_livraison.py` | Rapport PDF et pièce jointe. |
 | `dss_notification.py` | Journal et notifications par e-mail. |
 | `dss_request_display.py` | Indicateur utilisateur calculé pour la vue. |
+| `dss_delegation.py` | Délégations de suppléance et fonction centrale du rôle agissant. |
+| `stock_location.py` | Indicateur d'emplacement soumis à la double validation. |
 
-L'ordre des imports est défini dans [`models/__init__.py`](../../models/__init__.py). Les extensions se rattachent aux modèles par leur nom technique Odoo; elles ne créent pas toutes une nouvelle table.
+L'ordre des imports est défini dans [`models/__init__.py`](../../models/__init__.py). Les extensions se rattachent aux modèles par leur nom technique Odoo; elles ne créent pas toutes une nouvelle table. `dss_delegation` (qui étend `dss.request`) doit être importé **après** `dss_request_workflow`.
 
 ## 4. Convention de nommage
 
