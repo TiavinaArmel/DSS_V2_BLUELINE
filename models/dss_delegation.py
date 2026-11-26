@@ -182,7 +182,9 @@ class DssDelegation(models.Model):
     @api.model
     def create(self, vals):
         self._check_declaration_right(vals.get("titulaire_id"))
-        return super(DssDelegation, self).create(vals)
+        record = super(DssDelegation, self).create(vals)
+        self._dss_sync_suppleance_services(record.mapped("service_id"))
+        return record
 
     @api.multi
     def write(self, vals):
@@ -191,13 +193,69 @@ class DssDelegation(models.Model):
         else:
             for rec in self:
                 self._check_declaration_right(rec.titulaire_id.id)
-        return super(DssDelegation, self).write(vals)
+        # Les deux extrémités doivent être resynchronisées : un changement de
+        # service ou de suppléant doit mettre à jour les deux services.
+        services = self.mapped("service_id")
+        result = super(DssDelegation, self).write(vals)
+        services |= self.mapped("service_id")
+        self._dss_sync_suppleance_services(services)
+        return result
 
     @api.multi
     def unlink(self):
         for rec in self:
             self._check_declaration_right(rec.titulaire_id.id)
-        return super(DssDelegation, self).unlink()
+        services = self.mapped("service_id")
+        result = super(DssDelegation, self).unlink()
+        self._dss_sync_suppleance_services(services)
+        return result
+
+    # ------------------------------------------------------------------
+    # SYNCHRONISATION DE LA VISIBILITÉ (voir models/res_users.py)
+    # ------------------------------------------------------------------
+    @api.model
+    def _dss_sync_suppleance_services(self, services):
+        """Recalcule les suppléants actifs des services concernés.
+
+        dss.service.dss_suppleants_ids porte la visibilité : la règle
+        d'enregistrement traverse ce Many2many, donc Odoo la traduit en SQL.
+        C'est indispensable : un domaine qui lirait un attribut Python de
+        l'utilisateur (`user.mon_champ`) est mal évalué et mis en cache, ce qui
+        rendait le suppléant invisible.
+
+        Le champ est stocké et resynchronisé à chaque changement de délégation,
+        plus une fois par jour par la tâche planifiée pour les expirations.
+        """
+        if not services:
+            return
+        now = fields.Datetime.now()
+        for service in services:
+            delegations = self.sudo().search([
+                ("role", "=", "chef_service"),
+                ("service_id", "=", service.id),
+                ("active", "=", True),
+                ("date_debut", "<=", now),
+                ("date_fin", ">=", now),
+            ])
+            # sudo() : la visibilité est calculée pour d'autres utilisateurs
+            # que l'auteur de la modification (administrateur, par exemple).
+            service.sudo().write({
+                "dss_suppleants_ids": [
+                    (6, 0, delegations.mapped("suppleant_id").ids)
+                ],
+            })
+        self.env["ir.rule"].clear_caches()
+
+    @api.model
+    def _dss_cron_sync_suppleances(self):
+        """Retire la visibilité des délégations devenues expirées.
+
+        Le droit d'agir, lui, est refusé immédiatement par _dss_role_actor() :
+        cette tâche ne concerne que la liste des demandes visibles.
+        """
+        services = self.env["dss.service"].sudo().search([])
+        self._dss_sync_suppleance_services(services)
+        return len(services)
 
 
 class DssRequestRoleActor(models.Model):
@@ -241,7 +299,12 @@ class DssRequestRoleActor(models.Model):
             return (user, False)
 
         Delegation = self.env["dss.delegation"]
-        service = self.service_demandeur_id
+        # sudo() : ce contrôle doit dépendre de l'identité, pas de la
+        # visibilité de l'appelant sur l'enregistrement. Un suppléant dont la
+        # règle d'enregistrement n'a pas encore été recalculée doit pouvoir
+        # obtenir une réponse claire (autorisé / refusé), pas un AccessError
+        # de lecture.
+        service = self.sudo().service_demandeur_id
 
         if role == "chef_service":
             titulaire = service.dss_chef_id if service else False

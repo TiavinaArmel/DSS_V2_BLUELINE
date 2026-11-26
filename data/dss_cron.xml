@@ -38,5 +38,20 @@
             <!-- active = True : la tâche est active dès l'installation. -->
             <field name="active" eval="True"/>
         </record>
+        <!-- Synchro des suppléances : retire chaque jour la visibilité des
+             délégations expirées (voir models/dss_delegation.py).
+             Le droit d'agir est déjà refusé en direct sur les dates. -->
+        <record id="ir_cron_dss_sync_suppleances" model="ir.cron">
+            <field name="name">DSS - Synchro des suppléances</field>
+            <field name="user_id" ref="base.user_root"/>
+            <field name="interval_number">1</field>
+            <field name="interval_type">days</field>
+            <field name="numbercall">-1</field>
+            <field name="doall" eval="False"/>
+            <field name="model">dss.delegation</field>
+            <field name="function">_dss_cron_sync_suppleances</field>
+            <field name="args">()</field>
+            <field name="active" eval="True"/>
+        </record>
     </data>
 </odoo>

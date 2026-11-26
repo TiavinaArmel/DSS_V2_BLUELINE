@@ -15,13 +15,14 @@
 from . import product_product  # filtre de recherche des articles en stock
 from . import stock_location  # indicateur « double validation requise »
 from . import dss_service  # services du workflow DSS
-from . import dss_delegation  # délégations (suppléance) + fonction centrale d'identité
-from . import res_users  # services en suppléance, pour les règles d'enregistrement
 from . import dss_request  # modèles principaux DSS
 from . import dss_request_line  # lignes des demandes DSS
 from . import dss_request_stock  # génération des mouvements de stock
 from . import dss_request_bon_livraison  # génération du bon de livraison
 from . import dss_request_workflow  # actions du workflow DSS
+# Après dss_request : ces deux fichiers étendent dss.request (fonction
+# centrale d'identité) et res.users (services en suppléance).
+from . import dss_delegation  # délégations (suppléance) + fonction centrale d'identité
 from . import dss_rejet_wizard  # wizard de rejet DSS
 from . import dss_qty_sortie_wizard  # wizard de quantité à sortir
 from . import dss_cloture_wizard  # wizard de clôture

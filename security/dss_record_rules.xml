@@ -176,21 +176,23 @@
         suppléant de Chef DSS voit donc, en plus de son propre service, ceux
         pour lesquels il est désigné pendant l'absence du titulaire.
 
-        dss_suppleance_service_ids est un champ calculé non stocké de
-        res.users : la fenêtre début/fin est réévaluée à chaque contrôle.
+        dss.service.dss_suppleants_ids est un Many2many STOCKÉ, maintenu par
+        dss.delegation à chaque changement et par une tâche planifiée pour les
+        expirations. Le domaine ne lit ainsi aucun attribut Python sur
+        `user` (hors `user.id`), ce qui serait mal évalué et mis en cache.
     -->
     <record id="rule_dss_request_chef_suppleance" model="ir.rule">
         <field name="name">DSS - Demande : services en suppleance (chef)</field>
         <field name="model_id" ref="model_dss_request"/>
         <field name="groups" eval="[(4, ref('group_dss_chef'))]"/>
-        <field name="domain_force">[('service_demandeur_id', 'in', user.dss_suppleance_service_ids.ids)]</field>
+        <field name="domain_force">[('service_demandeur_id.dss_suppleants_ids', 'in', [user.id])]</field>
     </record>
 
     <record id="rule_dss_request_line_chef_suppleance" model="ir.rule">
         <field name="name">DSS - Ligne : services en suppleance (chef)</field>
         <field name="model_id" ref="model_dss_request_line"/>
         <field name="groups" eval="[(4, ref('group_dss_chef'))]"/>
-        <field name="domain_force">[('request_id.service_demandeur_id', 'in', user.dss_suppleance_service_ids.ids)]</field>
+        <field name="domain_force">[('request_id.service_demandeur_id.dss_suppleants_ids', 'in', [user.id])]</field>
     </record>
 
     <!--
