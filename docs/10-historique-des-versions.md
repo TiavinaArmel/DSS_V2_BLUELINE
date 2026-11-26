@@ -105,6 +105,21 @@ La garde introduite avec AM-05 en 2.21 obligeait le magasinier à réécrire le 
 
 Le préremplissage, la mémorisation dans `motif_ecart_initial` et l'écriture du motif limitée aux lignes réellement modifiées sont inchangés. Aucun changement de schéma : un `-u dss_v2` suffit, sans migration de données.
 
+## 6 quater. Fondations de la double validation (version 2.23)
+
+| Commit | Contenu |
+|---|---|
+| `615b69b` | 2.1 — groupe Chef Magasin indépendant, ACL (demande R/W, lignes R), règles de visibilité. |
+| `06e597c` | 2.2 — indicateur sur `stock.location`, état `attente_validation_finale`, 8 champs. |
+| `7497d38` | 2.3 — modèle `dss.delegation` et fonction centrale `_dss_role_actor()`. |
+| `32e0ecb` | 2.4 — verrou des champs de validation et de `state`. |
+| `0235468` | 2.5 — `dss_chef_id` réservé à l'administrateur. |
+| `d7d7453` | 2.6 — état dans les vues, filtres et menus. |
+| `2307999` | 2.3 (correction) — visibilité du suppléant par Many2many stocké sur le service + tâche planifiée. |
+| `f168bee` | Tests des fondations et journal de progression. |
+
+Le manifeste passe à la version `2.23` ; les tests sont ajoutés au manifeste et à `tests/__init__.py`.
+
 ## 7. Fiche de mémorisation
 
 | Repère | À retenir |

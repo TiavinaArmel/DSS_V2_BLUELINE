@@ -33,6 +33,9 @@
 | Emplacement source | Emplacement interne sélectionné comme origine d'une sortie ou d'un transfert. | Champ `location_id`. |
 | Sens du mouvement | Sens de stock calculé à partir du type d'intervention. | `Sortie`, `Entree`, `Sortie + Entree` ou `Transfert`. |
 | Type d'intervention | Catégorie choisie sur la demande et utilisée pour calculer le sens du mouvement. | `nouvelle_installation`, `basculement`, `depannage`, `appro_distant`, `installation_interne`, `retour_materiel`. |
+| Chef Magasin | Rôle chargé de la validation finale d'une demande à double validation. | Groupe `dss_v2.group_dss_chef_magasin`, autonome et sans `implied_ids`. |
+| Double validation | Second contrôle d'une demande portée par un emplacement marqué, au-delà de la validation Stock. | Indicateur `stock.location.double_validation_requise`; état `attente_validation_finale`. Fondations posées en 2.23, sans logique de flux. |
+| Délégation (suppléance) | Remplacement temporaire d'un titulaire pour un rôle, sur une fenêtre de dates. | Modèle `dss.delegation`, rôles `chef_service` et `chef_magasin`. |
 
 ## 3. Termes techniques
 
@@ -41,6 +44,7 @@
 | Base64 | Encodage utilisé ici pour placer le contenu binaire du PDF dans `ir.attachment.datas`. |
 | CSS | Feuille de style utilisée pour la présentation de l'interface ou du rapport. |
 | Identifiant XML | Identifiant stable d'une donnée Odoo, référencé sous la forme `module.identifiant`. |
+| `_dss_role_actor()` | Fonction centrale qui répond si un utilisateur peut agir à une étape, en titulaire ou en suppléant actif. |
 | PostgreSQL | Système de base de données déclaré dans le cahier des charges du projet. |
 | SMTP | Protocole utilisé par Odoo pour transmettre les courriels à un serveur sortant. |
 | wkhtmltopdf | Outil externe utilisé par Odoo 10 pour convertir le rendu HTML d'un rapport en PDF. |

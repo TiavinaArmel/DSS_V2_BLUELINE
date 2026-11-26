@@ -59,6 +59,18 @@ L'ordre exact des imports Python est défini dans [`models/__init__.py`](../mode
 
 Le groupe Sécurité n'ajoute pas d'étape au workflow `dss.request`. Les états et transitions de cette demande sont décrits dans [le cycle de vie](04-workflow/00-cycle-de-vie.md). Un circuit différent existe sur `stock.picking`; voir [les héritages](02-models/08-heritages.md).
 
+## 4 bis. Double validation (version 2.23)
+
+| Élément | Contenu posé |
+|---|---|
+| Groupe | `dss_v2.group_dss_chef_magasin` (« DSS / Chef Magasin »), autonome, sans `implied_ids`. |
+| Modèle | `dss.delegation` (délégation de rôle Chef DSS ou Chef Magasin). |
+| Fonction centrale | `dss.request._dss_role_actor(role, user=None)` : « autorisé / refusé, titulaire ou suppléant actif ». |
+| État | `attente_validation_finale`, déclaré après `valide_magasin`. |
+| Périmètre | Données, sécurité et verrous uniquement : aucune logique de flux. |
+
+Les listes de groupes, d'ACL et de règles des sections précédentes décrivent l'état antérieur et n'intègrent pas encore ces ajouts ; le conflit est signalé, pas corrigé ici.
+
 ## 5. Droits CRUD
 
 | Modèle | Groupe dans l'ACL | Lire | Écrire | Créer | Supprimer |
