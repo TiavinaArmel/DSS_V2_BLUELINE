@@ -109,6 +109,14 @@
                     groups="dss_v2.group_dss_chef"
                     domain="[('state', '=', 'rejete')]"/>
 
+                <!-- Filtre réservé au Chef Magasin : demandes en attente de
+                     validation finale. La règle d'enregistrement le limite de
+                     toute façon aux emplacements à double validation. -->
+                <filter name="chef_magasin_filter_a_valider"
+                    string="À valider (validation finale)"
+                    groups="dss_v2.group_dss_chef_magasin"
+                    domain="[('state', '=', 'attente_validation_finale')]"/>
+
                 <!--
                     Regroupements réservés au groupe DSS / Chef.
                     Le troisième regroupement utilise la granularité « week »

@@ -86,7 +86,7 @@
                         groups="dss_v2.group_dss_chef"
                         attrs="{'invisible': [('state', '!=', 'rejete')]}" class="oe_highlight" />
                     <field name="state" widget="statusbar"
-                        statusbar_visible="brouillon,valide_chef,valide_magasin,attente_retour,saisie_retour,retour_effectue,approuve,cloture" />
+                        statusbar_visible="brouillon,valide_chef,valide_magasin,attente_validation_finale,attente_retour,saisie_retour,retour_effectue,approuve,cloture" />
                 </header>
                 <sheet>
                     <!-- ===================================================== -->
@@ -151,6 +151,26 @@
                                 attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <field name="sens_mouvement" readonly="1" />
                             <field name="has_ecart" readonly="1" />
+                            <!-- Double validation : indicateur mémorisé à la
+                                 validation du magasinier et traces de la
+                                 validation finale. Chaque champ n'apparaît que
+                                 lorsqu'il porte une valeur. -->
+                            <field name="double_validation_requise" readonly="1"
+                                attrs="{'invisible': [('double_validation_requise', '=', False)]}"/>
+                            <field name="signataire_validation_finale_id" readonly="1"
+                                attrs="{'invisible': [('signataire_validation_finale_id', '=', False)]}"/>
+                            <field name="date_validation_finale" readonly="1"
+                                attrs="{'invisible': [('date_validation_finale', '=', False)]}"/>
+                            <field name="validation_finale_pour_id" readonly="1"
+                                attrs="{'invisible': [('validation_finale_pour_id', '=', False)]}"/>
+                            <field name="retourne_par_validation_finale" readonly="1"
+                                attrs="{'invisible': [('retourne_par_validation_finale', '=', False)]}"/>
+                            <field name="nombre_retours_validation_finale" readonly="1"
+                                attrs="{'invisible': [('nombre_retours_validation_finale', '=', 0)]}"/>
+                            <field name="motif_retour_validation_finale" readonly="1"
+                                attrs="{'invisible': [('motif_retour_validation_finale', '=', False)]}"/>
+                            <field name="auto_validee_chef" readonly="1"
+                                attrs="{'invisible': [('auto_validee_chef', '=', False)]}"/>
                             <field name="picking_retour_cloture_id" readonly="1" />
                             <!-- Liens et signatures du nouveau retour Basculement.
                                  Masqués tant qu'ils sont vides : les autres types
@@ -232,7 +252,7 @@
                         string="Confirmer retour" class="oe_highlight"
                         attrs="{'invisible': [('state', '!=', 'saisie_retour')]}" />
                     <field name="state" widget="statusbar"
-                        statusbar_visible="brouillon,valide_chef,valide_magasin,attente_retour,saisie_retour,retour_effectue,cloture" />
+                        statusbar_visible="brouillon,valide_chef,valide_magasin,attente_validation_finale,attente_retour,saisie_retour,retour_effectue,cloture" />
                 </header>
                 <sheet>
                     <div
