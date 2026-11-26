@@ -139,6 +139,32 @@ Si l'e-mail affiche littéralement `<br/>`, le résumé des motifs est transmis 
 | Limite | Même avec une adresse correcte, Gmail et Outlook bloquent les images distantes par défaut : le destinataire doit cliquer sur « Afficher les images ». |
 | Après correction | Mettre à niveau `dss_v2`, puis déclencher une nouvelle notification. Les e-mails déjà envoyés ne sont pas modifiés. |
 
+## 4 bis. Pièges Odoo 10 rencontrés (version 2.23)
+
+### Domaine d'`ir.rule` évalué à vide
+
+Un `domain_force` qui lit un attribut Python de `user` autre que `user.id` n'est pas fiable : observé en vérification, le domaine était évalué à `in []` alors que le champ valait `[36]`, rendant le suppléant invisible. Le domaine ne doit lire que `user.id` et traverser une relation stockée sur le modèle parent (`dss.service.dss_suppleants_ids`), traduite en SQL.
+
+### Cache des domaines
+
+`ir.rule._compute_domain()` est mis en cache par utilisateur. Toute donnée qui change la visibilité doit être stockée et suivie d'un `self.env["ir.rule"].clear_caches()` (fait dans `_dss_sync_suppleance_services`). Les expirations sont rattrapées par la tâche planifiée quotidienne ; le droit d'agir reste contrôlé en direct sur les dates, donc la visibilité peut avoir un jour de retard, jamais l'autorisation.
+
+### ACL des `TransientModel`
+
+Odoo 10 n'applique pas les ACL aux `TransientModel` : la protection des assistants doit passer par leurs méthodes.
+
+## 4 ter. Tâche planifiée « DSS - Synchro des suppléances »
+
+`data/dss_cron.xml` déclare une tâche quotidienne qui appelle `dss.delegation._dss_cron_sync_suppleances()`. Elle resynchronise `dss.service.dss_suppleants_ids` lorsque des délégations ont expiré, en complément des appels `create()` / `write()` / `unlink()` de `dss.delegation`.
+
+## 4 quater. Points ouverts (version 2.23)
+
+| Point | État |
+|---|---|
+| Visibilité du suppléant Chef Magasin | Repose sur le groupe et non sur une règle dédiée; à confirmer avec le métier si un Chef Magasin peut cumuler plusieurs emplacements à double validation. |
+| Expiration d'une délégation | La visibilité n'est retirée qu'à la tâche quotidienne; le refus d'agir, lui, est immédiat. |
+| Suite de la chaîne | État `attente_validation_finale` vers actions, retours et notifications : à traiter à l'étape 3. |
+
 ## 5. Fiche de mémorisation
 
 | Repère | À retenir |
