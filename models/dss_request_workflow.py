@@ -237,34 +237,14 @@ class DssRequestWorkflow(models.Model):
                 raise AccessError(
                     u"Aucun service DSS n'est défini pour cette demande."
                 )
-            chef_service = rec.service_demandeur_id.dss_chef_id
-            if (
-                not chef_service
-                or not chef_service.active
-                or not chef_service.has_group("dss_v2.group_dss_chef")
-                or self.env.user != chef_service
-            ):
-                raise AccessError(
-                    u"Seul le Chef DSS actif et assigné à ce service peut valider cette demande."
-                )
             # ------------------------------------------------------------------
-            # SÉPARATION DES TÂCHES
-            # Un Chef qui serait aussi le demandeur de la demande ne peut pas
-            # la valider lui-même : sinon le premier niveau de contrôle ne
-            # contrôle plus rien. Le superutilisateur reste libre (dépannage
-            # et tests). Les tests comparent les objets utilisateur, car deux
-            # identifiants différents désignent deux personnes différentes.
+            # IDENTITÉ ET SÉPARATION DES TÂCHES
+            # _dss_role_actor("chef_service") accepte le Chef DSS assigné OU
+            # son suppléant désigné par une délégation active, puis applique
+            # la séparation des tâches (dont l'auto-validation). Il renvoie le
+            # titulaire remplacé (pour) afin de tracer l'action dans l'historique.
             # ------------------------------------------------------------------
-            if (
-                self.env.uid != SUPERUSER_ID
-                and rec.demandeur_id
-                and self.env.user == rec.demandeur_id
-            ):
-                raise AccessError(
-                    u"Vous ne pouvez pas valider votre propre demande DSS. "
-                    u"Faites-la valider par un autre Chef de service ou "
-                    u"contactez un administrateur pour réaffecter le Chef."
-                )
+            acteur, pour = rec._dss_role_actor("chef_service")
             # Mémorise le nouvel état, le signataire et la date de validation.
             # _dss_set_state() est le passage obligé : write() refuse une
             # écriture directe du champ state.
@@ -274,18 +254,21 @@ class DssRequestWorkflow(models.Model):
             # write() refuserait une écriture directe.
             rec._dss_write_workflow(
                 {
-                    "signataire_chef_id": self.env.user.id,
+                    "signataire_chef_id": acteur.id,
                     "date_validation_chef": fields.Datetime.now(),
                 }
             )
-            # Le chatter garde une trace lisible de l'utilisateur ayant validé la demande.
-            rec.message_post(
-                body=(
-                    u"<b>%s</b> a validé la demande en tant que "
-                    u"<b>Responsable Chef</b>."
-                ) % html_escape(self.env.user.name),
-                subtype="mail.mt_note",
-            )
+            # Le chatter garde une trace lisible de l'utilisateur ayant validé
+            # la demande, en précisant la suppléance le cas échéant.
+            message = (
+                u"<b>%s</b> a validé la demande en tant que "
+                u"<b>Responsable Chef</b>."
+            ) % html_escape(acteur.name)
+            if pour:
+                message += (
+                    u" (à la place de <b>%s</b>)" % html_escape(pour.name)
+                )
+            rec.message_post(body=message, subtype="mail.mt_note")
             rec._dss_notify_chef_validation()
 
     @api.multi
@@ -773,13 +756,10 @@ class DssRequestWorkflow(models.Model):
         """Vérifie le droit de rejet selon l'étape du workflow."""
         self.ensure_one()
         if self.state == "valide_chef":
-            if (
-                self.env.uid != SUPERUSER_ID
-                and self.env.user != self.service_demandeur_id.dss_chef_id
-            ):
-                raise AccessError(
-                    u"Seul le Chef DSS assigné à ce service peut rejeter cette demande."
-                )
+            # Même fonction centrale que la validation : Chef DSS assigné ou
+            # son suppléant désigné par une délégation active, avec la
+            # séparation des tâches.
+            self._dss_role_actor("chef_service")
         elif self.state == "valide_magasin":
             if (
                 self.env.uid != SUPERUSER_ID

@@ -269,19 +269,39 @@ class DssRequest(models.Model):
 
     @api.depends("service_demandeur_id.dss_chef_id")
     def _compute_is_current_user_chef(self):
-        """Indique si l'utilisateur courant dirige le service de la DSS."""
+        """Indique si l'utilisateur courant peut valider l'étape Chef.
+
+        C'est le Chef DSS assigné au service, ou son suppléant désigné par une
+        délégation ACTIVE (date du jour comprise entre début et fin). La
+        délégation est relue à chaque calcul : le bouton de validation
+        disparaît dès que la délégation expire, sans attendre la tâche
+        planifiée.
+        """
+        user = self.env.user
+        Delegation = self.env["dss.delegation"]
         for rec in self:
             chef_user = (
                 rec.service_demandeur_id.dss_chef_id
                 if rec.service_demandeur_id
                 else False
             )
-            rec.is_current_user_chef = bool(
-                chef_user
-                and chef_user.active
-                and chef_user.has_group("dss_v2.group_dss_chef")
-                and chef_user == self.env.user
+            if (
+                not chef_user
+                or not chef_user.active
+                or not chef_user.has_group("dss_v2.group_dss_chef")
+            ):
+                rec.is_current_user_chef = False
+                continue
+            if chef_user == user:
+                rec.is_current_user_chef = True
+                continue
+            delegation = Delegation.sudo()._dss_active_delegation(
+                "chef_service",
+                user,
+                titulaire=chef_user,
+                service=rec.service_demandeur_id,
             )
+            rec.is_current_user_chef = bool(delegation)
 
     @api.depends("type_intervention")
     def _compute_sens_mouvement(self):

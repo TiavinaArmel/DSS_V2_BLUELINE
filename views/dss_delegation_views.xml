@@ -30,12 +30,21 @@
                 <sheet>
                     <group>
                         <group>
-                            <field name="titulaire_id"/>
+                            <!-- Seul un administrateur choisit le titulaire ; pour les
+                                 autres, le champ est rempli avec l'utilisateur courant
+                                 et verrouillé (la règle est aussi contrôlée serveur). -->
+                            <field name="peut_choisir_titulaire" invisible="1"/>
+                            <field name="titulaire_id"
+                                attrs="{'readonly': [('peut_choisir_titulaire', '=', False)]}"/>
                             <field name="suppleant_id"/>
-                            <field name="role"/>
+                            <!-- Rôle et service sont déduits du titulaire : ils ne se
+                                 saisissent pas et restent verrouillés hors administration. -->
+                            <field name="role"
+                                attrs="{'readonly': [('peut_choisir_titulaire', '=', False)]}"/>
                             <field name="service_id"
                                 attrs="{'required': [('role', '=', 'chef_service')],
-                                        'invisible': [('role', '!=', 'chef_service')]}"/>
+                                        'invisible': [('role', '!=', 'chef_service')],
+                                        'readonly': [('peut_choisir_titulaire', '=', False)]}"/>
                         </group>
                         <group>
                             <field name="date_debut"/>
@@ -62,6 +71,6 @@
         name="Délégations"
         parent="menu_dss_root"
         action="action_dss_delegation"
-        groups="dss_v2.group_dss_chef,dss_v2.group_dss_chef_magasin"
+        groups="dss_v2.group_dss_chef,dss_v2.group_dss_chef_magasin,base.group_system"
         sequence="95"/>
 </odoo>

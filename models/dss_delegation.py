@@ -30,6 +30,7 @@ class DssDelegation(models.Model):
         string=u"Titulaire absent",
         required=True,
         ondelete="cascade",
+        default=lambda self: self.env.user,
     )
     suppleant_id = fields.Many2one(
         "res.users",
@@ -63,6 +64,18 @@ class DssDelegation(models.Model):
     )
     motif = fields.Text(string=u"Motif de l'absence")
     active = fields.Boolean(string=u"Active", default=True)
+    # Champ technique des vues : seul un administrateur choisit le titulaire.
+    peut_choisir_titulaire = fields.Boolean(
+        string=u"Choix du titulaire autorisé",
+        compute="_compute_peut_choisir_titulaire",
+    )
+
+    @api.multi
+    def _compute_peut_choisir_titulaire(self):
+        """Vrai seulement pour l'administrateur (système ou superutilisateur)."""
+        autorise = self._dss_is_admin()
+        for rec in self:
+            rec.peut_choisir_titulaire = autorise
 
     # ------------------------------------------------------------------
     # LECTURE DE LA DÉLÉGATION ACTIVE (utilisée par la fonction centrale)
@@ -97,6 +110,116 @@ class DssDelegation(models.Model):
                 ("service_id", "=", service.id),
             ]
         return self.search(domain, limit=1)
+
+    # ------------------------------------------------------------------
+    # AIDE À LA SAISIE : TITULAIRE, RÔLE, SERVICE ET SUPPLÉANT
+    # ------------------------------------------------------------------
+    @api.model
+    def _dss_is_admin(self):
+        """Administrateur au sens de la règle 1 (système ou superutilisateur)."""
+        return (
+            self.env.uid == SUPERUSER_ID
+            or self.env.user.has_group("base.group_system")
+        )
+
+    @api.model
+    def _dss_role_service_for(self, user):
+        """Déduit (rôle, service) du titulaire choisi.
+
+        Le rôle est porté par les données, pas saisi au hasard : un Chef DSS
+        est celui d'un service (dss_chef_id) ; le Chef Magasin, lui, n'est pas
+        rattaché à un service (règle métier).
+        """
+        empty = self.env["dss.service"]
+        if not user:
+            return (False, empty)
+        service = (
+            self.env["dss.service"]
+            .sudo()
+            .search(
+                [("active", "=", True), ("dss_chef_id", "=", user.id)],
+                order="id",
+                limit=1,
+            )
+        )
+        if service:
+            return ("chef_service", service)
+        if user.has_group("dss_v2.group_dss_chef_magasin"):
+            return ("chef_magasin", empty)
+        return (False, empty)
+
+    @api.model
+    def _dss_suppleant_candidates(self, role, service, titulaire):
+        """Utilisateurs proposables comme suppléants pour ce rôle.
+
+        Chef DSS : membres du MÊME service (dss_demandeurs_ids) portant le
+        groupe DSS / Chef. Chef Magasin : membres du groupe Chef Magasin, à
+        l'exclusion des magasiniers (séparation des tâches). Le titulaire
+        lui-même est toujours exclu : on ne se remplace pas soi-même.
+        """
+        Users = self.env["res.users"].sudo()
+        domain = [("active", "=", True)]
+        if titulaire:
+            domain.append(("id", "!=", titulaire.id))
+        if role == "chef_service":
+            chef_group = self.env.ref("dss_v2.group_dss_chef")
+            domain.append(("groups_id", "in", chef_group.ids))
+            membres = service.sudo().dss_demandeurs_ids.ids if service else []
+            domain.append(("id", "in", membres))
+        elif role == "chef_magasin":
+            cm_group = self.env.ref("dss_v2.group_dss_chef_magasin")
+            magasin_group = self.env.ref("dss_v2.group_dss_magasin")
+            domain.append(("groups_id", "in", cm_group.ids))
+            magasiniers = Users.search(
+                [("groups_id", "in", magasin_group.ids)]
+            ).ids
+            domain.append(("id", "not in", magasiniers))
+        else:
+            return Users.browse()
+        return Users.search(domain)
+
+    @api.model
+    def _dss_suppleant_domain(self):
+        """Domaine renvoyé au client pour le champ Suppléant."""
+        candidats = self._dss_suppleant_candidates(
+            self.role, self.service_id, self.titulaire_id
+        )
+        return {"domain": {"suppleant_id": [("id", "in", candidats.ids)]}}
+
+    @api.model
+    def default_get(self, fields_list):
+        """Préremplit la délégation d'un utilisateur normal.
+
+        Règle 2 : le titulaire est l'utilisateur lui-même et le rôle (avec le
+        service pour un Chef DSS) est déduit de son affectation réelle.
+        """
+        values = super(DssDelegation, self).default_get(fields_list)
+        if self._dss_is_admin():
+            return values
+        role, service = self._dss_role_service_for(self.env.user)
+        if "titulaire_id" in fields_list:
+            values["titulaire_id"] = self.env.user.id
+        if role and "role" in fields_list:
+            values["role"] = role
+        if service and "service_id" in fields_list:
+            values["service_id"] = service.id
+        return values
+
+    @api.onchange("titulaire_id")
+    def _onchange_titulaire_id(self):
+        """Administrateur : remplit rôle et service d'après le titulaire."""
+        if not self.titulaire_id:
+            return {"domain": {"suppleant_id": [("id", "in", [])]}}
+        role, service = self._dss_role_service_for(self.titulaire_id)
+        if role:
+            self.role = role
+            self.service_id = service.id if service else False
+        return self._dss_suppleant_domain()
+
+    @api.onchange("role", "service_id")
+    def _onchange_role_service(self):
+        """Rafraîchit la liste des suppléants proposés."""
+        return self._dss_suppleant_domain()
 
     # ------------------------------------------------------------------
     # INTÉGRITÉ
@@ -138,6 +261,16 @@ class DssDelegation(models.Model):
                         u"Le suppléant d'un Chef DSS doit appartenir au "
                         u"groupe DSS / Chef, sinon il ne peut pas ouvrir la "
                         u"demande."
+                    )
+                if (
+                    rec.suppleant_id
+                    not in rec.service_id.sudo().dss_demandeurs_ids
+                ):
+                    raise ValidationError(
+                        u"Le suppléant doit appartenir au service %s : seuls "
+                        u"les utilisateurs affiliés à ce service peuvent "
+                        u"remplacer son Chef DSS."
+                        % (rec.service_id.name or u"")
                     )
             else:
                 if not rec.titulaire_id.has_group(
@@ -344,6 +477,26 @@ class DssRequestRoleActor(models.Model):
             delegation = Delegation._dss_active_delegation(
                 "chef_magasin", user
             )
+            if not delegation:
+                # Un SUPPLEANT désigné n'agit que pendant sa période : la
+                # délégation expirée (ou pas encore commencée) retire donc
+                # immédiatement le droit d'agir. Un Chef Magasin qui n'est
+                # suppléant d'aucune délégation conserve les droits de son
+                # groupe : c'est un titulaire du rôle.
+                substitut = Delegation.sudo().search(
+                    [
+                        ("role", "=", "chef_magasin"),
+                        ("suppleant_id", "=", user.id),
+                    ],
+                    limit=1,
+                )
+                if substitut:
+                    raise AccessError(
+                        u"Votre délégation de Chef Magasin n'est pas active "
+                        u"(période d'absence terminée ou pas encore "
+                        u"commencée) : vous ne pouvez pas valider cette "
+                        u"demande."
+                    )
             # S'il existe une délégation active, l'action est tracée comme
             # faite « à la place de » son titulaire.
             pour = delegation.titulaire_id if delegation else False
