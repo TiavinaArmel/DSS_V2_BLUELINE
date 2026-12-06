@@ -310,7 +310,7 @@
                         </table>
                     </td>
                 </tr>
-                % elif ctx.get('dss_event_key') in ('chef_rejection', 'stock_rejection', 'return_to_requester') and ctx.get('dss_motif'):
+                % elif ctx.get('dss_event_key', '').startswith(('chef_rejection', 'stock_rejection', 'return_to_requester', 'final_validation_return')) and ctx.get('dss_motif'):
                 <tr>
                     <td style="padding:0 30px 22px 30px;">
                         <table role="presentation" width="100%" cellpadding="0"

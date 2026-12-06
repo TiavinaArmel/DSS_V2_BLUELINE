@@ -329,20 +329,37 @@ class DssRequestWorkflow(models.Model):
             # Prépare les quantités et calcule l'écart avant le mouvement.
             rec._prepare_quantities_before_stock_validation()
 
+            # ------------------------------------------------------------------
+            # DOUBLE VALIDATION : le magasinier ne peut pas approuver seul
+            # ------------------------------------------------------------------
+            # L'emplacement choisi sur la demande décide du circuit. Les
+            # quantités sont déjà préparées ci-dessus ; on mémorise ici la
+            # règle sur la demande, car l'emplacement n'est plus modifiable
+            # après cette étape. Aucun mouvement de stock et aucun bon de
+            # livraison ne sont produits : ils attendent le Chef Magasin.
+            if rec.location_id.double_validation_requise:
+                rec._dss_write_workflow({"double_validation_requise": True})
+                rec._dss_set_state("attente_validation_finale")
+                rec.message_post(
+                    body=(
+                        u"<b>%s</b> a préparé la sortie en tant que "
+                        u"<b>Responsable Stock</b>. L'emplacement <b>%s</b> "
+                        u"exige une <b>validation finale</b> : aucun mouvement "
+                        u"de stock n'est généré avant celle-ci."
+                    ) % (
+                        html_escape(self.env.user.name),
+                        html_escape(rec.location_id.display_name or u""),
+                    ),
+                    subtype="mail.mt_note",
+                )
+                rec._dss_notify_final_validation_waiting()
+                # Cette demande attend le Chef Magasin : passer à la suivante.
+                continue
+
             # Un Basculement ne crée ici QUE sa sortie. Son entrée sera créée
             # par action_confirmer_retour(), après saisie effective du retour.
             # Tous les autres types conservent exactement le routage existant.
-            if rec.type_intervention == "basculement":
-                rec._generer_mouvement_sortie()
-            elif rec.sens_mouvement == "Sortie":
-                rec._generer_mouvement_sortie()
-            elif rec.sens_mouvement == "Entree":
-                rec._generer_mouvement_entree()
-            elif rec.sens_mouvement == "Sortie + Entree":
-                rec._generer_mouvement_sortie()
-                rec._generer_mouvement_entree()
-            elif rec.sens_mouvement == "Transfert":
-                rec._generer_mouvement_transfert()
+            rec._generer_mouvements_selon_sens()
 
             # _dss_set_state() est le passage obligé : write() refuse une
             # écriture directe du champ state. Le Basculement n'est pas encore
@@ -369,6 +386,156 @@ class DssRequestWorkflow(models.Model):
             # serait faux : il n'est donc pas envoyé à cette étape.
             if not is_basculement:
                 rec._dss_notify_stock_approval()
+
+    def _generer_mouvements_selon_sens(self):
+        """Route la génération des mouvements de stock du sens de la demande.
+
+        Méthode partagée par la validation du magasinier (circuit normal) et
+        par la validation finale du Chef Magasin (emplacement à double
+        validation) : le mouvement est identique, seule la personne qui le
+        déclenche change.
+        """
+        self.ensure_one()
+        if self.type_intervention == "basculement":
+            self._generer_mouvement_sortie()
+        elif self.sens_mouvement == "Sortie":
+            self._generer_mouvement_sortie()
+        elif self.sens_mouvement == "Entree":
+            self._generer_mouvement_entree()
+        elif self.sens_mouvement == "Sortie + Entree":
+            self._generer_mouvement_sortie()
+            self._generer_mouvement_entree()
+        elif self.sens_mouvement == "Transfert":
+            self._generer_mouvement_transfert()
+
+    # ------------------------------------------------------------------
+    # DOUBLE VALIDATION : ACTIONS DU CHEF MAGASIN
+    # ------------------------------------------------------------------
+    def _check_validation_finale_access(self):
+        """Contrôle l'état et l'identité pour les actions de validation finale.
+
+        L'identité passe par _dss_role_actor("chef_magasin") : groupe Chef
+        Magasin, délégation active éventuelle et séparation des tâches (ni le
+        demandeur, ni le Chef DSS, ni le magasinier qui a validé la sortie).
+        """
+        self.ensure_one()
+        if self.state != "attente_validation_finale":
+            raise ValidationError(
+                u"La demande doit être en Attente validation finale."
+            )
+        if not self.double_validation_requise:
+            raise ValidationError(
+                u"Cette demande n'a pas été soumise à une double validation."
+            )
+        return self._dss_role_actor("chef_magasin")
+
+    @api.multi
+    def action_valider_validation_finale(self):
+        """Validation finale du Chef Magasin : mouvement de stock et PDF.
+
+        C'est seulement ici que la sortie est réellement exécutée pour un
+        emplacement à double validation. La signature et la date du Chef
+        Magasin sont enregistrées, puis la demande passe à Approuvé (ou à
+        l'attente du retour pour un Basculement client).
+        """
+        self.ensure_one()
+        acteur, pour = self._check_validation_finale_access()
+
+        # Signature tracée avant la transition : elle appartient à l'étape
+        # que l'on vient de franchir, comme pour le Chef et le Magasin.
+        self._dss_write_workflow({
+            "signataire_validation_finale_id": acteur.id,
+            "date_validation_finale": fields.Datetime.now(),
+            "validation_finale_pour_id": pour.id if pour else False,
+        })
+
+        # Les quantités ont été arrêtées par le magasinier : on ne les
+        # recalcule pas ici (les lignes sont verrouillées dans cet état).
+        #
+        # sudo() est volontaire : le Chef Magasin est un groupe AUTONOME,
+        # sans droits Inventory. Créer le transfert, ses mouvements et le PDF
+        # avec ses propres droits lèverait une AccessError, alors que
+        # l'identité et la séparation des tâches viennent d'être contrôlées
+        # ci-dessus. Le message du chatter et la signature, eux, restent
+        # écrits par l'utilisateur réel.
+        self.sudo()._generer_mouvements_selon_sens()
+
+        is_basculement = self.type_intervention == "basculement"
+        self._dss_set_state(
+            "attente_retour" if is_basculement else "approuve"
+        )
+        if is_basculement:
+            message = (
+                u"<b>%s</b> a effectué la <b>validation finale</b>. La "
+                u"sortie initiale est générée et la demande est maintenant "
+                u"<b>en attente de retour</b>."
+            ) % html_escape(self.env.user.name)
+        else:
+            message = (
+                u"<b>%s</b> a effectué la <b>validation finale</b> en tant "
+                u"que <b>Chef Magasin</b> : mouvement de stock généré et "
+                u"demande approuvée définitivement."
+            ) % html_escape(self.env.user.name)
+        if pour:
+            message += u" (à la place de <b>%s</b>)" % html_escape(pour.name)
+        self.message_post(body=message, subtype="mail.mt_note")
+
+        # Même raison que pour les mouvements : le rendu du bon exige des
+        # droits de lecture sur l'emplacement, que le Chef Magasin n'a pas.
+        self.sudo()._generer_bon_livraison()
+        if not is_basculement:
+            self._dss_notify_stock_approval()
+
+    @api.multi
+    def action_retourner_magasin(self):
+        """Retour du Chef Magasin : la demande revient au magasinier.
+
+        Le motif est obligatoire : il est saisi dans l'assistant dédié et
+        déjà écrit sur motif_retour_validation_finale avant cet appel.
+        """
+        self.ensure_one()
+        self._check_validation_finale_access()
+        motif = (self.motif_retour_validation_finale or u"").strip()
+        if not motif:
+            raise ValidationError(
+                u"Un motif est obligatoire pour retourner la demande au "
+                u"magasin."
+            )
+
+        self._dss_write_workflow({
+            "retourne_par_validation_finale": True,
+            "nombre_retours_validation_finale":
+                self.nombre_retours_validation_finale + 1,
+        })
+        # Retour à l'étape Stock : le magasinier corrige puis revalide.
+        self._dss_set_state("valide_magasin")
+        self.message_post(
+            body=(
+                u"<b>%s</b> a retourné la demande au magasin.<br/>"
+                u"<b>Motif :</b> %s<br/>"
+                u"<b>Nombre de retours :</b> %s"
+            ) % (
+                html_escape(self.env.user.name),
+                html_escape(motif).replace("\n", "<br/>"),
+                self.nombre_retours_validation_finale,
+            ),
+            subtype="mail.mt_note",
+        )
+        self._dss_notify_final_validation_return()
+
+    @api.multi
+    def action_open_wizard_validation_finale_retour(self):
+        """Ouvre l'assistant qui recueille le motif du retour au magasin."""
+        self.ensure_one()
+        self._check_validation_finale_access()
+        return {
+            "type": "ir.actions.act_window",
+            "name": u"Retourner au magasin",
+            "res_model": "dss.validation.finale.retour.wizard",
+            "view_mode": "form",
+            "target": "new",
+            "context": {"default_request_id": self.id},
+        }
 
     # ------------------------------------------------------------------
     # RETOUR DE MATÉRIEL DU BASCULEMENT CLIENT

@@ -25,6 +25,8 @@ access_dss_cloture_wizard_line,dss.cloture.wizard.line chef,model_dss_cloture_wi
 access_dss_cloture_wizard_demandeur,dss.cloture.wizard demandeur,model_dss_cloture_wizard,group_dss_demandeur,1,1,1,1
 access_dss_cloture_wizard_line_demandeur,dss.cloture.wizard.line demandeur,model_dss_cloture_wizard_line,group_dss_demandeur,1,1,1,1
 access_dss_notification_log,dss.notification.log system,model_dss_notification_log,base.group_system,1,1,1,0
+access_dss_validation_finale_retour_wizard,dss.validation.finale.retour.wizard chef magasin,model_dss_validation_finale_retour_wizard,group_dss_chef_magasin,1,1,1,1
+access_dss_validation_finale_retour_wizard_system,dss.validation.finale.retour.wizard system,model_dss_validation_finale_retour_wizard,base.group_system,1,1,1,1
 access_dss_request_chef_magasin,dss.request chef magasin,model_dss_request,group_dss_chef_magasin,1,1,0,0
 access_dss_request_line_chef_magasin,dss.request.line chef magasin,model_dss_request_line,group_dss_chef_magasin,1,0,0,0
 access_dss_delegation_admin,dss.delegation admin,model_dss_delegation,base.group_system,1,1,1,1

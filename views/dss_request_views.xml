@@ -36,6 +36,19 @@
                     <button name="action_open_wizard_rejeter" type="object" string="Rejeter"
                         groups="dss_v2.group_dss_magasin"
                         attrs="{'invisible': [('state', '!=', 'valide_magasin')]}" />
+                    <!-- DOUBLE VALIDATION : le Chef Magasin tranche après le
+                         magasinier. Les deux boutons ne sont visibles qu'à
+                         l'étape d'attente ; le contrôle de groupe, d'état et
+                         de délégation est refait côté serveur. -->
+                    <button name="action_valider_validation_finale" type="object"
+                        string="Validation Finale"
+                        groups="dss_v2.group_dss_chef_magasin"
+                        attrs="{'invisible': [('state', '!=', 'attente_validation_finale')]}"
+                        class="oe_highlight" />
+                    <button name="action_open_wizard_validation_finale_retour"
+                        type="object" string="Retourner au Magasin"
+                        groups="dss_v2.group_dss_chef_magasin"
+                        attrs="{'invisible': [('state', '!=', 'attente_validation_finale')]}" />
                     <!-- Le bouton n'apparaît qu'à l'étape où le magasin prépare la sortie.
                          Le contrôle serveur correspondant est dans action_open_modifier_qte_sortie(). -->
                     <button name="action_open_modifier_qte_sortie" type="object"

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Assistant de retour au magasin après une validation finale. -->
+    <record id="view_dss_validation_finale_retour_wizard_form" model="ir.ui.view">
+        <field name="name">dss.validation.finale.retour.wizard.form</field>
+        <field name="model">dss.validation.finale.retour.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Retourner au magasin">
+                <field name="request_id" invisible="1" />
+                <p>La demande reviendra à l'étape <b>Validation Stock</b> afin que le
+                    magasinier corrige la préparation. Le nombre de retours sera
+                    incrémenté et le motif restera dans l'historique.</p>
+                <group>
+                    <field name="motif"
+                        placeholder="Expliquez pourquoi la demande est retournee au magasin..." />
+                </group>
+                <footer>
+                    <button name="action_confirmer" type="object"
+                        string="Retourner au magasin" class="oe_highlight" />
+                    <button string="Annuler" class="oe_link" special="cancel" />
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

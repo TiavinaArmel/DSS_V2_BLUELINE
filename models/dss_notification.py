@@ -553,6 +553,34 @@ class DssRequestNotification(models.Model):
             )
 
     @api.multi
+    def _dss_notify_final_validation_waiting(self):
+        """Previent le Chef Magasin qu'une demande attend sa validation finale."""
+        for rec in self:
+            # La clé porte le nombre de retours déjà effectués : un même
+            # emplacement peut repasser plusieurs fois par cette étape, et la
+            # contrainte d'unicité du journal de notification n'autorise
+            # qu'un courriel par événement.
+            rec._dss_notify_workflow(
+                "final_validation_waiting_%s"
+                % (rec.nombre_retours_validation_finale + 1),
+                u"Attente validation finale",
+                rec._dss_group_emails("dss_v2.group_dss_chef_magasin"),
+            )
+
+    @api.multi
+    def _dss_notify_final_validation_return(self):
+        """Previent le Magasin et le demandeur du retour effectué."""
+        for rec in self:
+            rec._dss_notify_workflow(
+                "final_validation_return_%s"
+                % rec.nombre_retours_validation_finale,
+                u"Retour par validation finale",
+                rec._dss_group_emails("dss_v2.group_dss_magasin")
+                + rec._dss_requester_emails(),
+                rec.motif_retour_validation_finale,
+            )
+
+    @api.multi
     def _dss_notify_closure(self):
         # Parcourt chaque demande qui vient d'etre cloturee.
         for rec in self:

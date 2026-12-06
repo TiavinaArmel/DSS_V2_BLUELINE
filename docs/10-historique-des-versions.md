@@ -4,6 +4,7 @@
 
 | Version ou repère | Information vérifiable |
 |---|---|
+| `2.24` | Double validation opérationnelle : le déclencheur mémorise l'exigence de l'emplacement à la validation Stock (état `attente_validation_finale`, sans mouvement ni bon), les boutons « Validation Finale » et « Retourner au Magasin » sont réservés au Chef Magasin, la validation finale génère le mouvement et le PDF, le retour exige un motif et ramène la demande en `valide_magasin`. |
 | `2.23` | Fondations de la double validation, sans logique de flux : groupe Chef Magasin autonome, ACL et règles de visibilité, indicateur `stock.location.double_validation_requise`, état `attente_validation_finale`, huit champs sur `dss.request`, modèle `dss.delegation` et fonction `_dss_role_actor()`, verrou des champs de validation, `dss_chef_id` réservé à l'administrateur, état exposé dans les vues, filtres et menus. |
 | `2.22` | Le motif d'écart prérempli « Stock insuffisant » suffit à justifier une correction de quantité : `action_valider()` ne bloque plus une ligne dont le motif est resté au texte par défaut, seul un motif vidé est refusé. |
 | `2.21` | Améliorations AM-01 et AM-05 : le BCI reste en lecture seule tant que le type d'intervention n'est pas choisi (acquis en 2.20), et le motif d'écart du wizard Stock est prérempli avec « Stock insuffisant ». Ce texte par défaut, laissé tel quel, ne justifie aucun écart : la confirmation est refusée dès que la quantité sortie diffère de la demande. |
