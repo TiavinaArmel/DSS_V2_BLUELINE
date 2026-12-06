@@ -147,7 +147,7 @@ Un `domain_force` qui lit un attribut Python de `user` autre que `user.id` n'est
 
 ### Cache des domaines
 
-`ir.rule._compute_domain()` est mis en cache par utilisateur. Toute donnée qui change la visibilité doit être stockée et suivie d'un `self.env["ir.rule"].clear_caches()` (fait dans `_dss_sync_suppleance_services`). Les expirations sont rattrapées par la tâche planifiée quotidienne ; le droit d'agir reste contrôlé en direct sur les dates, donc la visibilité peut avoir un jour de retard, jamais l'autorisation.
+`ir.rule._compute_domain()` est mis en cache par utilisateur. Toute donnée qui change la visibilité doit être stockée et suivie d'un `self.env["ir.rule"].clear_caches()` (fait dans `_dss_sync_suppleance_services`). Les expirations sont rattrapées par la tâche planifiée (toutes les 5 minutes) ; le droit d'agir reste contrôlé en direct sur les dates, donc la visibilité peut avoir quelques minutes de retard, jamais l'autorisation.
 
 ### ACL des `TransientModel`
 
@@ -155,14 +155,14 @@ Odoo 10 n'applique pas les ACL aux `TransientModel` : la protection des assistan
 
 ## 4 ter. Tâche planifiée « DSS - Synchro des suppléances »
 
-`data/dss_cron.xml` déclare une tâche quotidienne qui appelle `dss.delegation._dss_cron_sync_suppleances()`. Elle resynchronise `dss.service.dss_suppleants_ids` lorsque des délégations ont expiré, en complément des appels `create()` / `write()` / `unlink()` de `dss.delegation`.
+`data/dss_cron.xml` déclare une tâche exécutée toutes les 5 minutes qui appelle `dss.delegation._dss_cron_sync_suppleances()`. Elle resynchronise `dss.service.dss_suppleants_ids` lorsque des délégations ont expiré, en complément des appels `create()` / `write()` / `unlink()` de `dss.delegation`.
 
 ## 4 quater. Points ouverts (version 2.23)
 
 | Point | État |
 |---|---|
 | Visibilité du suppléant Chef Magasin | Repose sur le groupe et non sur une règle dédiée; à confirmer avec le métier si un Chef Magasin peut cumuler plusieurs emplacements à double validation. |
-| Expiration d'une délégation | La visibilité n'est retirée qu'à la tâche quotidienne; le refus d'agir, lui, est immédiat. |
+| Expiration d'une délégation | La visibilité est retirée à la tâche planifiée (5 minutes au plus) ; le refus d'agir, lui, est immédiat. |
 | Suite de la chaîne | État `attente_validation_finale` vers actions, retours et notifications : à traiter à l'étape 3. |
 
 ## 5. Fiche de mémorisation
