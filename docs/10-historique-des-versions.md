@@ -4,6 +4,7 @@
 
 | Version ou repère | Information vérifiable |
 |---|---|
+| `2.26` | Rejet final et verrouillage des délégations : un rejet du magasinier à l'état `attente_validation_finale` renvoie directement la demande en brouillon (motif conservé, `double_validation_requise` remis à zéro, courriel au demandeur, alerte informative au Chef DSS) ; le circuit de rejet normal reste inchangé. La création d'une délégation est réservée aux groupes Chef DSS / Chef Magasin / administrateur, le titulaire et le rôle sont forcés côté serveur hors administration, le suppléant est limité par domaine et par contrainte au service du titulaire. Pendant sa délégation active, le titulaire ne peut plus valider ni rejeter lui-même (`AccessError`), et les boutons Chef sont masqués. |
 | `2.25` | Délégations finalisées : le formulaire préremplit et verrouille le titulaire pour un utilisateur normal, déduit rôle et service du titulaire choisi (administrateur), ne propose que les suppléants du même service et du même rôle, et refuse la suppléance d'un utilisateur non affilié. Le Chef DSS suppléant peut valider ou rejeter pendant la période (fonction centrale `_dss_role_actor`), la trace du chatter précise « à la place de ». Un Chef Magasin désigné suppléant n'agit que pendant sa période ; la synchro des suppléances passe à 5 minutes. |
 | `2.24` | Double validation opérationnelle : le déclencheur mémorise l'exigence de l'emplacement à la validation Stock (état `attente_validation_finale`, sans mouvement ni bon), les boutons « Validation Finale » et « Retourner au Magasin » sont réservés au Chef Magasin, la validation finale génère le mouvement et le PDF, le retour exige un motif et ramène la demande en `valide_magasin`. |
 | `2.23` | Fondations de la double validation, sans logique de flux : groupe Chef Magasin autonome, ACL et règles de visibilité, indicateur `stock.location.double_validation_requise`, état `attente_validation_finale`, huit champs sur `dss.request`, modèle `dss.delegation` et fonction `_dss_role_actor()`, verrou des champs de validation, `dss_chef_id` réservé à l'administrateur, état exposé dans les vues, filtres et menus. |
@@ -33,7 +34,7 @@ Les fichiers présents ne fournissent pas un journal complet des changements pou
 | Clé | Valeur |
 |---|---|
 | Nom | DSS V2 - Demande de Sortie de Stock |
-| Version | `2.23` |
+| Version | `2.26` |
 | Auteur | Tiavina Armel |
 | Dépendances | `web`, `stock`, `mail` |
 | Installable | Oui (`installable=True`) |
@@ -123,10 +124,20 @@ Le préremplissage, la mémorisation dans `motif_ecart_initial` et l'écriture d
 
 Le manifeste passe à la version `2.23` ; les tests sont ajoutés au manifeste et à `tests/__init__.py`.
 
+## 6 quinquies. Rejet final et verrouillage du titulaire (version 2.26)
+
+| Référence | Correction appliquée | Fichier |
+|---|---|---|
+| Rejet final (3.5) | À l'état `attente_validation_finale` avec `double_validation_requise`, `action_rejeter()` remet l'indicateur à zéro puis passe directement à `brouillon` au lieu de `rejete`. Le motif reste dans `motif_rejet` ; le chatter reçoit la note de rejet et le message de retour au brouillon. La notification `final_validation_rejection` part au demandeur et `final_validation_rejection_alert` au Chef DSS. Le rejet depuis `valide_chef` ou `valide_magasin` est inchangé. | `models/dss_request_workflow.py`, `models/dss_notification.py` |
+| Création des délégations (4) | `create()` force `titulaire_id` à l'utilisateur courant hors administration et déduit `role`/`service_id` ; la contrainte `_check_delegation` refuse un suppléant hors du service du titulaire. Le champ calculé `suppleant_ids` porte le domaine du champ Suppléant dans la vue. | `models/dss_delegation.py`, `views/dss_delegation_views.xml` |
+| Verrou du titulaire (4) | `_dss_check_titulaire_delegue()` vérifie `_dss_active_delegation_as_titulaire()` et lève `AccessError` avant `action_valider_chef()` et dans `_check_rejet_access()`. Le champ calculé `current_user_titulaire_absent` masque « Valider Chef » et « Rejeter ». Le suppléant n'est pas visé. | `models/dss_delegation.py`, `models/dss_request.py`, `models/dss_request_workflow.py`, `views/dss_request_views.xml` |
+
+Aucun changement de schéma : ni champ stocké ni migration de données. Un `-u dss_v2` suffit à recharger les modèles et les vues.
+
 ## 7. Fiche de mémorisation
 
 | Repère | À retenir |
 |---|---|
-| Version actuelle | `2.23`, lue dans `__manifest__.py`. |
+| Version actuelle | `2.26`, lue dans `__manifest__.py`. |
 | Historique antérieur | Non reconstituable de manière fiable avec les seuls fichiers audités. |
 | Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19, 2.20, 2.21, 2.22 ni 2.23. |

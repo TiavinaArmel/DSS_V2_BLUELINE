@@ -244,6 +244,10 @@ class DssRequestWorkflow(models.Model):
             # la séparation des tâches (dont l'auto-validation). Il renvoie le
             # titulaire remplacé (pour) afin de tracer l'action dans l'historique.
             # ------------------------------------------------------------------
+            # Verrou de l'absence : le titulaire qui a délégué ses tâches
+            # pendant la période ne valide pas lui-même. Le suppléant est une
+            # autre personne, il n'est donc pas concerné par ce contrôle.
+            rec._dss_check_titulaire_delegue()
             acteur, pour = rec._dss_role_actor("chef_service")
             # Mémorise le nouvel état, le signataire et la date de validation.
             # _dss_set_state() est le passage obligé : write() refuse une
@@ -721,13 +725,33 @@ class DssRequestWorkflow(models.Model):
 
     @api.multi
     def action_rejeter(self):
-        """Rejette la demande et ajoute le motif au chatter s'il a été saisi."""
+        """Rejette la demande et ajoute le motif au chatter s'il a été saisi.
+
+        Cas particulier de la double validation : un rejet du magasinier
+        lorsqu'il attend la validation finale renvoie DIRECTEMENT la demande
+        en brouillon (le circuit est terminé, le Chef Magasin n'a plus rien à
+        valider). Le motif est conservé, l'indicateur de double validation
+        est remis à zéro, le demandeur reçoit le courriel habituel et le Chef
+        DSS une alerte purement informative. Le circuit de rejet normal, sans
+        double validation, reste inchangé.
+        """
         for rec in self:
             rec._check_rejet_access()
             previous_state = rec.state
-            # Passage obligé par _dss_set_state() : write() refuse l'écriture
-            # directe du champ state.
-            rec._dss_set_state("rejete")
+            rejet_final = (
+                previous_state == "attente_validation_finale"
+                and rec.double_validation_requise
+            )
+            if rejet_final:
+                # L'indicateur est protégé : seule une action du workflow
+                # peut l'écrire. On l'efface AVANT de repasser en brouillon,
+                # pour qu'une nouvelle soumission reparte d'un circuit propre.
+                rec._dss_write_workflow({"double_validation_requise": False})
+                rec._dss_set_state("brouillon")
+            else:
+                # Passage obligé par _dss_set_state() : write() refuse
+                # l'écriture directe du champ state.
+                rec._dss_set_state("rejete")
             # Le motif est facultatif ; les deux branches produisent un message adapté.
             # Le motif vient d'une saisie libre : il est échappé avant l'injection
             # HTML, puis ses retours à la ligne deviennent des sauts de ligne.
@@ -749,12 +773,31 @@ class DssRequestWorkflow(models.Model):
                     ) % html_escape(self.env.user.name),
                     subtype="mail.mt_note",
                 )
+            if rejet_final:
+                # Message explicite sur le retour au brouillon.
+                rec.message_post(
+                    body=(
+                        u"La demande est remise en <b>brouillon</b> : la "
+                        u"validation finale n'est plus requise. Le motif de "
+                        u"rejet est conservé."
+                    ),
+                    subtype="mail.mt_note",
+                )
+            # Courriel au demandeur (même routage que le rejet normal ;
+            # l'étape finale a sa propre clé d'événement).
             rec._dss_notify_rejection(previous_state)
+            if rejet_final:
+                # Alerte informative au Chef DSS : il n'a aucune action à
+                # faire, la demande est déjà revenue au demandeur.
+                rec._dss_notify_final_rejection_alert()
 
     @api.multi
     def _check_rejet_access(self):
         """Vérifie le droit de rejet selon l'étape du workflow."""
         self.ensure_one()
+        # Un titulaire en délégation active ne rejette pas lui-même : son
+        # suppléant le fait. Le contrôle ne vise jamais le suppléant.
+        self._dss_check_titulaire_delegue()
         if self.state == "valide_chef":
             # Même fonction centrale que la validation : Chef DSS assigné ou
             # son suppléant désigné par une délégation active, avec la
@@ -767,6 +810,22 @@ class DssRequestWorkflow(models.Model):
             ):
                 raise AccessError(
                     u"Seul un utilisateur du groupe DSS / Magasin peut rejeter cette demande."
+                )
+        elif self.state == "attente_validation_finale":
+            # Double validation : le magasinier qui a préparé la sortie peut
+            # encore rejeter avant le passage du Chef Magasin.
+            if not self.double_validation_requise:
+                raise AccessError(
+                    u"Cette demande n'a pas été soumise à une double "
+                    u"validation : le rejet est impossible à cette étape."
+                )
+            if (
+                self.env.uid != SUPERUSER_ID
+                and not self.env.user.has_group("dss_v2.group_dss_magasin")
+            ):
+                raise AccessError(
+                    u"Seul un utilisateur du groupe DSS / Magasin peut rejeter "
+                    u"cette demande."
                 )
         else:
             raise AccessError(

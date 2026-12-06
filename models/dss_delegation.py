@@ -69,6 +69,15 @@ class DssDelegation(models.Model):
         string=u"Choix du titulaire autorisé",
         compute="_compute_peut_choisir_titulaire",
     )
+    # Champ technique des vues : porte le domaine du champ Suppléant.
+    # Il est calculé à partir du titulaire, du rôle et du service, afin que
+    # l'interface propose réellement les seuls suppléants autorisés, y compris
+    # à l'ouverture d'un formulaire prérempli par default_get().
+    suppleant_ids = fields.Many2many(
+        "res.users",
+        string=u"Suppléants possibles",
+        compute="_compute_suppleant_ids",
+    )
 
     @api.multi
     def _compute_peut_choisir_titulaire(self):
@@ -76,6 +85,15 @@ class DssDelegation(models.Model):
         autorise = self._dss_is_admin()
         for rec in self:
             rec.peut_choisir_titulaire = autorise
+
+    @api.multi
+    @api.depends("titulaire_id", "role", "service_id")
+    def _compute_suppleant_ids(self):
+        """Restreint le champ Suppléant au périmètre du titulaire choisi."""
+        for rec in self:
+            rec.suppleant_ids = rec._dss_suppleant_candidates(
+                rec.role, rec.service_id, rec.titulaire_id
+            )
 
     # ------------------------------------------------------------------
     # LECTURE DE LA DÉLÉGATION ACTIVE (utilisée par la fonction centrale)
@@ -110,6 +128,29 @@ class DssDelegation(models.Model):
                 ("service_id", "=", service.id),
             ]
         return self.search(domain, limit=1)
+
+    @api.model
+    def _dss_active_delegation_as_titulaire(self, user=None):
+        """Délégation active dont cet utilisateur est le TITULAIRE.
+
+        Sert au verrouillage du titulaire pendant son absence : tant que la
+        période court, il a délégué ses validations et ne doit plus les faire
+        lui-même. Le suppléant est un autre utilisateur (contrainte du
+        modèle), il n'est donc jamais bloqué par ce contrôle.
+        """
+        user = user or self.env.user
+        if not user:
+            return self.browse()
+        now = fields.Datetime.now()
+        return self.sudo().search(
+            [
+                ("titulaire_id", "=", user.id),
+                ("active", "=", True),
+                ("date_debut", "<=", now),
+                ("date_fin", ">=", now),
+            ],
+            limit=1,
+        )
 
     # ------------------------------------------------------------------
     # AIDE À LA SAISIE : TITULAIRE, RÔLE, SERVICE ET SUPPLÉANT
@@ -245,6 +286,19 @@ class DssDelegation(models.Model):
                     u"La fin de la délégation doit être postérieure à son "
                     u"début."
                 )
+            # Règle 4 : le suppléant doit appartenir au même service que le
+            # titulaire. Contrôle serveur, car le domaine du champ n'est
+            # qu'une aide à la saisie et ne protège pas un appel RPC.
+            if (
+                rec.service_id
+                and rec.suppleant_id
+                and rec.suppleant_id
+                not in rec.service_id.sudo().dss_demandeurs_ids
+            ):
+                raise ValidationError(
+                    u"Le suppléant doit appartenir au même service que le "
+                    u"titulaire (%s)." % (rec.service_id.name or u"")
+                )
             if rec.role == "chef_service":
                 if not rec.service_id:
                     raise ValidationError(
@@ -314,6 +368,15 @@ class DssDelegation(models.Model):
 
     @api.model
     def create(self, vals):
+        # Règle 2 : hors administration, le titulaire est TOUJOURS l'auteur
+        # et le rôle/service sont déduits de son affectation réelle, même si
+        # un client RPC tente de fournir d'autres valeurs.
+        if not self._dss_is_admin():
+            vals["titulaire_id"] = self.env.user.id
+            role, service = self._dss_role_service_for(self.env.user)
+            if role:
+                vals["role"] = role
+                vals["service_id"] = service.id if service else False
         self._check_declaration_right(vals.get("titulaire_id"))
         record = super(DssDelegation, self).create(vals)
         self._dss_sync_suppleance_services(record.mapped("service_id"))
@@ -528,3 +591,26 @@ class DssRequestRoleActor(models.Model):
                 u"validation finale."
             )
         return (user, pour)
+
+    @api.multi
+    def _dss_check_titulaire_delegue(self):
+        """Interdit au titulaire d'agir pendant sa propre absence.
+
+        Le titulaire qui a une délégation active a transféré ses validations
+        à son suppléant : c'est le pendant du droit accordé au suppléant. Le
+        contrôle ne vise QUE le titulaire ; le suppléant est une autre
+        personne (contrainte du modèle) et n'est donc jamais bloqué ici.
+        """
+        self.ensure_one()
+        # Le superutilisateur garde l'accès complet (maintenance et tests).
+        if self.env.uid == SUPERUSER_ID:
+            return
+        delegation = self.env[
+            "dss.delegation"
+        ]._dss_active_delegation_as_titulaire(self.env.user)
+        if delegation and delegation.suppleant_id != self.env.user:
+            raise AccessError(
+                u"Vous avez délégué vos tâches à %s pendant cette période. "
+                u"Seul votre suppléant peut valider cette demande."
+                % (delegation.suppleant_id.name or u"votre suppléant")
+            )

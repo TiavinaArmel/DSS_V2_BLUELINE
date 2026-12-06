@@ -9,8 +9,8 @@ La vue `view_dss_request_form` déclare un formulaire de `dss.request` avec quat
 | Bouton | Groupe de vue | Condition d'affichage | Méthode appelée |
 |---|---|---|---|
 | Soumettre | Aucun groupe explicite | `state == brouillon` | `action_soumettre` |
-| Valider Chef | DSS / Chef (attribut `groups` direct sur le bouton) | `state == valide_chef` | `action_open_wizard_chef` |
-| Rejeter | DSS / Chef (attribut `groups` direct sur le bouton) | `state == valide_chef` | `action_open_wizard_rejeter` |
+| Valider Chef | DSS / Chef (attribut `groups` direct sur le bouton) | `state == valide_chef`, `is_current_user_chef` et pas de délégation active | `action_open_wizard_chef` |
+| Rejeter | DSS / Chef (attribut `groups` direct sur le bouton) | `state == valide_chef`, `is_current_user_chef` et pas de délégation active | `action_open_wizard_rejeter` |
 | Cloturer | DSS / Demandeur | `state == approuve` | `action_open_wizard_cloture` |
 | Clôture exceptionnelle | DSS / Chef | `state == approuve` | `action_open_wizard_cloture_exception` |
 | Valider Stock | DSS / Magasin (attribut `groups` direct sur le bouton) | `state == valide_magasin` | `action_open_wizard_stock` |
@@ -25,6 +25,8 @@ La vue `view_dss_request_form` déclare un formulaire de `dss.request` avec quat
 | Renvoyer au demandeur | DSS / Chef | `state == rejete` | `action_renvoyer_demandeur` |
 
 Le champ `state` est rendu avec le widget `statusbar`. Les autres interventions et les anciens Basculements exposent `brouillon`, `valide_chef`, `valide_magasin`, `approuve`, `cloture`. Le nouveau Basculement affiche `attente_retour`, `saisie_retour` et `retour_effectue` avant la clôture. L'état `rejete` reste hors du parcours linéaire.
+
+Depuis 2.26, les deux boutons Chef ajoutent `('current_user_titulaire_absent', '=', True)` à leur `attrs` : le titulaire qui a délégué ses tâches pendant la période ne les voit plus, alors que son suppléant les voit normalement. Le champ correspondant est déclaré en `invisible="1"` dans la fiche et recalculé à chaque lecture, donc l'expiration de la délégation rétablit les boutons immédiatement.
 
 Les actions Chef et Magasin sont des boutons directs du `<header>`; aucun `<span>` ne les enveloppe. Les droits de groupe sont définis bouton par bouton avec `groups`, tout en conservant leur ordre, leurs conditions `attrs` et leurs classes CSS. Ce choix évite de dépendre du traitement d'un élément conteneur non standard dans l'en-tête de certaines versions ou personnalisations Odoo.
 

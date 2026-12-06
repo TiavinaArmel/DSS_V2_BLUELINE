@@ -5,12 +5,12 @@
 | Méthode | État contrôlé | État affecté | Effets constatés |
 |---|---|---|---|
 | `action_soumettre` | Aucun contrôle d'état explicite | `valide_chef` | Valide les champs requis et les lignes, renseigne demandeur/date, poste un message et prépare une notification. |
-| `action_valider_chef` | Exige `valide_chef` et l'utilisateur doit être le Chef DSS configuré sur le service | `valide_magasin` | Enregistre signataire/date Chef, poste un message et prépare une notification. |
+| `action_valider_chef` | Exige `valide_chef` et l'utilisateur doit être le Chef DSS configuré sur le service (ou son suppléant actif), sans délégation active dont il est le titulaire | `valide_magasin` | Enregistre signataire/date Chef, poste un message et prépare une notification. |
 | `action_valider_magasin` | Exige `valide_magasin` et le groupe Magasin | `approuve`, ou `attente_retour` pour un Basculement | Autres types : routeur stock inchangé. Basculement : remet le retour anticipé à zéro, crée uniquement la sortie et génère le BL initial sans notification de clôture immédiate. |
 | `action_initier_retour` | Basculement à `attente_retour` ou `saisie_retour`, groupe Magasin | `saisie_retour` à la première initiation | Ouvre la vue dédiée; un nouvel appel rouvre la saisie sans transition ni message supplémentaire. |
 | `action_confirmer_retour` | Basculement à `saisie_retour`, groupe Magasin | `retour_effectue` | Exige un retour positif, plafonne les lignes initiales à `qty_sortie`, autorise les suppléments sans plafond, crée le picking entrant et enregistre son lien, l'acteur et la date. |
 | `action_cloturer_basculement` | Basculement à `retour_effectue`, groupe Magasin et picking `done` | `cloture` | Clôture sans wizard du demandeur ou du Chef, puis réutilise la notification de clôture. |
-| `action_rejeter` | Chef DSS assigné à l'étape Chef, groupe Magasin à l'étape Stock; autres états refusés | `rejete` | Contrôle l'acteur côté serveur, conserve l'état précédent pour le routage, poste le motif et prépare une notification. |
+| `action_rejeter` | Chef DSS assigné à l'étape Chef, groupe Magasin aux étapes Stock et Attente validation finale; autres états refusés | `rejete`, ou `brouillon` pour un rejet final | Contrôle l'acteur côté serveur, conserve l'état précédent pour le routage, poste le motif et prépare une notification. À `attente_validation_finale`, remet `double_validation_requise` à zéro, revient directement en `brouillon` et alerte le Chef DSS. |
 | `action_confirmer` du wizard de clôture | Demandeur signataire ou Chef DSS en mode exceptionnel; état `approuve` obligatoire | `cloture` | Contrôle l'acteur et l'état; pour les sorties seules, valide les quantités, crée le picking entrant des retours et journalise/notifie la clôture. |
 | `action_renvoyer_demandeur` | Exige groupe Chef et état `rejete` | `brouillon` | Réinitialise écart, motif de rejet et signatures des étapes précédentes, poste le nom du demandeur et prépare un courriel de renvoi. |
 
@@ -81,6 +81,6 @@ Une septième méthode, `action_open_wizard_approuver()`, référençait `dss.va
 | Repère | À retenir |
 |---|---|
 | Transitions | Chef puis Stock; l'approbation suit la réussite du routeur de mouvements. |
-| Rejet | Le wizard exige un motif; `action_rejeter()` contrôle l'état et le groupe via `_check_rejet_access()`. |
+| Rejet | Le wizard exige un motif; `action_rejeter()` contrôle l'état et le groupe via `_check_rejet_access()`. Depuis 2.26, un rejet à `attente_validation_finale` renvoie directement en `brouillon` (motif conservé, indicateur remis à zéro, alerte au Chef DSS) et le titulaire d'une délégation active est refusé. |
 | Renvoi | Contrôles serveur explicites du groupe Chef et de l'état rejeté. Depuis 2.20, le renvoi remet aussi à zéro `has_ecart`, `is_qty_modified`, `motif_rejet`, `signataire_chef_id`, `date_validation_chef`, `signataire_magasin_id` et `date_validation_magasin` : la demande corrigée repart d'un circuit vierge. |
 | Source | [`models/dss_request_workflow.py`](../../models/dss_request_workflow.py). |

@@ -50,6 +50,7 @@ Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le cir
 | `saisie_retour` | `retour_effectue` | `action_confirmer_retour()` | Contrôle les quantités, crée le picking entrant et conserve acteur/date dans les champs de signature. |
 | `retour_effectue` | `cloture` | `action_cloturer_basculement()` | Exige un picking de retour terminé et le groupe Magasin. |
 | `valide_chef` ou `valide_magasin` | `rejete` | `action_rejeter()` | `_check_rejet_access()` vérifie l'état **et** le rôle : Chef du service à l'étape Chef, groupe Magasin à l'étape Stock. Tout autre état est refusé. |
+| `attente_validation_finale` | `brouillon` | `action_rejeter()` | Rejet final depuis 2.26 : `double_validation_requise` est actif, l'indicateur est remis à zéro et la demande repart directement en brouillon, sans passer par `rejete`. |
 | `rejete` | `brouillon` | `action_renvoyer_demandeur()` | Vérifie l'état et le groupe Chef. |
 | `approuve` | `cloture` | `DssClotureWizard.action_confirmer()` | Clôture normale par le demandeur d'origine ou exceptionnelle par le Chef avec motif; état et acteur vérifiés côté serveur. |
 

@@ -27,6 +27,13 @@ class DssRequest(models.Model):
         compute="_compute_is_current_user_chef",
         store=False,
     )
+    # Vrai lorsque l'utilisateur courant a délégué ses tâches par une
+    # délégation active : il ne doit plus voir les boutons Chef, car le
+    # serveur lui refuse l'action (voir _dss_check_titulaire_delegue()).
+    current_user_titulaire_absent = fields.Boolean(
+        compute="_compute_current_user_titulaire_absent",
+        store=False,
+    )
 
     # La contrainte SQL protège aussi contre les doublons créés en parallèle.
     _sql_constraints = [
@@ -302,6 +309,22 @@ class DssRequest(models.Model):
                 service=rec.service_demandeur_id,
             )
             rec.is_current_user_chef = bool(delegation)
+
+    @api.depends()
+    def _compute_current_user_titulaire_absent(self):
+        """Indique si l'utilisateur courant est en délégation active.
+
+        Le calcul est refait à chaque lecture (champ non stocké) : dès que la
+        période se termine, les boutons Chef réapparaissent sans attendre une
+        quelconque synchronisation.
+        """
+        Delegation = self.env["dss.delegation"]
+        delegation = Delegation.sudo()._dss_active_delegation_as_titulaire(
+            self.env.user
+        )
+        valeur = bool(delegation)
+        for rec in self:
+            rec.current_user_titulaire_absent = valeur
 
     @api.depends("type_intervention")
     def _compute_sens_mouvement(self):

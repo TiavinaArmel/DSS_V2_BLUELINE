@@ -471,6 +471,12 @@ class DssRequestNotification(models.Model):
                 )
                 # Indique dans l'e-mail que le rejet vient du Stock.
                 label = "Rejet par le Stock"
+            elif previous_state == "attente_validation_finale":
+                # Rejet final : le demandeur est informe du retour direct au
+                # brouillon. Le Chef DSS recoit en plus une alerte separee.
+                event_key = "final_validation_rejection"
+                recipients = rec._dss_requester_emails()
+                label = "Rejet apres validation finale"
             else:
                 # Ignore les rejets hors des deux etapes prevues par le workflow.
                 _logger.warning(
@@ -483,6 +489,25 @@ class DssRequestNotification(models.Model):
                 continue
             # Envoie le motif de rejet au modele et cree la notification.
             rec._dss_notify_workflow(event_key, label, recipients, rec.motif_rejet)
+
+    @api.multi
+    def _dss_notify_final_rejection_alert(self):
+        """Alerte purement informative envoyee au Chef DSS apres un rejet final.
+
+        Le rejet a deja remis la demande en brouillon : le Chef n'a aucune
+        action a effectuer, il est seulement tenu informe.
+        """
+        for rec in self:
+            chef_user = rec.service_demandeur_id.dss_chef_id
+            chef_email = rec._dss_user_email(chef_user) if chef_user else ""
+            if not chef_email:
+                continue
+            rec._dss_notify_workflow(
+                "final_validation_rejection_alert",
+                u"Alerte : rejet apres validation finale",
+                [chef_email],
+                rec.motif_rejet,
+            )
 
     @api.multi
     def _dss_notify_stock_approval(self):

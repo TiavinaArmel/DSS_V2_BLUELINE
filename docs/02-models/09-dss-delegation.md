@@ -20,13 +20,18 @@ Une seule table porte les deux rôles de la double validation : `chef_service` (
 
 | Règle | Contenu |
 |---|---|
-| Qui déclare | La déclaration est réservée au titulaire (ou à l'administrateur) ; un tiers est refusé. Un utilisateur normal ne choisit pas le titulaire : le formulaire le préremplit avec lui-même et le verrouille. |
-| Rôle et service | Déduits du titulaire : un Chef DSS apporte son service (`dss_chef_id`) ; le Chef Magasin n'est rattaché à aucun service. |
+| Qui déclare | Seuls les groupes Chef DSS, Chef Magasin et l'administrateur ont accès au menu et à l'ACL de création. La déclaration est en outre réservée au titulaire (ou à l'administrateur) ; un tiers est refusé. Un utilisateur normal ne choisit pas le titulaire : `create()` le force à l'auteur et le formulaire le verrouille. |
+| Rôle et service | Déduits du titulaire : un Chef DSS apporte son service (`dss_chef_id`) ; le Chef Magasin n'est rattaché à aucun service. Hors administration, `create()` réapplique ces valeurs côté serveur. |
+| Domaine du suppléant | Le champ calculé `suppleant_ids` porte le domaine du champ Suppléant : même service et même rôle que le titulaire, à l'exclusion du titulaire lui-même. |
 | Groupe du suppléant | Le suppléant doit porter le groupe du rôle délégué, car l'ACL en dépend. |
 | Périmètre du suppléant | Chef DSS : utilisateurs affiliés au même service (`dss_demandeurs_ids`) et du groupe DSS / Chef. Chef Magasin : membres du groupe Chef Magasin. |
 | Séparation magasin | Un membre du groupe Magasin ne peut jamais être suppléant du Chef Magasin. |
 | Double emploi | Le suppléant ne peut pas être le titulaire lui-même. |
 | Période d'action | Un Chef Magasin désigné comme suppléant n'agit que pendant sa délégation ; hors période, le droit d'agir lui est refusé même s'il porte le groupe. Un Chef Magasin qui n'est suppléant d'aucune délégation conserve les droits de son groupe. |
+
+## 3 bis. Verrouillage du titulaire (2.26)
+
+`_dss_active_delegation_as_titulaire(user)` retourne la délégation active dont l'utilisateur est le titulaire. `dss.request._dss_check_titulaire_delegue()` s'en sert pour refuser `action_valider_chef()` et `action_rejeter()` au titulaire pendant sa période d'absence. Le suppléant est une autre personne (la contrainte l'impose) : il n'est jamais bloqué. Le champ non stocké `dss.request.current_user_titulaire_absent` masque les deux boutons dans la vue.
 
 ## 4. Fonction centrale
 

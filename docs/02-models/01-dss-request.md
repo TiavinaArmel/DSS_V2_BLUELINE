@@ -16,7 +16,8 @@
 | `date_intervention` | `Date` | Défaut `fields.Date.today` | Date prévue/renseignée pour l'intervention. |
 | `demandeur_id` | `Many2one(res.users)` | `required=True`, `readonly=True`, `copy=False` | Propriétaire de la DSS, déterminé à la création depuis l'utilisateur cible ou `dss_user_id`. |
 | `service_demandeur_id` | `Many2one(dss.service)` | Défaut depuis le service actif du demandeur; `readonly` dans la vue | Service DSS affecté automatiquement; les corrections par un administrateur après soumission sont tracées dans le chatter. |
-| `is_current_user_chef` | `Boolean` | Calculé, non stocké | Indicateur d'affichage; vrai lorsque l'utilisateur courant est le Chef DSS configuré sur le service. L'autorisation est revérifiée par le workflow. |
+| `is_current_user_chef` | `Boolean` | Calculé, non stocké | Indicateur d'affichage; vrai lorsque l'utilisateur courant est le Chef DSS configuré sur le service, ou son suppléant actif depuis 2.25. L'autorisation est revérifiée par le workflow. |
+| `current_user_titulaire_absent` | `Boolean` | Calculé, non stocké | Vrai lorsque l'utilisateur courant est le titulaire d'une délégation active (2.26); masque les boutons Chef, dont l'action est refusée côté serveur. |
 | `location_id` | `Many2one(stock.location)` | Domaine `usage = internal` | Emplacement source. |
 | `location_dest_id` | `Many2one(stock.location)` | Domaine `usage = internal` | Destination interne, notamment pour `appro_distant`. |
 | `type_intervention` | `Selection` | Six valeurs | Catégorie métier qui détermine le sens calculé. |
@@ -60,6 +61,7 @@ brouillon --soumettre--> valide_chef --valider Chef--> valide_magasin
 valide_magasin --valider Stock--> approuve --cloturer--> cloture
 valide_chef --rejeter--> rejete
 valide_magasin --rejeter--> rejete
+attente_validation_finale --rejeter (double validation)--> brouillon
 rejete --renvoi par un Chef--> brouillon
 ```
 

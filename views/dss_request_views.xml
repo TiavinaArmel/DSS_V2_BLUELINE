@@ -12,14 +12,20 @@
                     <button name="action_soumettre" type="object" string="Soumettre"
                         attrs="{'invisible': [('state', '!=', 'brouillon')]}" class="oe_highlight" />
                     <!-- Les groupes sont portés directement par les boutons du header. -->
+                    <!-- Le titulaire qui a delegue ses taches pendant la periode
+                         ne voit plus ces boutons : le serveur lui refuse aussi
+                         l'action. Le suppleant actif les voit normalement. -->
                     <button name="action_open_wizard_chef" type="object" string="Valider Chef"
-                        attrs="{'invisible': ['|', ('state', '!=', 'valide_chef'),
-                                               ('is_current_user_chef', '=', False)]}"
+                        groups="dss_v2.group_dss_chef"
+                        attrs="{'invisible': ['|', '|', ('state', '!=', 'valide_chef'),
+                                               ('is_current_user_chef', '=', False),
+                                               ('current_user_titulaire_absent', '=', True)]}"
                         class="oe_highlight" />
                     <button name="action_open_wizard_rejeter" type="object" string="Rejeter"
                         groups="dss_v2.group_dss_chef"
-                        attrs="{'invisible': ['|', ('state', '!=', 'valide_chef'),
-                                               ('is_current_user_chef', '=', False)]}" />
+                        attrs="{'invisible': ['|', '|', ('state', '!=', 'valide_chef'),
+                                               ('is_current_user_chef', '=', False),
+                                               ('current_user_titulaire_absent', '=', True)]}" />
                     <button name="action_open_wizard_cloture" type="object" string="Cloturer"
                         groups="dss_v2.group_dss_demandeur"
                         attrs="{'invisible': [('state', '!=', 'approuve')]}" class="oe_highlight" />
@@ -144,6 +150,7 @@
                                 domain="[('active', '=', True)]"
                                 readonly="1" />
                             <field name="is_current_user_chef" invisible="1" />
+                            <field name="current_user_titulaire_absent" invisible="1" />
                             <field name="lieu_intervention"
                                 attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <field name="date_intervention"

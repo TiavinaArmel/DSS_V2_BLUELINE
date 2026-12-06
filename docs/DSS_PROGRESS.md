@@ -191,13 +191,24 @@ lecture seule), `signataire_validation_finale_id`, `date_validation_finale`,
 
 <!-- dispatché vers : 08-tests/00-tests-notifications.md, 26/11/2026 -->
 
-## 6. Points ouverts
+## 6. Phase 3.5 et Phase 4 — terminées (version 2.26)
+
+| Bloc | Contenu livré | Fichiers |
+|---|---|---|
+| 3.5 — Rejet final | Un rejet du magasinier à l'état `attente_validation_finale` (double validation active) renvoie DIRECTEMENT la demande en `brouillon` : motif conservé, `double_validation_requise` remis à zéro, message au chatter, courriel au demandeur et alerte informative au Chef DSS. Le rejet normal (sans double validation) est inchangé : il passe toujours par `rejete`. | `models/dss_request_workflow.py`, `models/dss_notification.py` |
+| 4 — Création des délégations | Réservée aux groupes Chef DSS, Chef Magasin et administrateur (ACL + menu). Hors administration, `create()` force le titulaire à l'auteur et déduit rôle/service ; le champ Suppléant est limité par un domaine calculé (`suppleant_ids`) au même service et au même rôle. Contrainte serveur : suppléant affilié au service du titulaire. | `models/dss_delegation.py`, `views/dss_delegation_views.xml` |
+| 4 — Verrou du titulaire | `_dss_check_titulaire_delegue()` refuse `action_valider_chef()` et `action_rejeter()` au titulaire d'une délégation active (« Vous avez délégué vos tâches à … »). Le suppléant n'est jamais visé. La vue masque les deux boutons via `current_user_titulaire_absent`. | `models/dss_delegation.py`, `models/dss_request.py`, `models/dss_request_workflow.py`, `views/dss_request_views.xml` |
+
+Vérifications : `py_compile` des modèles et analyse XML des deux vues ; mise à jour `-u dss_v2` sans erreur. La suite `--test-enable` reste bloquée par le schéma `purchase_warn` décrit au § 5.
+
+## 7. Points ouverts
 - Visibilité du suppléant Chef Magasin : repose sur le groupe, pas sur une
   règle dédiée — à confirmer avec le métier si un Chef Magasin peut cumuler
   plusieurs emplacements à double validation.
 - Les expirations de délégation ne retirent la visibilité qu'à la tâche
   quotidienne (le refus d'agir, lui, est immédiat).
 - Reste de la chaîne (état `attente_validation_finale` → actions, retours,
-  notifications) : à traiter à l'étape 3.
+  notifications) : traité en 2.24 pour le circuit nominal et en 2.26 pour le
+  rejet final.
 
 <!-- dispatché vers : 09-maintenance/00-depannage.md, 04-workflow/00-cycle-de-vie.md, 26/11/2026 -->

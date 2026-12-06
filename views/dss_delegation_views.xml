@@ -34,9 +34,14 @@
                                  autres, le champ est rempli avec l'utilisateur courant
                                  et verrouillé (la règle est aussi contrôlée serveur). -->
                             <field name="peut_choisir_titulaire" invisible="1"/>
+                            <field name="suppleant_ids" invisible="1"/>
                             <field name="titulaire_id"
                                 attrs="{'readonly': [('peut_choisir_titulaire', '=', False)]}"/>
-                            <field name="suppleant_id"/>
+                            <!-- Domaine calcule : le suppleant doit appartenir au
+                                 perimetre du titulaire (meme service et meme role).
+                                 Le serveur le verifie aussi dans create/write. -->
+                            <field name="suppleant_id"
+                                domain="[('id', 'in', suppleant_ids)]"/>
                             <!-- Rôle et service sont déduits du titulaire : ils ne se
                                  saisissent pas et restent verrouillés hors administration. -->
                             <field name="role"

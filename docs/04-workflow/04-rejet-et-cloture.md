@@ -13,7 +13,23 @@ Les boutons « Rejeter » apparaissent au Chef à l'état `valide_chef` et au Ma
 
 Le motif de rejet provient d'une saisie libre : il passe par `html_escape()` avant l'injection HTML, puis ses retours à la ligne sont convertis en `<br/>`. Le nom de l'utilisateur est échappé de la même manière. Sans ce traitement, un motif contenant `<`, `>` ou `&` cassait l'affichage du message.
 
-`action_rejeter()` appelle `_check_rejet_access()` : seuls le Chef assigné à l'étape Chef et le groupe Magasin à l'étape Stock peuvent rejeter. Les autres états sont refusés côté serveur.
+`action_rejeter()` appelle `_check_rejet_access()` : seuls le Chef assigné à l'étape Chef et le groupe Magasin aux étapes Stock et Attente validation finale peuvent rejeter. Les autres états sont refusés côté serveur. Un titulaire de délégation active est refusé à l'étape Chef (voir § 2 bis).
+
+## 1 bis. Rejet final d'une demande à double validation (2.26)
+
+Lorsque la demande est à l'état `attente_validation_finale` et que `double_validation_requise` est actif, un rejet du magasinier termine le circuit : la demande ne passe pas par `rejete`.
+
+| Étape | Comportement |
+|---|---|
+| Contrôle | `_check_rejet_access()` exige l'état `attente_validation_finale`, l'indicateur actif et le groupe DSS / Magasin. |
+| Indicateur | `double_validation_requise` est remis à zéro via `_dss_write_workflow()` (champ protégé, écriture directe impossible). |
+| Transition | `state` devient directement `brouillon` : le Chef Magasin n'a plus de validation finale à effectuer. |
+| Motif | `motif_rejet` est conservé et repris dans le chatter. |
+| Chatter | Note de rejet habituelle, puis un message précisant que la demande est remise en brouillon et que la validation finale n'est plus requise. |
+| Courriel | `final_validation_rejection` au demandeur, avec le motif. |
+| Alerte | `final_validation_rejection_alert` au Chef DSS du service, purement informative (aucune action attendue). |
+
+Hors double validation, le rejet conserve exactement son comportement antérieur : passage à `rejete`, puis renvoi éventuel au brouillon par un Chef.
 
 ## 2. Renvoi au demandeur
 
@@ -64,6 +80,7 @@ Le wizard vérifie côté serveur que la demande est encore à l'état `approuve
 | Repère | À retenir |
 |---|---|
 | Rejet | Motif obligatoire dans le wizard; état et rôle contrôlés par `_check_rejet_access()`. |
+| Rejet final | À `attente_validation_finale`, retour direct en `brouillon`, indicateur remis à zéro, courriel au demandeur et alerte au Chef DSS. |
 | Renvoi | Chef seulement, état `rejete` vérifié côté serveur. |
 | Clôture sortie seule | `qty_installee + qty_retour = qty_sortie`; un retour positif crée un transfert entrant à la clôture. |
 | Clôture retour matériel | Confirmation uniquement; conserve la quantité validée au Stock, sans réécriture ni nouveau mouvement. |
