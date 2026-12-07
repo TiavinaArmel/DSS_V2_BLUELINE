@@ -11,13 +11,14 @@ Le rapport rend une demande `dss.request` en document PDF intitulé « BON DE LI
 | En-tête du layout | Logo de la société active du rapport (100 × 50 px), titre « BON DE LIVRAISON », `name` et `bci`, sans cadres autour des références. |
 | Informations de livraison | Tableau sans bordure à deux colonnes : destinataire/date, lieu/type d'intervention, puis emplacement sur toute la largeur. Les libellés complets « DATE D'INTERVENTION » et « TYPE D'INTERVENTION » sont utilisés. |
 | Articles | `product_id.name`, `qty_demandee`, `qty_sortie`, `qty_installee`, `qty_retour`, `observation`. |
-| Signataires | Demandeur/date de soumission, Chef/date de validation, Magasin/date de validation. |
+| Signataires | Demandeur/date de soumission, Chef/date de validation, Magasin/date de validation. En auto-validation du Chef, la case DEMANDEUR porte aussi le Chef et la date de l'auto-validation lorsque la demande n'a pas été soumise séparément. |
+| Validation finale (2.27) | Si `signataire_validation_finale_id` est renseigné, la case MAGASINIER ajoute sous la signature du magasinier « Chef Magasin : [signataire] » et la date de validation finale. Les deux signatures restent dans la même case. |
 | Délégation Chef (2.27) | Si `validation_chef_pour_id` est renseigné, la case CHEF DSS ajoute « Validé par [signataire] à la place de [titulaire] ». |
 | Délégation validation finale (2.27) | Si `validation_finale_pour_id` est renseigné, une ligne « Validation finale : [signataire] à la place de [titulaire] » est insérée avant le bloc État. |
 | État | `state`. |
 | Zones de signature | Demandeur, Chef DSS, Magasinier, Sécurité et « Reçu par ». Les deux dernières zones sont des espaces de signature, sans signataire lié par le code. |
 
-La mention de suppléance ne s'affiche que lorsque le champ de délégation correspondant est renseigné : une validation en titulaire, ou une auto-validation, laisse la case inchangée. Le rendu de ces deux mentions n'a pas été vérifié visuellement (le moteur de rapport local échoue sur un encodage Python 2, indépendamment du template).
+Les cases DEMANDEUR et MAGASINIER peuvent ainsi porter deux signatures : le Chef demandeur à la place d'un demandeur distinct (auto-validation), puis, sous la signature du magasinier, celle du Chef Magasin qui a effectué la validation finale. Chaque signature garde son horodatage propre. La mention de suppléance ne s'affiche que lorsque le champ de délégation correspondant est renseigné : une validation en titulaire, ou une auto-validation, laisse la case inchangée. Le rendu de ces deux mentions n'a pas été vérifié visuellement (le moteur de rapport local échoue sur un encodage Python 2, indépendamment du template).
 
 Le template ajoute une ligne vide après les articles. Il conserve toutes les lignes et le tableau peut continuer sur les pages suivantes; l'en-tête personnalisé est répété, sans pied de page standard. Les cases du demandeur, du Chef et du Magasin sont liées à la présence de leur signataire. « État DSS » est présenté sur une seule ligne alignée à gauche.
 

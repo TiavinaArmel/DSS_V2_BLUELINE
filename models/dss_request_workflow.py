@@ -968,13 +968,22 @@ class DssRequestWorkflow(models.Model):
         # Passage obligé par _dss_set_state(), puis signature et indicateur
         # via le contexte du workflow.
         self._dss_set_state("valide_magasin")
-        self._dss_write_workflow(
-            {
-                "signataire_chef_id": user.id,
-                "date_validation_chef": fields.Datetime.now(),
-                "auto_validee_chef": True,
-            }
-        )
+        now = fields.Datetime.now()
+        vals = {
+            "signataire_chef_id": user.id,
+            "date_validation_chef": now,
+            "auto_validee_chef": True,
+        }
+        # L'assistant d'auto-validation part directement du brouillon : aucune
+        # soumission n'a rempli la case DEMANDEUR du bon de livraison. Le Chef
+        # y signe donc sa propre demande, avec la date de l'auto-validation.
+        # Une demande déjà soumise (Soumettre, ou filet de action_valider_chef)
+        # conserve sa signature et sa date d'origine.
+        if not self.signataire_demandeur_id:
+            vals["signataire_demandeur_id"] = user.id
+        if not self.date_soumission:
+            vals["date_soumission"] = now
+        self._dss_write_workflow(vals)
         self.message_post(
             body=(
                 u"<b>%s</b> a créé et validé sa propre demande "
