@@ -274,19 +274,36 @@ class DssRequest(models.Model):
     @api.model
     def _default_service_demandeur(self):
         """Retourne le service actif de l'utilisateur lorsqu'il en a un."""
-        services = (
-            self.env["dss.service"]
-            .sudo()
-            .search(
+        return self._dss_service_for_user(self.env.user).id or False
+
+    @api.model
+    def _dss_service_for_user(self, user):
+        """Résout le service DSS d'un utilisateur, par son rôle.
+
+        L'affiliation explicite (`dss_demandeurs_ids`) prime ; à défaut, le
+        service dont l'utilisateur est le Chef DSS est retenu. Un Chef est en
+        effet un demandeur légitime, et sans ce repli ses demandes naissaient
+        orphelines (service vide), donc non soumettables.
+        """
+        Service = self.env["dss.service"].sudo()
+        service = Service.search(
+            [
+                ("active", "=", True),
+                ("dss_demandeurs_ids", "in", user.id),
+            ],
+            order="id",
+            limit=1,
+        )
+        if not service:
+            service = Service.search(
                 [
                     ("active", "=", True),
-                    ("dss_demandeurs_ids", "in", self.env.user.id),
+                    ("dss_chef_id", "=", user.id),
                 ],
                 order="id",
                 limit=1,
             )
-        )
-        return services.id or False
+        return service
 
     @api.depends("service_demandeur_id.dss_chef_id")
     def _compute_is_current_user_chef(self):
@@ -447,19 +464,12 @@ class DssRequest(models.Model):
 
         # Le propriétaire et son service sont déterminés côté serveur.
         vals["demandeur_id"] = target_user.id
+        # Le service se résout par le rôle : affiliation demandeur, sinon
+        # service dont l'utilisateur est le Chef DSS. Sans ce second cas, une
+        # demande créée par un Chef restait sans service et ne pouvait plus
+        # être soumise.
         vals["service_demandeur_id"] = (
-            self.env["dss.service"]
-            .sudo()
-            .search(
-                [
-                    ("active", "=", True),
-                    ("dss_demandeurs_ids", "in", target_user.id),
-                ],
-                order="id",
-                limit=1,
-            )
-            .id
-            or False
+            self._dss_service_for_user(target_user).id or False
         )
 
         if vals.get("name", "/") == "/":

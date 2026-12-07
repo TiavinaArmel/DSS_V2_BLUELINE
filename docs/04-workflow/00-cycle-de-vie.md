@@ -4,7 +4,8 @@
 
 ```text
 brouillon --Soumettre--> valide_chef --Validation Chef--> valide_magasin
-brouillon --Auto-validation du Chef demandeur (2.27)--> valide_magasin
+brouillon --Soumettre par le Chef demandeur (auto-validation, 2.27)--> valide_magasin
+brouillon --Auto-validation du Chef demandeur (assistant, 2.27)--> valide_magasin
 valide_chef --Rejet--> rejete
 valide_magasin --Rejet--> rejete
 rejete --Renvoi par un Chef--> brouillon
@@ -43,8 +44,8 @@ Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le cir
 
 | De | Vers | Action | Contrôle explicite dans le code |
 |---|---|---|---|
-| `brouillon` | `valide_chef` | `action_soumettre()` | Champs de soumission et au moins une ligne; pas de contrôle explicite de l'état initial. |
-| `valide_chef` | `valide_magasin` | `action_valider_chef()` | Vérifie l'état `valide_chef`. |
+| `brouillon` | `valide_chef`, ou `valide_magasin` pour le Chef demandeur | `action_soumettre()` | Champs de soumission et au moins une ligne; pas de contrôle explicite de l'état initial. Le service est résolu par le rôle (affiliation, sinon `dss_chef_id`) lorsque la demande n'en a pas. Si `can_auto_valider_chef` est vrai, la soumission enchaîne l'auto-validation et la demande passe directement à `valide_magasin`. |
+| `valide_chef` | `valide_magasin` | `action_valider_chef()` | Vérifie l'état `valide_chef`. Si le demandeur est le Chef du service (`can_auto_valider_chef`), bascule sur `_dss_valider_par_chef_demandeur()` : le dossier bloqué est terminé au lieu d'être refusé par la séparation des tâches. |
 | `valide_magasin` | `approuve` | `action_valider_magasin()` | Autres interventions et anciens Basculements : vérifie l'état et exécute les mouvements avant d'approuver. |
 | `valide_magasin` | `attente_retour` | `action_valider_magasin()` | Basculement : crée uniquement la sortie et remet le retour anticipé à zéro. |
 | `attente_retour` | `saisie_retour` | `action_initier_retour()` | Exige le type Basculement et le groupe Magasin; ouvre la vue de retour dédiée. |
@@ -53,14 +54,14 @@ Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le cir
 | `valide_chef` ou `valide_magasin` | `rejete` | `action_rejeter()` | `_check_rejet_access()` vérifie l'état **et** le rôle : Chef du service à l'étape Chef, groupe Magasin à l'étape Stock. Tout autre état est refusé. |
 | `attente_validation_finale` | `brouillon` | `action_rejeter()` | Rejet final depuis 2.26 : `double_validation_requise` est actif, l'indicateur est remis à zéro et la demande repart directement en brouillon, sans passer par `rejete`. |
 | `rejete` | `brouillon` | `action_renvoyer_demandeur()` | Vérifie l'état et l'identité par `_dss_role_actor("chef_service")` : Chef assigné ou suppléant actif, titulaire d'une délégation active refusé (2.27). |
-| `brouillon` | `valide_magasin` | `action_auto_valider_chef()` (via `dss.auto_validation.wizard`) | Le Chef du service valide sa propre demande : état brouillon, au moins une ligne, utilisateur = demandeur = Chef, hors délégation active. Contourne la séparation des tâches uniquement par ce chemin. |
+| `brouillon` | `valide_magasin` | `action_auto_valider_chef()` (assistant) ou `action_soumettre()` (Chef demandeur) | Le Chef du service valide sa propre demande : état brouillon, au moins une ligne, utilisateur = demandeur = Chef, hors délégation active. Les deux entrées passent par `_dss_valider_par_chef_demandeur()`, seul chemin qui contourne la séparation des tâches. |
 | `approuve` | `cloture` | `DssClotureWizard.action_confirmer()` | Clôture normale par le demandeur d'origine ou exceptionnelle par le Chef avec motif; état et acteur vérifiés côté serveur. |
 
 ## 4. Cas particuliers
 
 Le rejet conserve son motif dans `motif_rejet`. Le renvoi retourne l'état à `brouillon`; depuis `2.20`, il remet aussi à zéro les traces de l'essai précédent (`has_ecart`, `is_qty_modified`, `motif_rejet`, signataires et dates Chef/Stock), le motif étant transmis explicitement au courriel de renvoi. Depuis `2.27`, `validation_chef_pour_id` est également réinitialisé et le renvoi est refusé au Chef non assigné comme au titulaire d'une délégation active. Voir [rejet et clôture](04-rejet-et-cloture.md).
 
-L'auto-validation (`2.27`) est un chemin court réservé au Chef qui est lui-même le demandeur : la demande passe de `brouillon` à `valide_magasin` sans étape Chef, avec `auto_validee_chef = True`, la signature du Chef et la notification habituelle de validation Chef. Pour les deux types d'intervention de sens `Sortie`, la clôture impose `qty_installee + qty_retour = qty_sortie`; les retours positifs sont transférés à l'emplacement source d'origine.
+L'auto-validation (`2.27`) est un chemin court réservé au Chef qui est lui-même le demandeur : la demande passe de `brouillon` à `valide_magasin` sans étape Chef, avec `auto_validee_chef = True`, la signature du Chef et la notification habituelle de validation Chef. Deux entrées y mènent, toutes deux contrôlées côté serveur et partagées par `_dss_valider_par_chef_demandeur()` : le bouton « Valider ma propre demande » (assistant de confirmation) et `Soumettre`, qui enchaîne la soumission puis l'auto-validation. `action_valider_chef()` applique le même chemin à une demande du Chef restée en `valide_chef` : cette impasse ne peut donc plus bloquer un dossier. Pour les deux types d'intervention de sens `Sortie`, la clôture impose `qty_installee + qty_retour = qty_sortie`; les retours positifs sont transférés à l'emplacement source d'origine.
 
 ## 5. Fiche de mémorisation
 
@@ -68,6 +69,6 @@ L'auto-validation (`2.27`) est un chemin court réservé au Chef qui est lui-mê
 |---|---|
 | Parcours nominal | Brouillon -> Chef -> Stock -> approuvé -> clôturé ; Basculement : Stock -> attente retour -> saisie -> retour effectué -> clôturé par le Magasin. |
 | Rejet | Depuis les boutons Chef ou Magasin, puis renvoi éventuel au brouillon par un Chef. |
-| Auto-validation | Réservée au Chef demandeur, hors délégation active : `brouillon` → `valide_magasin` avec `auto_validee_chef`. |
+| Auto-validation | Réservée au Chef demandeur, hors délégation active : `brouillon` → `valide_magasin` avec `auto_validee_chef`, par l'assistant ou par `Soumettre`, qui enchaîne la transition. |
 | Étape sécurité | Absente du workflow `dss.request`. |
 | Sources | [`dss_request.py`](../../models/dss_request.py), [`dss_request_workflow.py`](../../models/dss_request_workflow.py), wizards dans `models/`. |

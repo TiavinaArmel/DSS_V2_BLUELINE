@@ -4,8 +4,8 @@
 
 | Méthode | État contrôlé | État affecté | Effets constatés |
 |---|---|---|---|
-| `action_soumettre` | Aucun contrôle d'état explicite | `valide_chef` | Valide les champs requis et les lignes, renseigne demandeur/date, poste un message et prépare une notification. |
-| `action_valider_chef` | Exige `valide_chef` et l'utilisateur doit être le Chef DSS configuré sur le service (ou son suppléant actif), sans délégation active dont il est le titulaire | `valide_magasin` | Enregistre signataire/date Chef, poste un message et prépare une notification. |
+| `action_soumettre` | Aucun contrôle d'état explicite | `valide_chef`, ou `valide_magasin` pour le Chef demandeur | Valide les champs requis et les lignes, rattache le service d'un brouillon hérité (`_dss_service_for_user()`), renseigne demandeur/date, poste un message et prépare une notification. Si `can_auto_valider_chef` est vrai, enchaîne `_dss_valider_par_chef_demandeur()` : signature Chef, date, `auto_validee_chef` et notification de validation Chef. |
+| `action_valider_chef` | Exige `valide_chef` et l'utilisateur doit être le Chef DSS configuré sur le service (ou son suppléant actif), sans délégation active dont il est le titulaire ; filet : si `can_auto_valider_chef` est vrai, bascule directement sur `_dss_valider_par_chef_demandeur()` | `valide_magasin` | Enregistre signataire/date Chef, poste un message et prépare une notification. Le filet termine une demande du Chef restée bloquée en `valide_chef` avant les contrôles de séparation des tâches. |
 | `action_valider_magasin` | Exige `valide_magasin` et le groupe Magasin | `approuve`, ou `attente_retour` pour un Basculement | Autres types : routeur stock inchangé. Basculement : remet le retour anticipé à zéro, crée uniquement la sortie et génère le BL initial sans notification de clôture immédiate. |
 | `action_initier_retour` | Basculement à `attente_retour` ou `saisie_retour`, groupe Magasin | `saisie_retour` à la première initiation | Ouvre la vue dédiée; un nouvel appel rouvre la saisie sans transition ni message supplémentaire. |
 | `action_confirmer_retour` | Basculement à `saisie_retour`, groupe Magasin | `retour_effectue` | Exige un retour positif, plafonne les lignes initiales à `qty_sortie`, autorise les suppléments sans plafond, crée le picking entrant et enregistre son lien, l'acteur et la date. |
@@ -13,7 +13,8 @@
 | `action_rejeter` | Chef DSS assigné à l'étape Chef, groupe Magasin aux étapes Stock et Attente validation finale; autres états refusés | `rejete`, ou `brouillon` pour un rejet final | Contrôle l'acteur côté serveur, conserve l'état précédent pour le routage, poste le motif et prépare une notification. À `attente_validation_finale`, remet `double_validation_requise` à zéro, revient directement en `brouillon` et alerte le Chef DSS. |
 | `action_confirmer` du wizard de clôture | Demandeur signataire ou Chef DSS en mode exceptionnel; état `approuve` obligatoire | `cloture` | Contrôle l'acteur et l'état; pour les sorties seules, valide les quantités, crée le picking entrant des retours et journalise/notifie la clôture. |
 | `action_renvoyer_demandeur` | Exige l'état `rejete` et l'acteur reconnu par `_dss_role_actor("chef_service", check_separation=False)` : Chef assigné ou suppléant actif, titulaire en délégation refusé (2.27) | `brouillon` | Réinitialise écart, motif de rejet, signatures des étapes précédentes et `validation_chef_pour_id`, poste le nom du demandeur (et le titulaire remplacé en suppléance) et prépare un courriel de renvoi. |
-| `action_auto_valider_chef` | Exige `brouillon`, au moins une ligne, et (hors superutilisateur) utilisateur = demandeur = Chef du service, groupe Chef, hors délégation active (2.27) | `valide_magasin` | Chemin d'auto-validation : renseigne `signataire_chef_id`, `date_validation_chef`, `auto_validee_chef`, poste le message « a créé et validé sa propre demande » et prépare la notification de validation Chef. |
+| `action_auto_valider_chef` | Exige `brouillon`, au moins une ligne, et (hors superutilisateur) utilisateur = demandeur = Chef du service, groupe Chef, hors délégation active (2.27) | `valide_magasin` | Chemin d'auto-validation (assistant) : contrôles d'identité puis `_dss_valider_par_chef_demandeur()`. |
+| `_dss_valider_par_chef_demandeur` | Appelée après contrôle d'identité par l'assistant, la soumission du Chef ou le filet de `action_valider_chef` | `valide_magasin` | Transition unique d'auto-validation : renseigne `signataire_chef_id`, `date_validation_chef`, `auto_validee_chef`, poste le message « a créé et validé sa propre demande » et prépare la notification de validation Chef. |
 
 Les actions métier et leur ordre réel sont implémentés dans [`dss_request_workflow.py`](../../models/dss_request_workflow.py). Les contrôles d'accès visuels et les contrôles serveur ne sont pas équivalents.
 
@@ -39,7 +40,7 @@ La méthode `_prepare_quantities_before_stock_validation()` applique la règle s
 | `location_id` | Doit être renseigné. |
 | `location_dest_id` | Requis si `type_intervention == 'appro_distant'`. |
 | `line_ids` | Au moins une ligne est requise. |
-| `demandeur_id` / `service_demandeur_id` | Le propriétaire doit être renseigné et figurer dans les demandeurs autorisés du service; le Chef DSS doit être actif et appartenir au groupe DSS / Chef. Seul le propriétaire ou le superuser peut soumettre. |
+| `demandeur_id` / `service_demandeur_id` | Le propriétaire doit être renseigné et figurer dans les demandeurs autorisés du service, **ou** être le Chef DSS du service ; un service vide est d'abord résolu par `_dss_service_for_user()`. Le Chef DSS doit être actif et appartenir au groupe DSS / Chef. Seul le propriétaire ou le superuser peut soumettre. |
 
 Chaque échec lève `ValidationError` avant l'enregistrement de la soumission. Le code ne vérifie pas explicitement que l'état initial est `brouillon`.
 
@@ -55,9 +56,9 @@ Aucune logique de flux n'a été ajoutée à cette étape : ni bouton, ni transi
 |---|---|---|
 | `signataire_demandeur_id` | `action_soumettre()` | Utilisateur courant à la soumission. |
 | `date_soumission` | `action_soumettre()` | `fields.Datetime.now()`. |
-| `signataire_chef_id` / `date_validation_chef` | `action_valider_chef()`, `action_auto_valider_chef()` | Validation Chef, y compris auto-validation. |
+| `signataire_chef_id` / `date_validation_chef` | `action_valider_chef()`, `_dss_valider_par_chef_demandeur()` | Validation Chef, y compris auto-validation. |
 | `validation_chef_pour_id` | `action_valider_chef()` | Titulaire remplacé lorsque le suppléant valide (2.27) ; remis à zéro par le renvoi. |
-| `auto_validee_chef` | `action_auto_valider_chef()` | Vrai lorsque le Chef a validé sa propre demande (2.27). |
+| `auto_validee_chef` | `_dss_valider_par_chef_demandeur()` | Vrai lorsque le Chef a validé sa propre demande (2.27), par l'assistant ou par `Soumettre`. |
 | `signataire_magasin_id` / `date_validation_magasin` | `action_valider_magasin()` | Avant la génération des mouvements. |
 | `picking_retour_id` | `action_confirmer_retour()` | Lien du transfert entrant Basculement; `picking_id` reste celui de la sortie initiale. |
 | `signataire_retour_id` / `date_confirmation_retour` | `action_confirmer_retour()` | Identité et horodatage utilisés dans la signature du bon de retour. |

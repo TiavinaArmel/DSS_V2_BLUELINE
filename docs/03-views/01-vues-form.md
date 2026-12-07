@@ -8,7 +8,7 @@ La vue `view_dss_request_form` déclare un formulaire de `dss.request` avec quat
 
 | Bouton | Groupe de vue | Condition d'affichage | Méthode appelée |
 |---|---|---|---|
-| Soumettre | Aucun groupe explicite | `state == brouillon` | `action_soumettre` |
+| Soumettre | Aucun groupe explicite | `state == brouillon` et `can_auto_valider_chef` faux (Chef demandeur : auto-validation) | `action_soumettre` |
 | Valider ma propre demande | DSS / Chef | `state == brouillon` et `can_auto_valider_chef` vrai (Chef du service = demandeur, hors délégation active) | `action_open_wizard_auto_validation` (2.27) |
 | Valider Chef | DSS / Chef (attribut `groups` direct sur le bouton) | `state == valide_chef`, `is_current_user_chef` et pas de délégation active | `action_open_wizard_chef` |
 | Rejeter | DSS / Chef (attribut `groups` direct sur le bouton) | `state == valide_chef`, `is_current_user_chef` et pas de délégation active | `action_open_wizard_rejeter` |
@@ -29,7 +29,7 @@ Le champ `state` est rendu avec le widget `statusbar`. Les autres interventions 
 
 Depuis 2.26, les deux boutons Chef ajoutent `('current_user_titulaire_absent', '=', True)` à leur `attrs` : le titulaire qui a délégué ses tâches pendant la période ne les voit plus, alors que son suppléant les voit normalement. Le champ correspondant est déclaré en `invisible="1"` dans la fiche et recalculé à chaque lecture, donc l'expiration de la délégation rétablit les boutons immédiatement.
 
-Depuis 2.27, le bouton « Valider ma propre demande » est réservé au groupe Chef et n'apparaît qu'en brouillon lorsque `can_auto_valider_chef` est vrai (même champ `invisible="1"`, calculé à la lecture). Il ouvre `dss.auto_validation.wizard`; la transition et les contrôles d'identité sont refaits par `action_auto_valider_chef()`.
+Depuis 2.27, le bouton « Valider ma propre demande » est réservé au groupe Chef et n'apparaît qu'en brouillon lorsque `can_auto_valider_chef` est vrai (même champ `invisible="1"`, calculé à la lecture). Il ouvre `dss.auto_validation.wizard`; la transition et les contrôles d'identité sont refaits par `action_auto_valider_chef()`. Dans ce même cas, « Soumettre » est masqué pour ne pas proposer deux entrées concurrentes ; si l'action est appelée hors interface, le serveur enchaîne lui-même l'auto-validation.
 
 Les actions Chef et Magasin sont des boutons directs du `<header>`; aucun `<span>` ne les enveloppe. Les droits de groupe sont définis bouton par bouton avec `groups`, tout en conservant leur ordre, leurs conditions `attrs` et leurs classes CSS. Ce choix évite de dépendre du traitement d'un élément conteneur non standard dans l'en-tête de certaines versions ou personnalisations Odoo.
 

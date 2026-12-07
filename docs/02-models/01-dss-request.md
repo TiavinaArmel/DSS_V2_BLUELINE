@@ -15,10 +15,10 @@
 | `lieu_intervention` | `Char` | Aucun `required=True` | Lieu saisi pour l'intervention. |
 | `date_intervention` | `Date` | Défaut `fields.Date.today` | Date prévue/renseignée pour l'intervention. |
 | `demandeur_id` | `Many2one(res.users)` | `required=True`, `readonly=True`, `copy=False` | Propriétaire de la DSS, déterminé à la création depuis l'utilisateur cible ou `dss_user_id`. |
-| `service_demandeur_id` | `Many2one(dss.service)` | Défaut depuis le service actif du demandeur; `readonly` dans la vue | Service DSS affecté automatiquement; les corrections par un administrateur après soumission sont tracées dans le chatter. |
+| `service_demandeur_id` | `Many2one(dss.service)` | Défaut depuis `_dss_service_for_user()`; `readonly` dans la vue | Service DSS affecté automatiquement : affiliation `dss_demandeurs_ids` d'abord, sinon service dont l'utilisateur est `dss_chef_id` (le Chef est un demandeur légitime). Les corrections par un administrateur après soumission sont tracées dans le chatter. |
 | `is_current_user_chef` | `Boolean` | Calculé, non stocké | Indicateur d'affichage; vrai lorsque l'utilisateur courant est le Chef DSS configuré sur le service, ou son suppléant actif depuis 2.25. L'autorisation est revérifiée par le workflow. |
 | `current_user_titulaire_absent` | `Boolean` | Calculé, non stocké | Vrai lorsque l'utilisateur courant est le titulaire d'une délégation active (2.26); masque les boutons Chef, dont l'action est refusée côté serveur. |
-| `can_auto_valider_chef` | `Boolean` | Calculé, non stocké | Depuis 2.27, vrai lorsque l'utilisateur courant est à la fois le demandeur et le Chef DSS de son service, Chef actif, sans délégation active dont il est le titulaire. Pilote la visibilité du bouton « Valider ma propre demande ». |
+| `can_auto_valider_chef` | `Boolean` | Calculé, non stocké | Depuis 2.27, vrai lorsque l'utilisateur courant est à la fois le demandeur et le Chef DSS de son service, Chef actif, sans délégation active dont il est le titulaire. Pilote la visibilité du bouton « Valider ma propre demande » et masque « Soumettre » ; le serveur refait le contrôle avant d'enchaîner la transition. |
 | `location_id` | `Many2one(stock.location)` | Domaine `usage = internal` | Emplacement source. |
 | `location_dest_id` | `Many2one(stock.location)` | Domaine `usage = internal` | Destination interne, notamment pour `appro_distant`. |
 | `type_intervention` | `Selection` | Six valeurs | Catégorie métier qui détermine le sens calculé. |
@@ -34,7 +34,7 @@
 | `signataire_chef_id` | `Many2one(res.users)` | `readonly=True` | Utilisateur ayant validé l'étape Chef. |
 | `date_validation_chef` | `Datetime` | `readonly=True` | Horodatage de validation Chef. |
 | `validation_chef_pour_id` | `Many2one(res.users)` | `readonly=True`, `copy=False` | Depuis 2.27, titulaire remplacé lorsque la validation Chef a été faite par son suppléant ; sert la mention « Validé par X à la place de Y » du PDF. Vaut `False` pour une validation en titulaire et pour une auto-validation. |
-| `auto_validee_chef` | `Boolean` | `readonly=True`, `copy=False`, protégé | Depuis 2.27, vrai lorsque le Chef a validé sa propre demande via l'assistant d'auto-validation ; affiché dans la fiche et filtrable. |
+| `auto_validee_chef` | `Boolean` | `readonly=True`, `copy=False`, protégé | Depuis 2.27, vrai lorsque le Chef a validé sa propre demande, par l'assistant d'auto-validation ou par « Soumettre » ; affiché dans la fiche et filtrable. |
 | `signataire_magasin_id` | `Many2one(res.users)` | `readonly=True` | Utilisateur ayant validé l'étape Stock. |
 | `date_validation_magasin` | `Datetime` | `readonly=True` | Horodatage de validation Stock. |
 
@@ -46,8 +46,9 @@ Les champs métiers de soumission ne portent pas `required=True` dans le modèle
 |---|---|---|
 | `_compute_sens_mouvement` | `@api.depends('type_intervention')` | Associe chaque type au sens correspondant. |
 | `_onchange_type_intervention_lines` | `@api.onchange('type_intervention')` | Met à jour `qty_demandee_readonly` des lignes pour un retour matériel. |
-| `create` | `@api.model` | Détermine le demandeur cible, affecte son service actif et génère le numéro DSS si `name` vaut `/`. |
-| `_default_service_demandeur` | `@api.model` | Préremplit le service actif du demandeur, s'il en a un. |
+| `create` | `@api.model` | Détermine le demandeur cible, lui affecte son service via `_dss_service_for_user()` et génère le numéro DSS si `name` vaut `/`. |
+| `_dss_service_for_user` | `@api.model` | Résout le service d'un utilisateur : affiliation `dss_demandeurs_ids` en priorité, sinon service dont il est le Chef (`dss_chef_id`). |
+| `_default_service_demandeur` | `@api.model` | Préremplit le service de l'utilisateur courant via `_dss_service_for_user()`, s'il en a un. |
 | `write` | `@api.multi` | Réserve la modification du service au superuser/administrateur, trace les changements après soumission et refuse toute écriture hors brouillon (verrou d'état, voir § 5 ter). |
 | `_onchange_location_id_qty_standard` | `@api.onchange('location_id')` | Recalcule la disponibilité des articles pour l'emplacement sélectionné. |
 

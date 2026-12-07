@@ -143,7 +143,9 @@ class DssRequestWorkflow(models.Model):
                 - si type_intervention == "appro_distant", alors
                   location_dest_id est obligatoire
             3. Vérifie qu'au moins une ligne d'article existe (line_ids)
-            4. Change le statut en 'valide_chef'
+            4. Change le statut en 'valide_chef', ou directement en
+               'valide_magasin' lorsque le demandeur est le Chef de son
+               service (auto-validation)
             5. Poste un message dans le chatter avec le résumé HTML
                des articles (_detail_articles_html)
 
@@ -152,6 +154,17 @@ class DssRequestWorkflow(models.Model):
         """
         # @api.multi autorise l'appel sur plusieurs demandes ; chacune est contrôlée dans cette boucle.
         for rec in self:
+            # Les demandes créées avant la résolution du service par le rôle
+            # Chef sont restées sans service : on les rattache ici, encore en
+            # brouillon. write() réserve ce champ aux administrateurs, d'où
+            # le sudo() limité à cette correction technique.
+            if not rec.service_demandeur_id and rec.demandeur_id:
+                service = rec._dss_service_for_user(rec.demandeur_id)
+                if service:
+                    rec.sudo().write({"service_demandeur_id": service.id})
+                    # Le sudo() écrit dans un autre environnement : on vide le
+                    # cache local pour relire le service rattaché.
+                    rec.invalidate_cache(["service_demandeur_id"])
             if not rec.service_demandeur_id:
                 raise ValidationError(
                     u"Veuillez contacter votre supérieur de département actuel "
@@ -165,7 +178,13 @@ class DssRequestWorkflow(models.Model):
                 raise AccessError(
                     u"Seul le demandeur de cette DSS ou le superuser peut la soumettre."
                 )
-            if rec.demandeur_id not in rec.service_demandeur_id.dss_demandeurs_ids:
+            # Le Chef du service est un demandeur légitime même s'il ne figure
+            # pas dans la liste d'affiliation : c'est le cas couvert par
+            # l'auto-validation.
+            if (
+                rec.demandeur_id not in rec.service_demandeur_id.dss_demandeurs_ids
+                and rec.demandeur_id != rec.service_demandeur_id.dss_chef_id
+            ):
                 raise AccessError(
                     u"Vous n'êtes pas dans la liste des demandeurs autorisés de ce service."
                 )
@@ -214,9 +233,8 @@ class DssRequestWorkflow(models.Model):
                 "signataire_demandeur_id": self.env.user.id,
                 "date_soumission": fields.Datetime.now(),
             })
-            # Passage obligé par _dss_set_state() : write() refuse l'écriture
-            # directe du champ state.
-            rec._dss_set_state("valide_chef")
+            # Résumé HTML des articles, posté avant la transition d'état : le
+            # message reste ainsi lisible dans l'ordre chronologique.
             detail = rec._detail_articles_html()
             # message_post() ajoute au chatter un message dont body peut contenir du HTML.
             rec.message_post(
@@ -224,7 +242,16 @@ class DssRequestWorkflow(models.Model):
                 % (html_escape(self.env.user.name), detail),
                 subtype="mail.mt_note",
             )
-            rec._dss_notify_submission()
+            # Le Chef qui soumet sa propre demande ne peut pas la valider
+            # ensuite : la séparation des tâches le lui refuse et l'assistant
+            # d'auto-validation n'agit qu'en brouillon. Il passe donc
+            # directement à Validation Stock, par le même chemin que
+            # l'assistant, sans dupliquer la transition.
+            if rec.can_auto_valider_chef:
+                rec._dss_valider_par_chef_demandeur()
+            else:
+                rec._dss_set_state("valide_chef")
+                rec._dss_notify_submission()
 
     @api.multi
     def action_valider_chef(self):
@@ -237,6 +264,13 @@ class DssRequestWorkflow(models.Model):
                 raise AccessError(
                     u"Aucun service DSS n'est défini pour cette demande."
                 )
+            # FILET DE SÉCURITÉ : une demande du Chef lui-même, soumise avant
+            # que Soumettre ne déclenche l'auto-validation, est bloquée en
+            # Validation Chef. On la termine par le même chemin, avec la même
+            # trace, plutôt que de la laisser sans issue.
+            if rec.can_auto_valider_chef:
+                rec._dss_valider_par_chef_demandeur()
+                continue
             # ------------------------------------------------------------------
             # IDENTITÉ ET SÉPARATION DES TÂCHES
             # _dss_role_actor("chef_service") accepte le Chef DSS assigné OU
@@ -919,6 +953,39 @@ class DssRequestWorkflow(models.Model):
         }
 
     @api.multi
+    def _dss_valider_par_chef_demandeur(self):
+        """Applique la validation par le Chef de sa propre demande.
+
+        Point unique de la transition d'auto-validation, partagé par
+        action_auto_valider_chef() (assistant, depuis le brouillon),
+        action_soumettre() (le Chef soumet sa demande) et le filet de
+        action_valider_chef() (demande déjà bloquée en Validation Chef).
+        L'appelant a déjà vérifié que l'utilisateur est bien le Chef
+        demandeur.
+        """
+        self.ensure_one()
+        user = self.env.user
+        # Passage obligé par _dss_set_state(), puis signature et indicateur
+        # via le contexte du workflow.
+        self._dss_set_state("valide_magasin")
+        self._dss_write_workflow(
+            {
+                "signataire_chef_id": user.id,
+                "date_validation_chef": fields.Datetime.now(),
+                "auto_validee_chef": True,
+            }
+        )
+        self.message_post(
+            body=(
+                u"<b>%s</b> a créé et validé sa propre demande "
+                u"(auto-validation) : elle passe directement à l'étape "
+                u"<b>Validation Stock</b>."
+            ) % html_escape(user.name),
+            subtype="mail.mt_note",
+        )
+        self._dss_notify_chef_validation()
+
+    @api.multi
     def action_auto_valider_chef(self):
         """Validation par le Chef de sa propre demande (specification, 12).
 
@@ -961,25 +1028,9 @@ class DssRequestWorkflow(models.Model):
                 # Un Chef qui a delegue ses taches pendant la periode ne
                 # valide pas davantage sa propre demande.
                 rec._dss_check_titulaire_delegue()
-            # Passage oblige par _dss_set_state(), puis signature et
-            # indicateur via le contexte du workflow.
-            rec._dss_set_state("valide_magasin")
-            rec._dss_write_workflow(
-                {
-                    "signataire_chef_id": user.id,
-                    "date_validation_chef": fields.Datetime.now(),
-                    "auto_validee_chef": True,
-                }
-            )
-            rec.message_post(
-                body=(
-                    u"<b>%s</b> a créé et validé sa propre demande "
-                    u"(auto-validation) : elle passe directement à l'étape "
-                    u"<b>Validation Stock</b>."
-                ) % html_escape(user.name),
-                subtype="mail.mt_note",
-            )
-            rec._dss_notify_chef_validation()
+            # Transition commune aux trois chemins (assistant, Soumettre,
+            # filet de Valider Chef).
+            rec._dss_valider_par_chef_demandeur()
 
     @api.multi
     def action_open_modifier_qte_sortie(self):

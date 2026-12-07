@@ -38,13 +38,16 @@ Lorsque le Chef du service est lui-même le demandeur, l'étape Chef serait impo
 |---|---|
 | Bouton | « Valider ma propre demande », groupe DSS / Chef, visible seulement si `state == brouillon` et `can_auto_valider_chef` est vrai. Ce champ calculé exige : utilisateur = demandeur, utilisateur = `service_demandeur_id.dss_chef_id`, Chef actif du groupe Chef, aucune délégation active dont il est le titulaire. |
 | Assistant | `dss.auto_validation.wizard` : confirmation seule, sans logique métier. `action_confirmer()` appelle `dss.request.action_auto_valider_chef()`. |
+| Soumission | Le bouton « Soumettre » est masqué lorsque `can_auto_valider_chef` est vrai. Si l'action est appelée autrement (RPC, import), le serveur enchaîne lui-même la transition : message de soumission, puis `_dss_valider_par_chef_demandeur()`. Un Chef ne peut donc plus être bloqué en `valide_chef` par son propre clic. |
+| Demande héritée | Un brouillon du Chef créé sans service (avant la résolution par `dss_chef_id`) est rattaché à son service à la soumission via `_dss_service_for_user()`, puis auto-validé ; si aucun service n'est trouvé, le message d'erreur habituel est conservé. |
+| Filet de sécurité | Une demande du Chef déjà bloquée en `valide_chef` est terminée par `action_valider_chef()`, qui bascule sur `_dss_valider_par_chef_demandeur()` au lieu de lever l'`AccessError` de séparation des tâches. La trace (`auto_validee_chef`, signature, date, chatter, notification) est identique. |
 | Contrôles serveur | État `brouillon`, au moins une ligne, et (hors superutilisateur) utilisateur = Chef du service = demandeur, membre du groupe Chef, `_dss_check_titulaire_delegue()` respecté. Toute autre identité lève `AccessError`. |
 | Transition | `valide_magasin` directement, sans passer par `valide_chef`. |
 | Traces | `signataire_chef_id` = utilisateur courant, `date_validation_chef` = horodatage, `auto_validee_chef = True`. |
 | Chatter | « <b>{Chef}</b> a créé et validé sa propre demande (auto-validation) : elle passe directement à l'étape <b>Validation Stock</b>. » |
 | Notification | `_dss_notify_chef_validation()` : même courriel que la validation Chef (Magasin + demandeur). |
 
-Le contournement de la séparation des tâches est structurel : `action_auto_valider_chef()` n'appelle pas `_dss_role_actor()`, mais revérifie elle-même l'identité. `_dss_role_actor()` continue de refuser toute autre auto-validation.
+Le contournement de la séparation des tâches est structurel : les trois entrées (`action_auto_valider_chef()`, `action_soumettre()`, filet de `action_valider_chef()`) revérifient l'identité avant d'appeler `_dss_valider_par_chef_demandeur()`, qui ne passe pas par `_dss_role_actor()`. `_dss_role_actor()` continue de refuser toute autre auto-validation.
 
 ## 5. Fiche de mémorisation
 

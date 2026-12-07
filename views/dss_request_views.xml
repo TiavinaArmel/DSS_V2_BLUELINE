@@ -8,9 +8,11 @@
             <form>
                 <header>
                     <!-- type="object" appelle la méthode Python nommée dans name ; attrs la masque
-                    hors brouillon. -->
+                    hors brouillon, et pour le Chef demandeur (auto-validation). -->
                     <button name="action_soumettre" type="object" string="Soumettre"
-                        attrs="{'invisible': [('state', '!=', 'brouillon')]}" class="oe_highlight" />
+                        attrs="{'invisible': ['|', ('state', '!=', 'brouillon'),
+                                              ('can_auto_valider_chef', '=', True)]}"
+                        class="oe_highlight" />
                     <!-- AUTO-VALIDATION : propose uniquement au Chef du service
                          qui est lui-meme le demandeur. Le serveur revérifie tout. -->
                     <button name="action_open_wizard_auto_validation" type="object"
