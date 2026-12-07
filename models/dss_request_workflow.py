@@ -260,6 +260,7 @@ class DssRequestWorkflow(models.Model):
                 {
                     "signataire_chef_id": acteur.id,
                     "date_validation_chef": fields.Datetime.now(),
+                    "validation_chef_pour_id": pour.id if pour else False,
                 }
             )
             # Le chatter garde une trace lisible de l'utilisateur ayant validé
@@ -851,17 +852,19 @@ class DssRequestWorkflow(models.Model):
     @api.multi
     def action_renvoyer_demandeur(self):
         """Autorise le Chef à remettre au demandeur une demande précédemment rejetée."""
-        # Le contrôle serveur protège aussi les appels qui ne viennent pas du bouton de l'interface.
-        if not self.env.user.has_group("dss_v2.group_dss_chef"):
-            raise AccessError(
-                "Seul un utilisateur du groupe DSS / Chef peut renvoyer une demande."
-            )
         for rec in self:
             # Seule une demande rejetée peut revenir au demandeur pour correction.
             if rec.state != "rejete":
                 raise ValidationError(
                     "Seule une demande rejetee peut etre renvoyee au demandeur."
                 )
+            # Identité par la fonction centrale : Chef assigné au service ou
+            # son suppléant actif. Le renvoi n'étant pas une validation, les
+            # contrôles de séparation des tâches sont neutralisés.
+            rec._dss_check_titulaire_delegue()
+            acteur, pour = rec._dss_role_actor(
+                "chef_service", check_separation=False
+            )
             # Le destinataire du renvoi est le propriétaire de la demande.
             demandeur = rec.demandeur_id
             nom_demandeur = demandeur.name if demandeur else "demandeur"
@@ -880,6 +883,7 @@ class DssRequestWorkflow(models.Model):
                     "motif_rejet": False,
                     "signataire_chef_id": False,
                     "date_validation_chef": False,
+                    "validation_chef_pour_id": False,
                     "signataire_magasin_id": False,
                     "date_validation_magasin": False,
                 }
@@ -888,16 +892,94 @@ class DssRequestWorkflow(models.Model):
             # _dss_set_state() est le passage obligé : write() refuse une
             # écriture directe du champ state.
             rec._dss_set_state("brouillon")
+            message = (
+                u"<b>%s</b> a renvoyé la demande au demandeur <b>%s</b>."
+            ) % (
+                html_escape(acteur.name),
+                html_escape(nom_demandeur),
+            )
+            if pour:
+                message += (
+                    u" (renvoi effectué à la place de <b>%s</b>, absent)"
+                ) % html_escape(pour.name)
+            rec.message_post(body=message, subtype="mail.mt_note")
+            rec._dss_notify_return_to_requester(motif_precedent)
+
+    @api.multi
+    def action_open_wizard_auto_validation(self):
+        """Ouvre l'assistant d'auto-validation du Chef demandeur."""
+        self.ensure_one()
+        return {
+            "type": "ir.actions.act_window",
+            "name": "Valider ma propre demande",
+            "res_model": "dss.auto_validation.wizard",
+            "view_mode": "form",
+            "target": "new",
+            "context": {"default_request_id": self.id},
+        }
+
+    @api.multi
+    def action_auto_valider_chef(self):
+        """Validation par le Chef de sa propre demande (specification, 12).
+
+        Seul point d'entree qui contourne la separation des taches de
+        _dss_role_actor() : l'appel vient de l'assistant dedie, et les
+        controles ci-dessous verifient que l'utilisateur est bien le Chef du
+        service ET le demandeur. La demande passe directement en
+        Validation Stock, avec l'indicateur auto_validee_chef.
+        """
+        for rec in self:
+            if rec.state != "brouillon":
+                raise ValidationError(
+                    u"Seule une demande en brouillon peut être auto-validée "
+                    u"par son Chef."
+                )
+            if not rec.line_ids:
+                raise ValidationError(
+                    u"Ajoutez au moins un article avant d'auto-valider la demande."
+                )
+            user = self.env.user
+            chef_user = (
+                rec.service_demandeur_id.dss_chef_id
+                if rec.service_demandeur_id
+                else False
+            )
+            if self.env.uid != SUPERUSER_ID:
+                if (
+                    not chef_user
+                    or chef_user != user
+                    or rec.demandeur_id != user
+                ):
+                    raise AccessError(
+                        u"Seul le Chef du service concerné, lorsque la demande "
+                        u"est la sienne, peut utiliser l'auto-validation."
+                    )
+                if not user.has_group("dss_v2.group_dss_chef"):
+                    raise AccessError(
+                        u"L'auto-validation est réservée au groupe DSS / Chef."
+                    )
+                # Un Chef qui a delegue ses taches pendant la periode ne
+                # valide pas davantage sa propre demande.
+                rec._dss_check_titulaire_delegue()
+            # Passage oblige par _dss_set_state(), puis signature et
+            # indicateur via le contexte du workflow.
+            rec._dss_set_state("valide_magasin")
+            rec._dss_write_workflow(
+                {
+                    "signataire_chef_id": user.id,
+                    "date_validation_chef": fields.Datetime.now(),
+                    "auto_validee_chef": True,
+                }
+            )
             rec.message_post(
                 body=(
-                    u"<b>%s</b> a renvoyé la demande au demandeur <b>%s</b>."
-                ) % (
-                    html_escape(self.env.user.name),
-                    html_escape(nom_demandeur),
-                ),
+                    u"<b>%s</b> a créé et validé sa propre demande "
+                    u"(auto-validation) : elle passe directement à l'étape "
+                    u"<b>Validation Stock</b>."
+                ) % html_escape(user.name),
                 subtype="mail.mt_note",
             )
-            rec._dss_notify_return_to_requester(motif_precedent)
+            rec._dss_notify_chef_validation()
 
     @api.multi
     def action_open_modifier_qte_sortie(self):

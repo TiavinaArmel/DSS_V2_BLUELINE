@@ -11,6 +11,14 @@
                     hors brouillon. -->
                     <button name="action_soumettre" type="object" string="Soumettre"
                         attrs="{'invisible': [('state', '!=', 'brouillon')]}" class="oe_highlight" />
+                    <!-- AUTO-VALIDATION : propose uniquement au Chef du service
+                         qui est lui-meme le demandeur. Le serveur revérifie tout. -->
+                    <button name="action_open_wizard_auto_validation" type="object"
+                        string="Valider ma propre demande"
+                        groups="dss_v2.group_dss_chef"
+                        attrs="{'invisible': ['|', ('state', '!=', 'brouillon'),
+                                               ('can_auto_valider_chef', '=', False)]}"
+                        class="oe_highlight" />
                     <!-- Les groupes sont portés directement par les boutons du header. -->
                     <!-- Le titulaire qui a delegue ses taches pendant la periode
                          ne voit plus ces boutons : le serveur lui refuse aussi
@@ -151,6 +159,7 @@
                                 readonly="1" />
                             <field name="is_current_user_chef" invisible="1" />
                             <field name="current_user_titulaire_absent" invisible="1" />
+                            <field name="can_auto_valider_chef" invisible="1" />
                             <field name="lieu_intervention"
                                 attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <field name="date_intervention"
@@ -177,6 +186,8 @@
                                  lorsqu'il porte une valeur. -->
                             <field name="double_validation_requise" readonly="1"
                                 attrs="{'invisible': [('double_validation_requise', '=', False)]}"/>
+                            <field name="validation_chef_pour_id" readonly="1"
+                                attrs="{'invisible': [('validation_chef_pour_id', '=', False)]}"/>
                             <field name="signataire_validation_finale_id" readonly="1"
                                 attrs="{'invisible': [('signataire_validation_finale_id', '=', False)]}"/>
                             <field name="date_validation_finale" readonly="1"
@@ -347,12 +358,18 @@
         <field name="name">dss.request.tree</field>
         <field name="model">dss.request</field>
         <field name="arch" type="xml">
-            <tree default_order="id desc">
+            <!-- Les decorations signalent visuellement les demandes
+                 retournees (orange) et auto-validees (bleu). -->
+            <tree default_order="id desc"
+                decoration-warning="retourne_par_validation_finale"
+                decoration-info="auto_validee_chef">
                 <field name="name" />
                 <field name="partner_id" />
                 <field name="type_intervention" />
                 <field name="sens_mouvement" />
                 <field name="state" />
+                <field name="retourne_par_validation_finale" invisible="1" />
+                <field name="auto_validee_chef" invisible="1" />
             </tree>
         </field>
     </record>

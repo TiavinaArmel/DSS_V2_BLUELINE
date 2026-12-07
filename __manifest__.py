@@ -3,7 +3,7 @@
     "name": "DSS V2 - Demande de Sortie de Stock",
 
     # Version du module DSS
-    "version": "2.26",
+    "version": "2.27",
 
     # Dépendances Odoo :
     # - web   : assets et rapports QWeb
@@ -43,6 +43,7 @@
         "views/dss_cloture_wizard_views.xml",        # clôture de la DSS
         "views/dss_validation_wizard_views.xml",     # validation de la DSS
         "views/dss_validation_finale_wizard_views.xml",  # retour du Chef Magasin
+        "views/dss_auto_validation_wizard_views.xml",    # auto-validation du Chef
 
         "views/dss_stock_location_views.xml",
         "views/dss_request_search_views.xml",

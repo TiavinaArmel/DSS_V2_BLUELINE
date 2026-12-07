@@ -182,6 +182,20 @@ class DssRequest(models.Model):
         string="Date validation Chef",
         readonly=True,
     )
+    # Titulaire remplace lorsque la validation Chef a ete faite par son
+    # suppleant : permet la mention « Valide par X a la place de Y » du PDF.
+    validation_chef_pour_id = fields.Many2one(
+        "res.users",
+        string=u"Validation Chef à la place de",
+        readonly=True,
+        copy=False,
+    )
+    # Vrai lorsque l'utilisateur courant est a la fois le demandeur et le
+    # Chef du service : seul cas ou l'auto-validation est proposee.
+    can_auto_valider_chef = fields.Boolean(
+        compute="_compute_can_auto_valider_chef",
+        store=False,
+    )
     signataire_magasin_id = fields.Many2one(
         "res.users",
         string="Valide par Stock",
@@ -309,6 +323,36 @@ class DssRequest(models.Model):
                 service=rec.service_demandeur_id,
             )
             rec.is_current_user_chef = bool(delegation)
+
+    @api.depends("demandeur_id", "service_demandeur_id.dss_chef_id")
+    def _compute_can_auto_valider_chef(self):
+        """Indique si le bouton d'auto-validation doit etre propose.
+
+        Trois conditions : l'utilisateur courant est le demandeur, il est le
+        Chef DSS assigne a son service, et il n'a pas delegue ses taches. Le
+        serveur revérifie tout dans action_auto_valider_chef().
+        """
+        user = self.env.user
+        Delegation = self.env["dss.delegation"]
+        for rec in self:
+            chef_user = (
+                rec.service_demandeur_id.dss_chef_id
+                if rec.service_demandeur_id
+                else False
+            )
+            if (
+                not chef_user
+                or not chef_user.active
+                or not chef_user.has_group("dss_v2.group_dss_chef")
+                or chef_user != user
+                or rec.demandeur_id != user
+            ):
+                rec.can_auto_valider_chef = False
+                continue
+            delegation = Delegation.sudo()._dss_active_delegation_as_titulaire(
+                user
+            )
+            rec.can_auto_valider_chef = not bool(delegation)
 
     @api.depends()
     def _compute_current_user_titulaire_absent(self):
@@ -540,6 +584,7 @@ class DssRequest(models.Model):
         "date_soumission",
         "signataire_chef_id",
         "date_validation_chef",
+        "validation_chef_pour_id",
         "signataire_magasin_id",
         "date_validation_magasin",
         "signataire_validation_finale_id",

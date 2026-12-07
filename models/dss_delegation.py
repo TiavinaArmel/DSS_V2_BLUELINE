@@ -468,7 +468,7 @@ class DssRequestRoleActor(models.Model):
     _DSS_ROLES = ("chef_service", "chef_magasin")
 
     @api.multi
-    def _dss_role_actor(self, role, user=None):
+    def _dss_role_actor(self, role, user=None, check_separation=True):
         """Retourne (utilisateur qui agit, titulaire remplacé ou False).
 
         Contrôles effectués, dans cet ordre :
@@ -565,6 +565,11 @@ class DssRequestRoleActor(models.Model):
             pour = delegation.titulaire_id if delegation else False
 
         # --- Séparation des tâches (spécification, décision 7) ----------
+        # Le renvoi au demandeur n'est pas une validation : il peut appeler la
+        # fonction centrale sans les contrôles de séparation, qui bloqueraient
+        # a tort un Chef ayant déjà signé une étape de la même demande.
+        if not check_separation:
+            return (user, pour)
         if self.demandeur_id and user == self.demandeur_id:
             raise AccessError(
                 u"Vous ne pouvez pas valider votre propre demande DSS, y "

@@ -183,6 +183,11 @@
                                             <span t-field="o.signataire_chef_id.name" />
                                             <br />
                                             <span t-field="o.date_validation_chef" />
+                                            <t t-if="o.validation_chef_pour_id">
+                                                <br />
+                                                <span>Validé par </span><span t-field="o.signataire_chef_id.name" />
+                                                <span> à la place de </span><span t-field="o.validation_chef_pour_id.name" />
+                                            </t>
                                         </t>
                                     </td>
                                     <td class="dss-signature-cell">
@@ -214,6 +219,21 @@
                                 </tr>
                             </tbody>
                         </table>
+
+                        <!-- Delegation du Chef Magasin : la validation finale
+                             peut avoir ete faite par le suppleant. -->
+                        <t t-if="o.validation_finale_pour_id">
+                            <table class="dss-delegation-mention" width="100%">
+                                <tr>
+                                    <td>
+                                        <strong>Validation finale :</strong>
+                                        <span t-field="o.signataire_validation_finale_id.name" />
+                                        <span> à la place de </span>
+                                        <span t-field="o.validation_finale_pour_id.name" />
+                                    </td>
+                                </tr>
+                            </table>
+                        </t>
 
                         <table class="dss-state" width="100%">
                             <tr>

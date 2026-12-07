@@ -117,6 +117,14 @@
                     groups="dss_v2.group_dss_chef_magasin"
                     domain="[('state', '=', 'attente_validation_finale')]"/>
 
+                <!-- Demandes renvoyees au magasin par la validation finale. -->
+                <filter name="filter_retournees" string="Retournées"
+                    domain="[('retourne_par_validation_finale', '=', True)]"/>
+
+                <!-- Demandes validees par leur propre Chef (auto-validation). -->
+                <filter name="filter_auto_validees" string="Auto-validées"
+                    domain="[('auto_validee_chef', '=', True)]"/>
+
                 <!--
                     Regroupements réservés au groupe DSS / Chef.
                     Le troisième regroupement utilise la granularité « week »

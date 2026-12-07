@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Vue de l'assistant d'auto-validation du Chef demandeur. -->
+    <record id="view_dss_auto_validation_wizard_form" model="ir.ui.view">
+        <field name="name">dss.auto_validation.wizard.form</field>
+        <field name="model">dss.auto_validation.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Valider ma propre demande">
+                <div class="o_field_widget o_field_many2one">
+                    <p>Vous etes sur le point de valider votre propre demande en tant que Responsable Chef.</p>
+                    <p>La demande passera directement a l etape <b>Validation Stock</b>, sans passer par l etape Validation Chef.</p>
+                    <p>Cette validation sera tracee comme une <b>auto-validation</b> dans l historique et sur le bon imprime.</p>
+                    <p>Souhaitez-vous continuer ?</p>
+                </div>
+                <footer>
+                    <button name="action_confirmer" type="object"
+                        string="Confirmer" class="oe_highlight"/>
+                    <button name="action_annuler" type="object"
+                        string="Annuler"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>
