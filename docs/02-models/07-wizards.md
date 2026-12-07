@@ -42,7 +42,7 @@ Le serveur Odoo 10 fonctionne avec Python 2. Les messages construits dans `actio
 | Clôture | `qty_installee`, `qty_retour`, `mode_saisie`, `is_exception`, `motif_exception` | Pour les sens `Sortie` et `Transfert` (`appro_distant`) ainsi que pour le `depannage`, installe = sortie et retour = 0 par défaut; le demandeur choisit une quantité à saisir, l'autre est calculée et contrôlée entre 0 et la sortie. Un retour positif est transféré à l'emplacement source (picking entrant pour une sortie ou un dépannage, transfert interne depuis `location_dest_id` pour un approvisionnement distant). Pour `retour_materiel`, l'assistant affiche la quantité validée au Stock en lecture seule et ne réécrit pas la ligne ni ne crée de mouvement. Le Chef doit toujours fournir le motif de clôture exceptionnelle. |
 | Confirmation Chef | Aucune donnée métier saisie | Appelle `action_valider_chef()`. |
 | Confirmation Stock | Aucune donnée métier saisie | Appelle `action_valider_magasin()`. |
-| Auto-validation Chef | Aucune donnée métier saisie | Appelle `action_auto_valider_chef()` : `brouillon` → `valide_magasin`, signature Chef, `auto_validee_chef = True`, message et notification de validation Chef. |
+| Auto-validation Chef | Aucune donnée métier saisie | Appelle `action_auto_valider_chef()` : `brouillon` → `valide_magasin`, signature Chef, `auto_validee_chef = True`, message et courriel `chef_auto_validation` au Magasin. |
 
 Chaque ligne du wizard mémorise ses valeurs initiales (`qty_sortie_initiale`, `qty_retour_initiale`, `motif_ecart_initial`). Une ligne non modifiée reçoit automatiquement `qty_sortie = qty_demandee` et `qty_retour = 0.0`.
 
