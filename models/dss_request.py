@@ -526,6 +526,9 @@ class DssRequest(models.Model):
         ligne. La lecture est sudo() : la disponibilité est une donnée
         d'affichage déjà présente sur la fiche, et un demandeur sans droits
         Inventory ne doit pas provoquer d'AccessError en ouvrant la liste.
+
+        Une demande SANS AUCUNE ligne vaut False : il n'y a rien à servir,
+        donc rien de « disponible » à confirmer.
         """
         # mapped("line_ids") : rassemble les lignes de TOUTES les demandes
         # du recordset en une seule collection, pour un seul read_group.
@@ -537,7 +540,11 @@ class DssRequest(models.Model):
         # Dictionnaire Python : cle = (id emplacement, id article).
         disponible = {}
         if locations and products:
-            # read_group(domaine, champs additionnes, champs de groupe).
+            # read_group(domaine, champs a lire, champs de groupe).
+            # Odoo 10 (contrairement aux versions recentes) exige que les
+            # champs de groupe figurent AUSSI dans la liste des champs a
+            # lire, sinon il leve : « Fields in 'groupby' must appear in the
+            # list of fields to read ». D'ou location_id et product_id ici.
             # lazy=False : renvoie un dictionnaire par groupe, et non un
             # resultat imbrique. Un Many2one y apparait comme (id, nom).
             groupes = Quant.read_group(
@@ -545,7 +552,7 @@ class DssRequest(models.Model):
                     ("location_id", "in", locations),
                     ("product_id", "in", products),
                 ],
-                ["qty"],
+                ["qty", "location_id", "product_id"],
                 ["location_id", "product_id"],
                 lazy=False,
             )
@@ -555,9 +562,15 @@ class DssRequest(models.Model):
                     (groupe["location_id"][0], groupe["product_id"][0])
                 ] = groupe["qty"]
         for rec in self:
+            # Une DSS sans ligne n'a rien a servir : elle est consideree
+            # comme « stock insuffisant » (False). Cela evite aussi le piege
+            # de all([]) qui vaut True sur une liste vide.
+            if not rec.line_ids:
+                rec.stock_suffisant = False
+                continue
             # all(...) : vrai seulement si la condition est vraie pour
-            # toutes les lignes. Sans ligne, all() renvoie True.
-            # .get(cle, 0.0) : 0.0 par defaut si l'article n'a aucun quant.
+            # toutes les lignes. .get(cle, 0.0) : 0.0 par defaut si
+            # l'article n'a aucun quant.
             rec.stock_suffisant = all(
                 float_compare(
                     disponible.get(
@@ -588,6 +601,11 @@ class DssRequest(models.Model):
         charger un enregistrement. Le SQL ne passe pas par les ACL : aucun
         AccessError possible.
 
+        Une DSS sans ligne est exclue du filtre « = True » et incluse dans
+        le filtre « = False » : la condition exige au moins une ligne, puis
+        aucune ligne en manque. Ce filtre arrondit les quantités à
+        2 décimales comme float_compare(precision_digits=2) du champ calculé.
+
         Les règles d'enregistrement ne sont pas court-circuitées : le domaine
         renvoyé est combiné par search() avec celui de l'appelant et avec les
         ir.rule, qui écartent les DSS non visibles.
@@ -606,16 +624,65 @@ class DssRequest(models.Model):
         request_table = self._table
         line_table = self.env["dss.request.line"]._table
         quant_table = self.env["stock.quant"]._table
-        # cr.execute : execute du SQL brut. Les {noms} sont remplaces par
+        # Sous-requete commune « au moins une ligne de la DSS manque de
+        # stock », ecrite une seule fois puis reutilisee dans les deux
+        # conditions ci-dessous.
+        # ROUND(...::numeric, 2) : les colonnes Float d'Odoo 10 sont des
+        # double precision, sur lesquelles ROUND(champ, 2) n'existe pas en
+        # PostgreSQL ; le cast ::numeric le rend possible. Cet arrondi a
+        # 2 decimales reproduit float_compare(precision_digits=2) utilise
+        # par _compute_stock_suffisant : le champ calcule et le filtre de
+        # recherche donnent donc exactement le meme resultat.
+        # LEFT JOIN : associe la ligne a son stock ; NULL si aucun quant.
+        # COALESCE(x, 0) remplace alors NULL par 0.
+        # Attention : AUCUN commentaire SQL (--) ne doit rester dans cette
+        # chaine. Elle est injectee dans la requete finale par .format(), et
+        # un -- place apres un placeholder commenterait tout le reste de la
+        # ligne generee. Les explications sont donc en commentaires Python.
+        manque = """
+                   SELECT 1
+                     FROM {line} l
+                LEFT JOIN quant_dispo qd
+                       ON qd.location_id = r.location_id
+                      AND qd.product_id = l.product_id
+                    WHERE l.request_id = r.id
+                      AND ROUND(COALESCE(qd.qty, 0)::numeric, 2)
+                        < ROUND(COALESCE(l.qty_demandee, 0)::numeric, 2)""".format(
+            line=line_table
+        )
+        # EXISTS sur les lignes : une DSS sans aucune ligne n'est PAS
+        # « suffisante ». Les deux branches sont l'exacte negation l'une de
+        # l'autre, comme dans _compute_stock_suffisant.
+        if suffisant:
+            filtre = (
+                "EXISTS (SELECT 1 FROM {line} lx WHERE lx.request_id = r.id)"
+                " AND NOT EXISTS ({manque})"
+            )
+        else:
+            filtre = (
+                "NOT EXISTS (SELECT 1 FROM {line} lx"
+                " WHERE lx.request_id = r.id)"
+                " OR EXISTS ({manque})"
+            )
+        # Les deux placeholders de la condition sont remplaces maintenant :
+        # la sous-requete « manque » est deja formatee juste au-dessus.
+        filtre = filtre.format(line=line_table, manque=manque)
+        # Cr.execute : execute du SQL brut. Les {noms} sont remplaces par
         # .format(...) avec des NOMS DE TABLES, jamais des valeurs saisies
         # par l'utilisateur : aucun risque d'injection ici.
+        # Contenu de la requete :
+        #   - WITH ... AS (...) : « CTE », une sous-table temporaire nommee
+        #     quant_dispo, calculee une seule fois ;
+        #   - SUM(q.qty) : stock total par emplacement + article, limite aux
+        #     emplacements reellement utilises par une DSS ;
+        #   - {filtre} : la condition complete (presence de lignes puis
+        #     comparaison du stock), deja construite en Python au-dessus.
+        # Aucun commentaire SQL (--) ici : {filtre} est multi-lignes, un --
+        # ne commenterait que la premiere ligne du filtre injecte et le reste
+        # deviendrait du SQL invalide.
         self.env.cr.execute(
             """
-            -- WITH ... AS (...) : « CTE », une sous-table temporaire
-            -- nommee quant_dispo, calculee une seule fois.
             WITH quant_dispo AS (
-                -- SUM(q.qty) : stock total par emplacement + article,
-                -- limite aux emplacements reellement utilises par une DSS.
                 SELECT q.location_id, q.product_id, SUM(q.qty) AS qty
                   FROM {quant} q
                  WHERE q.location_id IN (
@@ -624,25 +691,15 @@ class DssRequest(models.Model):
                         WHERE r.location_id IS NOT NULL)
               GROUP BY q.location_id, q.product_id
             )
-            -- EXISTS : vrai des qu'une ligne de la DSS manque de stock.
-            -- NOT EXISTS : vrai seulement si AUCUNE ligne ne manque.
             SELECT r.id
               FROM {request} r
-             WHERE {existence} (
-                   SELECT 1
-                     FROM {line} l
-                -- LEFT JOIN : associe la ligne a son stock ; NULL si aucun
-                -- quant. COALESCE(x, 0) remplace alors NULL par 0.
-                LEFT JOIN quant_dispo qd
-                       ON qd.location_id = r.location_id
-                      AND qd.product_id = l.product_id
-                    WHERE l.request_id = r.id
-                      AND COALESCE(qd.qty, 0) < COALESCE(l.qty_demandee, 0))
+             WHERE {filtre}
             """.format(
                 quant=quant_table,
                 request=request_table,
                 line=line_table,
-                existence="NOT EXISTS" if suffisant else "EXISTS",
+                filtre=filtre,
+                manque=manque,
             )
         )
         # fetchall() : liste de tuples ; row[0] est l'id de la demande.

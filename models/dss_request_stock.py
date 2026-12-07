@@ -45,8 +45,13 @@ class DssRequestStock(models.Model):
             ["qty"],
             [],
         )
-        # quants[0]["qty"] : total du premier (et unique) groupe.
-        return quants[0]["qty"] if quants else 0.0
+        # Aucun quant trouve : read_group renvoie une liste vide, donc 0.
+        if not quants:
+            return 0.0
+        # quants[0]["qty"] : total du premier (et unique) groupe. Odoo peut
+        # renvoyer None (ou False) quand la somme est vide : on force 0.0
+        # pour que les comparaisons de stock restent toujours numeriques.
+        return quants[0].get("qty") or 0.0
 
     def _dss_plafonner_sorties(self):
         """Ramène chaque quantité sortie au stock réellement disponible.
