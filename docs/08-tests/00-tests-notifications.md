@@ -15,6 +15,7 @@ Le manifeste déclare des tests de notifications, d'emplacements, de services, d
 | `test_notification_event_keys_are_unique` | La contrainte SQL rejette un doublon demande/événement. |
 | `test_approval_uses_one_event_for_both_entry_points` | Vérifie seulement l'absence initiale de journal `stock_approval`; il ne teste pas les deux points d'entrée annoncés par son nom. |
 | `test_rejection_keeps_motif_in_notification_context` | Le motif fourni apparaît dans le corps rendu du mail de rejet. |
+| `test_auto_validation_email_alerts_magasin_only` | L'auto-validation du Chef crée l'événement `chef_auto_validation`, destiné au seul groupe Magasin, dont le corps indique que le Chef a créé la DSS, auto-soumis sa validation, et que la demande attend validation et vérification. |
 | `test_return_to_requester_email_contains_rejection_motif` | Destinataire demandeur et motif inclus dans le courriel de renvoi. |
 | `test_security_is_not_notified_without_a_real_dss_security_transition` | L'action d'approbation Stock ne crée pas de clé d'événement `security`. |
 | `test_stock_approval_email_contains_quantity_change_motif` | L'e-mail de validation Stock contient le motif d'écart et le nom de l'article dans une liste `<ul><li>`, sans `<br/>` dans le bloc des motifs. |

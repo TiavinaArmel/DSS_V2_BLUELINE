@@ -8,6 +8,15 @@ de serveur SMTP. Ils verifient surtout les objets mail.mail et le journal DSS.
 # Importe les outils de tests integres a Odoo.
 from odoo.tests import common
 
+# Odoo 10 s'execute en Python 2, ou l'entite HTML se decode avec HTMLParser.
+# Python 3 fournit html.unescape: le test reste lisible dans les deux cas.
+try:
+    from html import unescape as html_unescape
+except ImportError:
+    from HTMLParser import HTMLParser
+
+    html_unescape = HTMLParser().unescape
+
 # datetime et timedelta servent a vieillir artificiellement un journal
 # pour tester la purge des courriels.
 from datetime import datetime, timedelta
@@ -229,6 +238,34 @@ class TestDssNotifications(common.TransactionCase):
         ).mail_id
         # Verifie que le texte du motif se trouve dans le corps HTML du mail.
         self.assertIn("Stock indisponible", mail.body_html)
+
+    def test_auto_validation_email_alerts_magasin_only(self):
+        """L'auto-validation du Chef envoie un message dedie au Magasin."""
+        request, _requester_email, _chef_email, magasin_email = (
+            self._create_routed_request("AUTO-VALIDATION")
+        )
+
+        request.sudo()._dss_notify_auto_validation()
+
+        log = self.NotificationLog.search(
+            [
+                ("request_id", "=", request.id),
+                ("event_key", "=", "chef_auto_validation"),
+            ],
+            limit=1,
+        )
+        # Le rendu du template encode les accents en entites HTML (&#233;).
+        body = html_unescape(" ".join(log.mail_id.body_html.split()))
+        self.assertEqual(
+            set(log.recipient_emails.split(",")), set([magasin_email])
+        )
+        self.assertIn(
+            u"a cr\u00e9\u00e9 une DSS et a auto-soumis sa validation.", body
+        )
+        self.assertIn(
+            u"Cette demande attend votre validation et v\u00e9rification.",
+            body,
+        )
 
     def test_stock_approval_notifies_requester_with_closure_instruction(self):
         request, requester_email, chef_email, _magasin_email = (

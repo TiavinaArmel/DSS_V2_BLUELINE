@@ -45,7 +45,7 @@ Lorsque le Chef du service est lui-même le demandeur, l'étape Chef serait impo
 | Transition | `valide_magasin` directement, sans passer par `valide_chef`. |
 | Traces | `signataire_chef_id` = utilisateur courant, `date_validation_chef` = horodatage, `auto_validee_chef = True`. |
 | Chatter | « <b>{Chef}</b> a créé et validé sa propre demande (auto-validation) : elle passe directement à l'étape <b>Validation Stock</b>. » |
-| Notification | `_dss_notify_chef_validation()` : même courriel que la validation Chef (Magasin + demandeur). |
+| Notification | `_dss_notify_auto_validation()` : courriel dédié `chef_auto_validation` vers le groupe Magasin. Le texte précise que le Chef a créé la DSS et auto-soumis sa validation, et que la demande attend la validation et vérification du Magasin. Le demandeur n'est pas destinataire de ce courriel : il est l'auteur de l'action et la trace reste dans le chatter. |
 
 Le contournement de la séparation des tâches est structurel : les trois entrées (`action_auto_valider_chef()`, `action_soumettre()`, filet de `action_valider_chef()`) revérifient l'identité avant d'appeler `_dss_valider_par_chef_demandeur()`, qui ne passe pas par `_dss_role_actor()`. `_dss_role_actor()` continue de refuser toute autre auto-validation.
 
@@ -55,5 +55,5 @@ Le contournement de la séparation des tâches est structurel : les trois entré
 |---|---|
 | Confirmation | Le wizard ne porte pas la logique de transition. |
 | État cible | `valide_magasin`. |
-| Auto-validation | Assistant dédié, Chef demandeur uniquement, `auto_validee_chef` et mail de validation Chef. |
+| Auto-validation | Assistant dédié, Chef demandeur uniquement, `auto_validee_chef` et mail dédié `chef_auto_validation` au Magasin. |
 | Source | [`dss_request_workflow.py`](../../models/dss_request_workflow.py), [`dss_validation_wizard.py`](../../models/dss_validation_wizard.py). |

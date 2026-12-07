@@ -451,6 +451,21 @@ class DssRequestNotification(models.Model):
             )
 
     @api.multi
+    def _dss_notify_auto_validation(self):
+        """Previent le Magasin qu'un Chef a auto-valide sa propre demande.
+
+        Evenement distinct de `chef_validation` : le courriel doit expliquer
+        que le demandeur et le validateur sont la meme personne, afin que le
+        Magasin sache qu'aucun controle hierarchique n'a eu lieu avant lui.
+        """
+        for rec in self:
+            rec._dss_notify_workflow(
+                "chef_auto_validation",
+                u"Auto-validation Chef",
+                rec._dss_group_emails("dss_v2.group_dss_magasin"),
+            )
+
+    @api.multi
     def _dss_notify_rejection(self, previous_state):
         # Traite chaque demande rejetee du recordset.
         for rec in self:

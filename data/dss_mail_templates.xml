@@ -137,6 +137,12 @@
                             <strong>${object.service_demandeur_id.name or 'Non renseigné'}</strong>,
                             a été validée par le Chef de service. Elle attend maintenant
                             la validation du magasin.
+                            % elif ctx.get('dss_event_key') == 'chef_auto_validation':
+                            L'utilisateur
+                            <strong>${object.demandeur_id.name or 'Non renseigné'}</strong>,
+                            <strong>Chef DSS du service ${object.service_demandeur_id.name or 'Non renseigné'}</strong>,
+                            a créé une DSS et a auto-soumis sa validation.
+                            Cette demande attend votre validation et vérification.
                             % elif ctx.get('dss_event_key') == 'chef_rejection':
                             Votre demande a été rejetée par le Chef du service
                             <strong>${object.service_demandeur_id.name or 'Non renseigné'}</strong>.

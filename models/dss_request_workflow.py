@@ -983,7 +983,10 @@ class DssRequestWorkflow(models.Model):
             ) % html_escape(user.name),
             subtype="mail.mt_note",
         )
-        self._dss_notify_chef_validation()
+        # Evenement dedie : le Magasin doit savoir que le demandeur et le
+        # validateur sont le meme Chef, et qu'aucune validation hierarchique
+        # n'a precede son propre controle.
+        self._dss_notify_auto_validation()
 
     @api.multi
     def action_auto_valider_chef(self):

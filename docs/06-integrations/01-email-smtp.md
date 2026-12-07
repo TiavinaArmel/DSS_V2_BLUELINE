@@ -26,6 +26,7 @@ Chaque corps est construit en HTML. Le nom de l'utilisateur, le nom des articles
 |---|---|---|
 | `submission` | Chef DSS assigné au service | Non |
 | `chef_validation` | Groupe Magasin actif et demandeur | Non |
+| `chef_auto_validation` | Groupe Magasin actif uniquement | Non |
 | `chef_rejection` | Demandeur | Oui |
 | `stock_rejection` | Demandeur et groupe Chef actif | Oui |
 | `stock_approval` | Demandeur et groupe Chef actif, sauf nouveau Basculement | Oui, si une ligne possède `motif_ecart`; rendu dans une liste HTML `<ul><li>` |
@@ -42,6 +43,7 @@ Le template XML affiche le demandeur (`demandeur_id`), le service (`service_dema
 |---|---|---|
 | `submission` | Chef du service | « Vous avez reçu une demande de sortie de stock de la part de **X**, du service **Y**. Elle attend votre validation en tant que Chef de service. » |
 | `chef_validation` | Magasin et demandeur | « La demande de **X**, du service **Y**, a été validée par le Chef de service. Elle attend maintenant la validation du magasin. » |
+| `chef_auto_validation` | Magasin | « L'utilisateur **X**, **Chef DSS du service Y**, a créé une DSS et a auto-soumis sa validation. Cette demande attend votre validation et vérification. » |
 | `chef_rejection` | Demandeur | « Votre demande a été rejetée par le Chef du service **Y**. Le motif figure ci-dessous. » |
 | `return_to_requester` | Demandeur | « Votre demande vous a été renvoyée pour correction… » |
 | `stock_approval` | Demandeur et Chef, sauf nouveau Basculement | « La demande de **X** a été validée par le magasin. Elle peut maintenant être clôturée. » |
