@@ -29,8 +29,23 @@
 | Chef Magasin | À valider (validation finale) | porte sur l'état `attente_validation_finale`. |
 | Tous | Retournées | `retourne_par_validation_finale = True` (2.27). |
 | Tous | Auto-validées | `auto_validee_chef = True` (2.27). |
+| Tous | Reliquats en attente | `is_reliquat = True` et `state not in ['cloture', 'rejete']` (2.28). |
+| Tous | Stock disponible | `stock_suffisant = True` (2.28), via `_search_stock_suffisant()`. |
 
 Les filtres temporels utilisent `context_today()` et `relativedelta`; `uid` représente l'utilisateur connecté. L'accès aux filtres limités par `groups` ne constitue pas une règle de sécurité des enregistrements.
+
+## 2 bis. Filtre calculé « Stock disponible » (version 2.28)
+
+`stock_suffisant` n'est pas stocké : il compare, pour chaque ligne, `qty_dispo` et `qty_demandee`. Odoo 10 n'accepte un attribut `search` que sur un champ non stocké, et la méthode `_search_stock_suffisant()` évite deux pièges d'une implémentation naïve.
+
+| Piège évité | Solution retenue |
+|---|---|
+| Parcours complet de la base | Une CTE agrège `stock_quant` par couple `(location_id, product_id)`, **uniquement** pour les emplacements utilisés par une DSS; une sous-requête `EXISTS` / `NOT EXISTS` corrélée compare ensuite les lignes. Une seule requête, aucun enregistrement chargé, aucune requête par ligne. |
+| `AccessError` sur `stock.quant` | La requête est du SQL direct : elle ne passe par aucune ACL, donc un demandeur sans droits Inventory peut filtrer. Les lectures de disponibilité restées en ORM (`qty_dispo`, `_dss_qty_disponible`) sont en `sudo()` read-only. |
+
+La méthode renvoie `[('id', 'in', ids)]`; `search()` combine ce domaine avec celui de l'appelant **puis** applique les `ir.rule`, qui écartent les DSS non visibles. Le filtre ne contourne donc pas la sécurité d'enregistrement.
+
+Limite assumée : la liste d'identifiants grandit avec le nombre de DSS, pas avec le volume de `stock_quant`. Le filtre combiné à « Reliquats en attente » reste le cas d'usage recommandé.
 
 ## 3. Regroupements
 
@@ -52,5 +67,6 @@ Les filtres temporels utilisent `context_today()` et `relativedelta`; `uid` repr
 |---|---|
 | Filtres | Ils ajoutent un domaine de recherche, ils ne limitent pas les accès ORM. |
 | Groupes | Les filtres Chef, Magasin et Chef Magasin portent des attributs `groups` ; « Retournées » et « Auto-validées » sont visibles par tous. |
+| Stock disponible | Depuis 2.28, calculé par requête SQL et filtré après les règles d'enregistrement ; aucun parcours Python de la base. |
 | Demandeur/Sécurité | Aucun filtre spécifique à ces groupes n'est déclaré dans cette vue. |
 | Source | [`views/dss_request_search_views.xml`](../../views/dss_request_search_views.xml). |

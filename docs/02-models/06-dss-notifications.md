@@ -37,6 +37,7 @@ Sans destinataire valide ou sans template, la méthode n'enfile pas de courriel.
 - Après l'approbation Stock (`stock_approval`), le demandeur et le groupe Chef sont informés que la DSS peut être clôturée. Depuis 2.19, cet événement n'est pas émis pour un Basculement à `attente_retour` : sa clôture n'est possible qu'après confirmation du retour par le Magasin.
 - Après l'auto-validation du Chef demandeur (`chef_auto_validation`), seul le groupe Magasin est informé, par un courriel distinct de `chef_validation` : il indique que le Chef a créé la DSS et auto-soumis sa validation, et que la demande attend sa validation et vérification. L'auteur de l'action n'a pas besoin de se notifier lui-même ; le chatter conserve la trace.
 - Après la clôture (`closure`), le Chef, le Magasin et le demandeur sont informés.
+- Après le réapprovisionnement d'un reliquat (`reliquat_stock_disponible`, 2.28), les groupes Chef Magasin et Magasin sont informés que le stock couvre la DSS et qu'elle peut être validée. L'événement est émis par la tâche planifiée quotidienne `_dss_cron_notifier_reliquats()`, et le booléen `notifie_stock` garantit une seule émission par reliquat.
 - La clôture normale est réalisée par le demandeur d'origine.
 - Le Chef dispose d'une clôture exceptionnelle, ouverte par une action distincte et exigeant un motif.
 - Le template utilise `ctx.get('dss_event_key')` pour afficher un message adapté à chaque événement.

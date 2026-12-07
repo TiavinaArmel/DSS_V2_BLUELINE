@@ -47,6 +47,30 @@ class DssRequestLine(
     qty_standard = fields.Float(
         string="Qte Disponible", compute="_compute_qty_standard", store=True
     )
+    # ------------------------------------------------------------------
+    # AM-04 : STOCK INSUFFISANT
+    # Ces trois champs sont calcules et non stockes : ils relisent toujours
+    # le stock reel, si bien que l'alerte disparait des le reapprovisionnement.
+    # ------------------------------------------------------------------
+    # compute="..." : en Odoo 10, on donne le NOM de la méthode sous forme
+    # de texte (les versions récentes acceptent la fonction directement).
+    # store=False : aucune colonne en base, la valeur est recalculée à
+    # chaque lecture, donc toujours à jour par rapport au stock.
+    qty_dispo = fields.Float(
+        string=u"Qte disponible",
+        compute="_compute_qty_dispo",
+        store=False,
+    )
+    qty_manquante = fields.Float(
+        string=u"Qte manquante",
+        compute="_compute_qty_manquante",
+        store=False,
+    )
+    stock_alert = fields.Char(
+        string=u"Alerte stock",
+        compute="_compute_stock_alert",
+        store=False,
+    )
     # champ de type décimal, pour la saisie de la quantité demandée en sortie/retour
     qty_demandee = fields.Float(string="Qte Demandee")
     # champ de type décimal, pour la quantité réellement sortie du stock
@@ -108,6 +132,109 @@ class DssRequestLine(
                 ]
             )
             line.qty_standard = sum(quant.qty for quant in quants)
+
+    @api.depends("product_id", "request_id.location_id")
+    def _compute_qty_dispo(self):
+        """Somme des quants du produit dans l'emplacement source de la DSS.
+
+        Le domaine utilise '=' volontairement : les sous-emplacements ne sont
+        pas consolidés, comme pour qty_standard.
+        """
+        # sudo() : la disponibilité est une donnée d'affichage, et un
+        # demandeur sans droits Inventory ne doit pas provoquer d'AccessError
+        # en saisissant sa ligne.
+        # self.env["stock.quant"] donne accès au modele (la table) des
+        # quantites en stock. StockQuant n'est pas une ligne, mais le modele.
+        StockQuant = self.env["stock.quant"].sudo()
+        # self est un « recordset » : une collection de lignes. La boucle
+        # traite chaque ligne une par une.
+        for line in self:
+            request = line.request_id
+            # Sans emplacement source ni article, il n'y a rien a compter :
+            # on met 0 et « continue » passe a la ligne suivante.
+            if not request or not request.location_id or not line.product_id:
+                line.qty_dispo = 0.0
+                continue
+            # search(domaine) : le domaine est une liste de tuples
+            # (champ, operateur, valeur). Les tuples sont relies par ET.
+            quants = StockQuant.search(
+                [
+                    ("location_id", "=", request.location_id.id),
+                    ("product_id", "=", line.product_id.id),
+                ]
+            )
+            # sum(valeur for ligne in liste) : additionne le champ qty
+            # de chaque resultat trouve.
+            line.qty_dispo = sum(quant.qty for quant in quants)
+
+    @api.depends("qty_demandee", "qty_dispo")
+    def _compute_qty_manquante(self):
+        """max(0, qty_demandee - qty_dispo)."""
+        for line in self:
+            manque = line.qty_demandee - line.qty_dispo
+            # float_compare(a, b) renvoie -1, 0 ou 1. Il vaut mieux que
+            # « manque > 0 » : il ignore les minuscules erreurs d'arrondi
+            # des nombres a virgule (0.30000000000000004 par exemple).
+            # Ici : si le manque est positif, on le garde, sinon on met 0.
+            line.qty_manquante = (
+                manque
+                if float_compare(manque, 0.0, precision_digits=2) > 0
+                else 0.0
+            )
+
+    @api.depends("qty_manquante", "qty_dispo")
+    def _compute_stock_alert(self):
+        """Message d'alerte non bloquant, vide quand le stock suffit."""
+        # _dss_format_quantite est une methode @api.model : elle s'appelle
+        # sur le modele, sans avoir besoin d'une demande precise. On la
+        # garde dans une variable pour ne pas la rechercher a chaque tour.
+        formateur = self.env["dss.request"]._dss_format_quantite
+        for line in self:
+            # Sans emplacement source, aucune disponibilité ne peut être
+            # annoncée : pas d'alerte tant que la DSS n'est pas située.
+            if not line.request_id.location_id or not line.product_id:
+                line.stock_alert = False
+                continue
+            # False (et non "") est la convention Odoo pour un Char vide.
+            if float_compare(line.qty_manquante, 0.0, precision_digits=2) <= 0:
+                line.stock_alert = False
+                continue
+            # %s est remplace, dans l'ordre, par les deux valeurs du tuple.
+            # Le « u » devant le texte signifie « Unicode » : Odoo 10 tourne
+            # en Python 2, ou les accents exigent ce prefixe.
+            line.stock_alert = (
+                u"Seulement %s dispo. Veuillez créer une nouvelle DSS "
+                u"pour le reste (%s)"
+                % (
+                    formateur(line.qty_dispo),
+                    formateur(line.qty_manquante),
+                )
+            )
+
+    @api.onchange("qty_demandee")
+    def _onchange_qty_demandee_stock_alert(self):
+        """Avertit sans bloquer dès que la quantité dépasse le stock.
+
+        La saisie et l'enregistrement restent autorisés : seul un avertissement
+        est affiché, et la quantité manquante peut être scindée en reliquat.
+        """
+        # @api.onchange se declenche dans le formulaire, AVANT
+        # l'enregistrement : la fiche n'est pas encore en base.
+        # Odoo ne recalcule donc pas les champs calcules tout seul :
+        # on appelle les deux calculs a la main.
+        # Retourner {'warning': ...} affiche un message, mais n'empeche pas
+        # d'enregistrer : c'est un avertissement, pas un refus.
+        if not self.request_id.location_id or not self.product_id:
+            return
+        self._compute_qty_dispo()
+        self._compute_qty_manquante()
+        if self.stock_alert:
+            return {
+                "warning": {
+                    "title": u"Stock insuffisant",
+                    "message": self.stock_alert,
+                }
+            }
 
     @api.depends("request_id.sens_mouvement", "request_id.type_intervention")
     def _compute_is_sortie_only(self):

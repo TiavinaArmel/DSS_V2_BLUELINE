@@ -29,6 +29,12 @@
 | `is_qty_modified` | `Boolean` | Défaut `False`, `readonly=True`, `copy=False` | Indique que le wizard de modification des quantités a été confirmé. |
 | `motif_rejet` | `Text` | Aucun | Motif reporté depuis le wizard de rejet. |
 | `line_ids` | `One2many(dss.request.line)` | Relation inverse `request_id` | Lignes de la demande. |
+| `dss_origine_id` | `Many2one(dss.request)` | `readonly=True`, `copy=False`, `ondelete='set null'` | Depuis 2.28, DSS d'origine d'un reliquat créé par « Scinder la demande ». |
+| `reliquat_ids` | `One2many(dss.request)` | Inverse `dss_origine_id`, `readonly=True` | Depuis 2.28, reliquats issus de la demande, listés dans l'onglet « Reliquats » (masqué tant qu'il est vide). |
+| `is_reliquat` | `Boolean` | Défaut `False`, `readonly=True`, `copy=False` | Depuis 2.28, vrai sur la DSS créée pour la quantité qui manquait. Porte le refus de validation Stock tant que le stock est insuffisant. |
+| `notifie_stock` | `Boolean` | Défaut `False`, `readonly=True`, `copy=False` | Depuis 2.28, posé par la tâche planifiée après l'alerte de réapprovisionnement; évite une seconde notification pour le même reliquat. |
+| `stock_suffisant` | `Boolean` | `compute`, `search`, non stocké | Depuis 2.28, vrai si chaque ligne vérifie `qty_dispo >= qty_demandee`. Filtrable dans la recherche via `_search_stock_suffisant()`. |
+| `stock_alert` | `Char` | `compute`, non stocké | Depuis 2.28, concaténation des `stock_alert` des lignes, utilisée par le bandeau rouge du formulaire. Vaut `False` quand toutes les lignes sont servables. |
 | `signataire_demandeur_id` | `Many2one(res.users)` | `readonly=True`, `copy=False` | Acteur ayant soumis la demande; distinct du propriétaire `demandeur_id`. |
 | `date_soumission` | `Datetime` | `readonly=True`, `copy=False` | Horodatage de soumission. |
 | `signataire_chef_id` | `Many2one(res.users)` | `readonly=True` | Utilisateur ayant validé l'étape Chef. |
@@ -51,6 +57,11 @@ Les champs métiers de soumission ne portent pas `required=True` dans le modèle
 | `_default_service_demandeur` | `@api.model` | Préremplit le service de l'utilisateur courant via `_dss_service_for_user()`, s'il en a un. |
 | `write` | `@api.multi` | Réserve la modification du service au superuser/administrateur, trace les changements après soumission et refuse toute écriture hors brouillon (verrou d'état, voir § 5 ter). |
 | `_onchange_location_id_qty_standard` | `@api.onchange('location_id')` | Recalcule la disponibilité des articles pour l'emplacement sélectionné. |
+| `_dss_format_quantite` | `@api.model` | Formate une quantité sans décimale inutile (`64.0` devient `64`) pour les messages d'alerte et la scission. |
+| `_dss_lignes_en_manque` | `@api.multi` | Retourne les lignes dont `qty_manquante > 0`. Base commune de la scission et de la tâche planifiée. |
+| `_compute_stock_suffisant` | `@api.depends('line_ids.qty_dispo', 'line_ids.qty_demandee', ...)` | Agrège les quants en **une** requête `read_group` pour tout le recordset, puis compare chaque ligne. Aucune requête par ligne dans la liste. |
+| `_search_stock_suffisant` | `@api.model` | Rend `stock_suffisant` filtrable par une requête SQL unique (voir § 5 quinquies). |
+| `_compute_stock_alert` | `@api.depends('line_ids.stock_alert', ...)` | Concatène les alertes de lignes pour le bandeau du formulaire. |
 
 Les méthodes de transition sont documentées dans [le workflow](03-dss-request-workflow.md).
 
@@ -121,6 +132,24 @@ Ces éléments ont été posés sans logique de flux : ni bouton, ni transition,
 
 Le verrou d'état des versions précédentes est conservé ; il couvre désormais aussi le nouvel état.
 
+## 5 quinquies. Stock insuffisant, scission et reliquat (version 2.28)
+
+Le module n'interdit plus une quantité supérieure au stock : il la signale, permet de la scinder et suit le reliquat jusqu'au réapprovisionnement.
+
+| Élément | Comportement |
+|---|---|
+| Alerte | Les lignes portent `qty_dispo`, `qty_manquante` et `stock_alert`; la demande expose `stock_alert` (agrégat) et le bandeau rouge du formulaire. Aucune écriture n'est bloquée. |
+| Scission | `action_scinder()` crée une DSS en brouillon pour les quantités manquantes, avec `dss_origine_id` et `is_reliquat = True`, puis ramène `qty_demandee` des lignes d'origine à `qty_dispo`. Le BCI du reliquat est dérivé de l'original (`<BCI>-R1`, `-R2`, etc.) pour respecter l'unicité. |
+| Suivi | L'onglet « Reliquats » liste `reliquat_ids`; la liste principale signale les reliquats servis en vert et les reliquats en attente en rouge via `stock_suffisant`. |
+| Validation | `stock_suffisant` est faux tant qu'une ligne manque de stock : la validation Stock d'un reliquat est refusée. Une demande ordinaire non suffisante est plafonnée au disponible, sans mouvement au-delà. |
+| Réapprovisionnement | La tâche planifiée quotidienne `_dss_cron_notifier_reliquats()` traite les reliquats non clôturés du plus ancien au plus récent, poste « Le stock est disponible pour la DSS X », envoie l'événement `reliquat_stock_disponible` et pose `notifie_stock`. |
+
+### Filtre `stock_suffisant` : requête SQL, pas de parcours Python
+
+`_search_stock_suffisant()` exécute une requête unique : une CTE agrège `stock_quant` par couple `(location_id, product_id)` pour les seuls emplacements utilisés par une DSS, puis une sous-requête `EXISTS` / `NOT EXISTS` corrélée compare chaque ligne à son stock. La méthode renvoie la liste d'identifiants demandée, sans charger d'enregistrement et sans passer par les ACL de `stock.quant` : un demandeur sans droits Inventory peut donc filtrer.
+
+Les règles d'enregistrement restent appliquées : le domaine renvoyé est combiné par `search()` avec celui de l'appelant et avec les `ir.rule`. Limite assumée : la liste d'identifiants grandit avec le nombre de DSS (et non avec le volume de `stock_quant`), et le filtre seul n'évite pas le balayage de `dss_request`.
+
 ## 6. Limite connue : module mono-société
 
 `dss.request` ne possède **aucun champ `company_id`**. Le module est donc conçu pour une seule société : dans une base Odoo multi-société, les demandes de toutes les sociétés seraient visibles par les rôles DSS autorisés, sans cloisonnement. Cette limite est assumée et documentée ; l'ajouter supposerait un champ société, une règle d'enregistrement par société et une valeur par défaut à la création.
@@ -133,4 +162,5 @@ Le verrou d'état des versions précédentes est conservé ; il couvre désormai
 | Sens | `sens_mouvement` est stocké et recalculé selon `type_intervention`. |
 | Contrôles | Les champs requis de soumission sont validés par l'action, pas par `required=True` sur tous les champs. |
 | Société | Mono-société : aucun `company_id`, donc aucun cloisonnement par société. |
+| Reliquat | `dss_origine_id` / `is_reliquat` depuis 2.28; la donnée `stock_suffisant` est calculée, jamais stockée. |
 | Source | [`models/dss_request.py`](../../models/dss_request.py). |

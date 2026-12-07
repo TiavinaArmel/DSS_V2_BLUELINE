@@ -1,4 +1,4 @@
-# DSS — Fondations de la double validation (2.1 → 2.6), suivi jusqu'à la 2.27
+# DSS — Fondations de la double validation (2.1 → 2.6), suivi jusqu'à la 2.28
 
 Documentation de référence de ce qui a été posé entre `615b69b` et `f168bee`.
 Périmètre : **données, sécurité, verrous uniquement**. Aucune logique de flux :
@@ -227,5 +227,28 @@ Vérifications : `py_compile` des modèles et analyse XML des vues et du rapport
 - Reste de la chaîne (état `attente_validation_finale` → actions, retours,
   notifications) : traité en 2.24 pour le circuit nominal et en 2.26 pour le
   rejet final.
+
+## 9. AM-04 — stock insuffisant, scission et reliquat (version 2.28)
+
+Le blocage à la validation Stock est remplacé par une alerte non bloquante, une scission en reliquat et un suivi du réapprovisionnement.
+
+| Bloc | Contenu livré | Fichiers |
+|---|---|---|
+| Alerte ligne | `qty_dispo` (quants relus à chaque calcul), `qty_manquante` (`max(0, demandée - dispo)`) et `stock_alert` (calculés, non stockés); `@api.onchange('qty_demandee')` retourne `{'warning': {...}}` sans refuser l'enregistrement. Lecture de disponibilité en `sudo()` read-only. | `models/dss_request_line.py` |
+| Alerte demande | `stock_alert` agrégé pour le bandeau; `stock_suffisant` calculé (une agrégation `read_group` par lot) et filtrable. | `models/dss_request.py` |
+| Scission | `action_scinder()` crée un reliquat brouillon (`dss_origine_id`, `is_reliquat`), BCI suffixé `-R1`, `-R2`…, ramène l'origine à `qty_dispo` par `_dss_write_workflow()`, trace les deux chats et ouvre la nouvelle DSS. | `models/dss_request_workflow.py` |
+| Validation Stock | `_dss_check_stock_suffisant()` appelée par `_prepare_quantities_before_stock_validation()` avant le calcul de `has_ecart` : reliquat insuffisant refusé (« Stock insuffisant : en attente de réapprovisionnement. »), demande ordinaire plafonnée. Les générateurs de mouvements rejouent le plafond (aucun stock négatif). | `models/dss_request_stock.py` |
+| Filtre | `_search_stock_suffisant()` : requête SQL unique (CTE sur `stock_quant` limitée aux emplacements DSS + `EXISTS` / `NOT EXISTS` corrélé). Remplace un `search([])` Python qui parcourait toute la base et lisait `stock.quant` par l'ORM. | `models/dss_request.py` |
+| Tâche planifiée | « DSS - Notification des reliquats réapprovisionnés », quotidienne : `_dss_cron_notifier_reliquats()`, du plus ancien au plus récent, message « Le stock est disponible pour la DSS X », e-mail `reliquat_stock_disponible`, `notifie_stock` pour ne pas répéter. | `data/dss_cron.xml`, `models/dss_request_stock.py`, `models/dss_notification.py` |
+| Vues | Bandeau `alert alert-danger`, bouton « Scinder la demande », onglet « Reliquats », `decoration-danger` sur les lignes en manque, `decoration-success` / `decoration-danger` dans la liste, filtres « Reliquats en attente » et « Stock disponible ». | `views/dss_request_views.xml`, `views/dss_request_search_views.xml` |
+
+Écart assumé par rapport à la lettre de la spécification : le refus « en attente de réapprovisionnement » ne s'applique qu'aux reliquats. `stock_suffisant` se calcule sur `qty_demandee`; un refus général aurait rendu inutilisable l'ajustement « Modifier Qte » de l'AM-05, où le magasinier corrige `qty_sortie` sans modifier la demande. Une demande ordinaire insuffisante est donc plafonnée au disponible, avec une note de chatter.
+
+Vérifications : `py_compile` des modèles concernés et analyse XML des vues, du cron et du template (OK). Aucune exécution de la suite `--test-enable` pour les raisons de schéma décrites au § 5; le filtre SQL n'a pas été mesuré par `EXPLAIN` sur une base réelle.
+
+## 10. Points ouverts après la 2.28
+- Mesurer le filtre `stock_suffisant` par `EXPLAIN` sur une base de production (usage attendu de l'index de `stock_quant.location_id`).
+- Confirmer avec le métier le sort du reliquat si la demande d'origine est rejetée ou renvoyée après scission : aucun lien d'annulation n'est posé aujourd'hui.
+- La tâche planifiée n'alerte qu'une fois par reliquat (`notifie_stock`) : un second réapprovisionnement partiel n'émet pas de nouvelle alerte.
 
 <!-- dispatché vers : 09-maintenance/00-depannage.md, 04-workflow/00-cycle-de-vie.md, 26/11/2026 -->

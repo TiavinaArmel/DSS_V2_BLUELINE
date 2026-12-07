@@ -3,7 +3,7 @@
     "name": "DSS V2 - Demande de Sortie de Stock",
 
     # Version du module DSS
-    "version": "2.27",
+    "version": "2.28",
 
     # Dépendances Odoo :
     # - web   : assets et rapports QWeb

@@ -28,14 +28,30 @@ Pour un `depannage`, le routeur appelle toujours `_generer_mouvement_sortie()` p
 
 | Mouvement | Source | Destination | Vérification dans le code DSS |
 |---|---|---|---|
-| Sortie | `location_id` | `partner_id.property_stock_customer`, sinon emplacement client standard | `stock.quant.read_group()` sur `location_id` et `product_id`; compare `qty_sortie` au champ agrégé `qty`. |
+| Sortie | `location_id` | `partner_id.property_stock_customer`, sinon emplacement client standard | `_dss_qty_disponible()` sur `location_id` et `product_id`; depuis 2.28, aucune exception n'est levée : `qty_sortie` est plafonnée au disponible avant la création du picking. |
 | Entrée de validation Stock | Emplacement client du partenaire, sinon emplacement client standard | `location_id` | Pas de contrôle de disponibilité de stock source dans cette méthode. |
 | Retour à la clôture (sortie seule) | Emplacement client du partenaire, sinon emplacement client standard | `location_id` d'origine | Créé uniquement si la quantité retournée est positive. |
 | Retour à la clôture (transfert interne) | `location_dest_id` | `location_id` d'origine | Picking `internal`; la destination doit être un emplacement interne, sinon `ValidationError`. |
 | Retour Basculement | Emplacement client du partenaire, sinon emplacement client standard | `location_id` | Lignes initiales plafonnées à `qty_sortie`; suppléments sans plafond; lien `picking_retour_id`. |
-| Transfert interne | `location_id` | `location_dest_id` | Destination obligatoire et contrôle `stock.quant.read_group()` de la quantité source. |
+| Transfert interne | `location_id` | `location_dest_id` | Destination obligatoire et `_dss_qty_disponible()`; `qty_sortie` est plafonnée au stock source (2.28), sans exception. |
 
 La destination du transfert interne est également contrôlée dans la méthode, même si la soumission exige déjà une destination pour `appro_distant`.
+
+## 3 bis. Stock insuffisant et reliquat (version 2.28)
+
+La validation Stock ne rejette plus une quantité supérieure au stock : elle la réduit, et seul un reliquat non réapprovisionné reste bloqué.
+
+| Méthode | Rôle |
+|---|---|
+| `_dss_sortie_consomme_stock()` | Vrai pour les sens `Sortie`, `Transfert` et `Sortie + Entree`, seuls parcours qui retirent du stock à la validation. |
+| `_dss_qty_disponible(product)` | Quantité agrégée de l'article dans `location_id`, lue en `sudo()` (read-only) pour ne pas dépendre des droits Inventory de l'acteur. |
+| `_dss_plafonner_sorties()` | Ramène chaque `qty_sortie` au disponible par `_dss_write_workflow()` et poste une note de chatter (« sortie plafonnée à X au lieu de Y »). |
+| `_dss_check_stock_suffisant()` | Appelée par `_prepare_quantities_before_stock_validation()` : `stock_suffisant` vrai → rien à faire ; reliquat faux → `ValidationError("Stock insuffisant : en attente de réapprovisionnement.")` ; demande ordinaire fausse → plafonnement. |
+| `_dss_cron_notifier_reliquats()` | Tâche planifiée quotidienne : reliquats non clôturés et non notifiés, du plus ancien au plus récent; message de chatter, événement `reliquat_stock_disponible` et `notifie_stock = True`. |
+
+Les deux générateurs de mouvements (`_generer_mouvement_sortie()`, `_generer_mouvement_transfert()`) rejouent le plafond juste avant de créer le picking : une quantité forcée par un script ou un import ne peut donc pas produire de stock négatif. L'ancien `ValidationError` « Quantite insuffisante pour l article … » a été supprimé.
+
+Choix de périmètre : le refus strict ne vise que les reliquats (`is_reliquat = True`). Une demande ordinaire non suffisante est plafonnée, car `stock_suffisant` se calcule sur `qty_demandee` : un refus général rendrait inutilisable l'ajustement « Modifier Qte » de l'AM-05, où le magasinier corrige `qty_sortie` sans changer la demande.
 
 ## 4. Modèles Odoo utilisés
 
@@ -67,6 +83,7 @@ Le picking est confirmé, affecté, puis terminé dans chacune des trois méthod
 | Repère | À retenir |
 |---|---|
 | Sortie/transfert | Utilisent `qty_sortie` et contrôlent la quantité agrégée du stock source. |
+| Stock insuffisant | Depuis 2.28, aucun mouvement ne dépasse le disponible : plafond à la validation Stock, rejoué dans les générateurs. Un reliquat non réapprovisionné est refusé; les autres demandes sont réduites avec une note de chatter. |
 | Entrée | Utilise `qty_retour`; aucun contrôle de disponibilité source n'est effectué par cette méthode. |
 | Retour clôture | Réservé aux interventions de sens `Sortie`, de sens `Transfert` et au `depannage`; un picking `incoming` (client) ou `internal` (destination distante) réintègre les articles dans `location_id`. |
 | Sortie + entrée | Deux appels successifs peuvent créer deux pickings; `picking_id` est réaffecté à chaque appel et ne conserve donc que le dernier lien. |

@@ -50,6 +50,12 @@ class DssRequestWorkflow(models.Model):
                     "qty_retour": 0.0,
                 })
 
+        # AM-04 : une sortie ne depasse jamais le stock reellement present.
+        # Une demande normale est plafonnee (le reste part en reliquat) ; un
+        # reliquat est refuse ici tant que le stock manque. Le controle est
+        # fait AVANT le calcul de l'ecart pour que has_ecart reste juste.
+        self._dss_check_stock_suffisant()
+
         self.has_ecart = any(
             float_compare(
                 line.qty_sortie + line.qty_retour,
@@ -429,6 +435,193 @@ class DssRequestWorkflow(models.Model):
             self._generer_mouvement_entree()
         elif self.sens_mouvement == "Transfert":
             self._generer_mouvement_transfert()
+
+    # ------------------------------------------------------------------
+    # AM-04 : SCISSION DE LA DEMANDE EN CAS DE STOCK INSUFFISANT
+    # ------------------------------------------------------------------
+    def _dss_prochain_bci_reliquat(self):
+        """Construit un BCI unique pour le reliquat, dérivé de l'original."""
+        self.ensure_one()
+        # (self.bci or self.name or u"DSS") : premiere valeur non vide ;
+        # .strip() retire les espaces autour.
+        base = (self.bci or self.name or u"DSS").strip()
+        index = 1
+        # Essaie -R1, -R2, etc. jusqu'a trouver un BCI libre.
+        while index <= 999:
+            # %s est remplace par les valeurs du tuple, dans l'ordre.
+            candidat = u"%s-R%s" % (base, index)
+            # search_count : compte les DSS qui portent deja ce BCI.
+            # sudo() : on veut voir TOUTES les DSS, pas seulement celles
+            # visibles par l'utilisateur qui clique.
+            existe = (
+                self.env["dss.request"]
+                .sudo()
+                .search_count([("bci", "=", candidat)])
+            )
+            if not existe:
+                return candidat
+            index += 1
+        raise ValidationError(
+            u"Impossible de générer un BCI unique pour le reliquat."
+        )
+
+    # @api.multi : en Odoo 10, obligatoire pour une methode appelee par un
+    # bouton ; elle peut alors recevoir plusieurs demandes.
+    @api.multi
+    def action_scinder(self):
+        """Reporte la quantité manquante sur une nouvelle DSS (reliquat).
+
+        La scission n'est jamais bloquée : seule la validation Stock du
+        reliquat attend le réapprovisionnement. La demande d'origine est
+        ramenée à la quantité réellement disponible.
+        """
+        self.ensure_one()
+        # Un retour de materiel fait ENTRER du stock : il n'y a rien a
+        # scinder.
+        if self.type_intervention == "retour_materiel":
+            raise ValidationError(
+                u"Un retour de matériel ne consomme pas de stock : "
+                u"il ne peut pas être scindé."
+            )
+        if self.state not in ("brouillon", "valide_chef", "valide_magasin"):
+            raise ValidationError(
+                u"La demande ne peut être scindée qu'avant la sortie de stock."
+            )
+        # env.uid : identifiant de l'utilisateur connecte.
+        # SUPERUSER_ID : l'administrateur technique, qui reste libre.
+        # has_group : teste l'appartenance a un groupe de securite.
+        # AccessError : erreur de droits (et non de donnees).
+        if self.env.uid != SUPERUSER_ID:
+            if not (
+                self.env.user == self.demandeur_id
+                or self.env.user.has_group("dss_v2.group_dss_chef")
+                or self.env.user.has_group("dss_v2.group_dss_magasin")
+            ):
+                raise AccessError(
+                    u"Seul le demandeur, le Chef DSS ou le Magasin peut "
+                    u"scinder cette demande."
+                )
+
+        # La quantité manquante est figée AVANT de ramener les lignes
+        # d'origine au disponible : qty_manquante dépend de qty_demandee.
+        # On FIGE ici (line, quantite manquante, disponible) pour chaque
+        # ligne : juste apres, on reduit qty_demandee, ce qui ferait
+        # tomber qty_manquante a 0 et perdrait l'information.
+        manques = [
+            (line, line.qty_manquante, line.qty_dispo)
+            for line in self._dss_lignes_en_manque()
+        ]
+        if not manques:
+            raise ValidationError(
+                u"Aucune quantité manquante : le stock disponible couvre "
+                u"déjà cette demande."
+            )
+
+        valeurs = {
+            "bci": self._dss_prochain_bci_reliquat(),
+            "partner_id": self.partner_id.id,
+            "lieu_intervention": self.lieu_intervention,
+            "date_intervention": self.date_intervention,
+            "location_id": self.location_id.id,
+            "location_dest_id": self.location_dest_id.id,
+            "type_intervention": self.type_intervention,
+            "dss_origine_id": self.id,
+            "is_reliquat": True,
+            # (0, 0, {...}) : commande Odoo 10 « creer une ligne » dans
+            # un champ One2many. Le premier 0 = creation, le second 0 =
+            # identifiant inexistant, le dictionnaire = valeurs.
+            "line_ids": [
+                (
+                    0,
+                    0,
+                    {
+                        "product_id": line.product_id.id,
+                        "qty_demandee": quantite_manquante,
+                        "observation": line.observation,
+                    },
+                )
+                for line, quantite_manquante, disponible in manques
+            ],
+        }
+        # create() impose le demandeur et son service à l'utilisateur courant.
+        # Le reliquat doit rester celui du demandeur d'origine : le contexte
+        # dss_user_id, reconnu par create() sous le superutilisateur, le
+        # conserve sans ouvrir la modification du demandeur aux non-admins.
+        # sudo() : cree la DSS avec les droits du superutilisateur.
+        # with_context(dss_user_id=...) : transmet le demandeur d'origine
+        # a create(), qui le reprend sous le superutilisateur.
+        # (self.demandeur_id.id or self.env.uid) : a defaut, l'utilisateur
+        # courant, pour ne jamais passer un identifiant vide.
+        reliquat = (
+            self.env["dss.request"]
+            .sudo()
+            .with_context(dss_user_id=(self.demandeur_id.id or self.env.uid))
+            .create(valeurs)
+        )
+        if not reliquat.service_demandeur_id and self.service_demandeur_id:
+            reliquat.sudo().write(
+                {"service_demandeur_id": self.service_demandeur_id.id}
+            )
+
+        # La demande d'origine ne garde que la quantité réellement servable :
+        # les deux DSS ne peuvent ainsi jamais dépasser le stock disponible.
+        # La demande d'origine ne garde que le disponible : les deux DSS
+        # ne peuvent donc jamais depasser ensemble le stock.
+        # max(disponible, 0.0) : jamais de quantite negative.
+        for line, quantite_manquante, disponible in manques:
+            line._dss_write_workflow(
+                {"qty_demandee": max(disponible, 0.0)}
+            )
+
+        detail = u"<br/>".join(
+            u"%s : quantité manquante %s"
+            % (
+                html_escape(line.product_id.name or u""),
+                self._dss_format_quantite(quantite_manquante),
+            )
+            for line, quantite_manquante, disponible in manques
+        )
+        self.message_post(
+            body=(
+                u"<b>%s</b> a scindé la demande : le reliquat a été reporté "
+                u"sur la nouvelle DSS <b>%s</b>.<br/>%s"
+            )
+            % (
+                html_escape(self.env.user.name),
+                html_escape(reliquat.name or u""),
+                detail,
+            ),
+            subtype="mail.mt_note",
+        )
+        reliquat.message_post(
+            body=(
+                u"<b>Reliquat de la DSS %s</b><br/>Cette demande reprend la "
+                u"quantité qui ne pouvait pas être servie. Sa validation "
+                u"Stock restera refusée tant que le stock sera "
+                u"insuffisant.<br/>%s"
+            )
+            % (html_escape(self.name or u""), detail),
+            subtype="mail.mt_note",
+        )
+        # env.ref("module.identifiant") : retrouve un enregistrement XML
+        # par son identifiant externe (ici la vue formulaire).
+        view = self.env.ref("dss_v2.view_dss_request_form")
+        # Un dictionnaire renvoye par un bouton est lu par le client Web
+        # comme une action : ici, ouvrir la nouvelle DSS.
+        # res_model/res_id : modele et enregistrement a afficher.
+        # views=[(id, "form")] : vue a utiliser.
+        # target="current" : dans la meme fenetre.
+        # form_view_initial_mode="edit" : ouvre directement en edition.
+        return {
+            "type": "ir.actions.act_window",
+            "name": reliquat.name,
+            "res_model": "dss.request",
+            "view_mode": "form",
+            "views": [(view.id, "form")],
+            "res_id": reliquat.id,
+            "target": "current",
+            "context": {"form_view_initial_mode": "edit"},
+        }
 
     # ------------------------------------------------------------------
     # DOUBLE VALIDATION : ACTIONS DU CHEF MAGASIN

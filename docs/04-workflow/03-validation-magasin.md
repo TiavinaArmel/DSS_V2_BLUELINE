@@ -32,6 +32,18 @@ Pour `retour_materiel` (sens `Entree`), la demande de retour est préremplie dan
 
 Les contrôles de stock, les emplacements et le cycle des pickings sont décrits dans [l'intégration Stock](../06-integrations/00-stock.md).
 
+## 3 bis. Stock insuffisant et reliquat (version 2.28)
+
+`_prepare_quantities_before_stock_validation()` appelle désormais `_dss_check_stock_suffisant()` **après** la reprise des quantités et **avant** le calcul de `has_ecart`.
+
+| Situation | Résultat |
+|---|---|
+| `stock_suffisant` vrai | Traitement inchangé : routeur, mouvements, BL, approbation. |
+| Reliquat (`is_reliquat = True`) insuffisant | `ValidationError("Stock insuffisant : en attente de réapprovisionnement.")`. Aucun picking, aucune signature conservée (la transaction est annulée). |
+| Demande ordinaire insuffisante | `_dss_plafonner_sorties()` ramène chaque `qty_sortie` au disponible, poste une note de chatter « sortie plafonnée à X au lieu de Y », puis le circuit continue. `has_ecart` est calculé après le plafond. |
+
+La scission en amont reste la voie normale : `action_scinder()` crée le reliquat et ramène la demande d'origine à la quantité disponible (voir [le workflow du modèle](../02-models/03-dss-request-workflow.md)). Aucun mouvement de stock ne dépasse le disponible, y compris en cas d'appel direct : les générateurs rejouent le plafond avant de créer le picking.
+
 ## 4. Effets après le routeur
 
 Si le code de génération ne lève pas d'exception, l'action passe normalement l'état à `approuve`, poste **un seul** message de chatter, génère ou met à jour le PDF du BL (qui ajoute sa propre trace avec la pièce jointe), puis prépare `stock_approval` pour le demandeur.
@@ -48,3 +60,4 @@ Le message de validation Stock est une note interne (`subtype="mail.mt_note"`) :
 | État cible | `approuve` en général ; `attente_retour` pour le nouveau circuit Basculement. |
 | PDF | Généré automatiquement après l'approbation. |
 | Sécurité | Aucune transition DSS vers un groupe Sécurité n'est exécutée par cette action. |
+| Stock insuffisant | Depuis 2.28 : reliquat refusé tant que le stock manque, demande ordinaire plafonnée au disponible, aucun mouvement au-delà. |

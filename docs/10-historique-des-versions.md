@@ -4,6 +4,7 @@
 
 | Version ou repère | Information vérifiable |
 |---|---|
+| `2.28` | AM-04 — stock insuffisant : la saisie d'une quantité supérieure au stock n'est plus bloquée. `dss.request.line` gagne `qty_dispo`, `qty_manquante` et `stock_alert` (calculés, non stockés), plus un `@api.onchange('qty_demandee')` d'avertissement ; le formulaire affiche un bandeau `alert alert-danger` et signale en rouge les lignes en manque. `action_scinder()` crée un reliquat (`dss_origine_id`, `is_reliquat`) et ramène la demande d'origine au disponible. `stock_suffisant` (calculé, filtrable) permet de refuser la validation Stock d'un reliquat non réapprovisionné (« Stock insuffisant : en attente de réapprovisionnement. ») ; une demande ordinaire est plafonnée au disponible et aucun mouvement ne dépasse le stock. Tâche planifiée quotidienne « DSS - Notification des reliquats réapprovisionnés » (`notifie_stock`, événement `reliquat_stock_disponible`). Filtres « Reliquats en attente » et « Stock disponible », décorations verte/rouge dans la liste. |
 | `2.27` | Phase 4 câblée : le renvoi au demandeur passe par `_dss_role_actor("chef_service")` (Chef assigné ou suppléant actif, titulaire en délégation bloqué) et trace la suppléance dans le chatter ; l'assistant `dss.auto_validation.wizard` permet au Chef demandeur de valider sa propre demande (brouillon → `valide_magasin`, `auto_validee_chef`, courriel `chef_auto_validation` vers le Magasin) ; nouveau champ `validation_chef_pour_id` repris par le PDF (« Validé par X à la place de Y ») ; filtres « Retournées » et « Auto-validées » et décorations `warning`/`info` dans la liste. Le service d'une demande se résout aussi par `dss_chef_id` ; « Soumettre » enchaîne l'auto-validation du Chef demandeur (et rattache un brouillon hérité sans service) ; `action_valider_chef()` termine les demandes déjà bloquées en `valide_chef`. |
 | `2.26` | Rejet final et verrouillage des délégations : un rejet du magasinier à l'état `attente_validation_finale` renvoie directement la demande en brouillon (motif conservé, `double_validation_requise` remis à zéro, courriel au demandeur, alerte informative au Chef DSS) ; le circuit de rejet normal reste inchangé. La création d'une délégation est réservée aux groupes Chef DSS / Chef Magasin / administrateur, le titulaire et le rôle sont forcés côté serveur hors administration, le suppléant est limité par domaine et par contrainte au service du titulaire. Pendant sa délégation active, le titulaire ne peut plus valider ni rejeter lui-même (`AccessError`), et les boutons Chef sont masqués. |
 | `2.25` | Délégations finalisées : le formulaire préremplit et verrouille le titulaire pour un utilisateur normal, déduit rôle et service du titulaire choisi (administrateur), ne propose que les suppléants du même service et du même rôle, et refuse la suppléance d'un utilisateur non affilié. Le Chef DSS suppléant peut valider ou rejeter pendant la période (fonction centrale `_dss_role_actor`), la trace du chatter précise « à la place de ». Un Chef Magasin désigné suppléant n'agit que pendant sa période ; la synchro des suppléances passe à 5 minutes. |
@@ -35,7 +36,7 @@ Les fichiers présents ne fournissent pas un journal complet des changements pou
 | Clé | Valeur |
 |---|---|
 | Nom | DSS V2 - Demande de Sortie de Stock |
-| Version | `2.27` |
+| Version | `2.28` |
 | Auteur | Tiavina Armel |
 | Dépendances | `web`, `stock`, `mail` |
 | Installable | Oui (`installable=True`) |
@@ -147,10 +148,26 @@ Aucun changement de schéma : ni champ stocké ni migration de données. Un `-u 
 
 Un champ stocké est ajouté (`validation_chef_pour_id`) : un `-u dss_v2` crée la colonne, sans script de migration ni réécriture des données existantes.
 
+## 6 septies. Stock insuffisant, scission et reliquat (version 2.28)
+
+| Référence | Contenu | Fichier |
+|---|---|---|
+| Alerte non bloquante | `qty_dispo` (quants relus à la lecture), `qty_manquante` (`max(0, demandée - dispo)`) et `stock_alert` sur la ligne; `stock_alert` agrégé sur la demande pour le bandeau. `_onchange_qty_demandee_stock_alert()` retourne un `warning`, sans refus. Aucune contrainte nouvelle sur `qty_demandee`. | `models/dss_request_line.py`, `models/dss_request.py` |
+| Scission | `action_scinder()` : contrôles de type, d'état et d'acteur; reliquat en brouillon avec `dss_origine_id` et `is_reliquat`; BCI suffixé `-R1`, `-R2`… ; lignes d'origine ramenées à `qty_dispo` via `_dss_write_workflow()`; ouverture de la nouvelle DSS. | `models/dss_request_workflow.py` |
+| Reliquat | `stock_suffisant` (calculé, filtrable) et `notifie_stock`; validation Stock refusée tant que le stock manque. | `models/dss_request.py`, `models/dss_request_stock.py` |
+| Plafond de sortie | `_dss_plafonner_sorties()` remplace l'ancien `ValidationError` « Quantite insuffisante » ; les générateurs de mouvements rejouent le plafond avant de créer le picking. | `models/dss_request_stock.py` |
+| Filtre | `_search_stock_suffisant()` : une CTE agrège `stock_quant` pour les emplacements DSS, puis `EXISTS` / `NOT EXISTS` corrélé. Aucun parcours Python, aucune lecture ORM de `stock.quant`, donc aucun `AccessError` pour un demandeur. Les `ir.rule` restent appliquées par `search()`. | `models/dss_request.py` |
+| Tâche planifiée | « DSS - Notification des reliquats réapprovisionnés », quotidienne, `_dss_cron_notifier_reliquats()` : reliquats non clôturés triés par `create_date`, message « Le stock est disponible pour la DSS X », événement `reliquat_stock_disponible` (Groupes Chef Magasin et Magasin) et `notifie_stock = True`. | `data/dss_cron.xml`, `models/dss_request_stock.py`, `models/dss_notification.py` |
+| Vues | Bandeau `alert alert-danger`, bouton « Scinder la demande », onglet « Reliquats », `decoration-danger` sur les lignes en manque, `decoration-success` / `decoration-danger` dans la liste; filtres « Reliquats en attente » et « Stock disponible ». | `views/dss_request_views.xml`, `views/dss_request_search_views.xml` |
+
+Aucun script de migration : `-u dss_v2` crée les colonnes (`dss_origine_id`, `is_reliquat`, `notifie_stock`) et charge la tâche planifiée. `qty_dispo`, `qty_manquante`, `stock_alert` et `stock_suffisant` ne sont pas stockés.
+
+Choix de périmètre : le refus strict de validation ne vise que les reliquats. Une demande ordinaire non suffisante est plafonnée, car `stock_suffisant` se calcule sur `qty_demandee` : un refus général rendrait inutilisable l'ajustement « Modifier Qte » (AM-05), où le magasinier corrige `qty_sortie` sans changer la demande.
+
 ## 7. Fiche de mémorisation
 
 | Repère | À retenir |
 |---|---|
-| Version actuelle | `2.27`, lue dans `__manifest__.py`. |
+| Version actuelle | `2.28`, lue dans `__manifest__.py`. |
 | Historique antérieur | Non reconstituable de manière fiable avec les seuls fichiers audités. |
-| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19 à 2.27. |
+| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19 à 2.28. |

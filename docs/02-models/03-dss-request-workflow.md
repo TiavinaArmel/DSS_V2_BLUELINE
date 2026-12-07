@@ -15,6 +15,7 @@
 | `action_renvoyer_demandeur` | Exige l'état `rejete` et l'acteur reconnu par `_dss_role_actor("chef_service", check_separation=False)` : Chef assigné ou suppléant actif, titulaire en délégation refusé (2.27) | `brouillon` | Réinitialise écart, motif de rejet, signatures des étapes précédentes et `validation_chef_pour_id`, poste le nom du demandeur (et le titulaire remplacé en suppléance) et prépare un courriel de renvoi. |
 | `action_auto_valider_chef` | Exige `brouillon`, au moins une ligne, et (hors superutilisateur) utilisateur = demandeur = Chef du service, groupe Chef, hors délégation active (2.27) | `valide_magasin` | Chemin d'auto-validation (assistant) : contrôles d'identité puis `_dss_valider_par_chef_demandeur()`. |
 | `_dss_valider_par_chef_demandeur` | Appelée après contrôle d'identité par l'assistant, la soumission du Chef ou le filet de `action_valider_chef` | `valide_magasin` | Transition unique d'auto-validation : renseigne `signataire_chef_id`, `date_validation_chef`, `auto_validee_chef`, poste le message « a créé et validé sa propre demande » et émet le courriel `chef_auto_validation` vers le groupe Magasin. |
+| `action_scinder` | Exige `brouillon`, `valide_chef` ou `valide_magasin`; refuse `retour_materiel`; acteur = demandeur, groupe Chef ou groupe Magasin (hors superutilisateur) | Aucun changement d'état sur la demande d'origine | Depuis 2.28 : crée une DSS en brouillon pour les quantités manquantes (`dss_origine_id`, `is_reliquat`), ramène `qty_demandee` des lignes d'origine à `qty_dispo`, trace les deux chats et ouvre la nouvelle DSS. La scission n'est jamais bloquée par le stock. |
 
 Les actions métier et leur ordre réel sont implémentés dans [`dss_request_workflow.py`](../../models/dss_request_workflow.py). Les contrôles d'accès visuels et les contrôles serveur ne sont pas équivalents.
 
@@ -25,6 +26,8 @@ La méthode `_prepare_quantities_before_stock_validation()` applique la règle s
 - si `is_qty_modified` vaut `False`, `qty_sortie` reçoit `qty_demandee` et `qty_retour` reçoit `0.0` ;
 - si `is_qty_modified` vaut `True`, les valeurs confirmées par le wizard sont conservées ;
 - `has_ecart` vaut vrai si `qty_sortie + qty_retour` diffère de `qty_demandee` avec `float_compare(..., precision_digits=2)`.
+
+Depuis 2.28, `_dss_check_stock_suffisant()` intervient dans la même méthode, après la reprise des quantités et **avant** le calcul de `has_ecart` : un reliquat dont `stock_suffisant` est faux est refusé (`Stock insuffisant : en attente de réapprovisionnement.`) ; une demande ordinaire voit ses `qty_sortie` plafonnées au disponible par `_dss_plafonner_sorties()`, ce qui laisse l'écart correctement calculé. Le détail est dans [la génération des mouvements](04-dss-request-stock.md).
 
 À la clôture des interventions `nouvelle_installation` et `installation_interne`, une seule quantité est saisie par ligne. Le wizard impose `qty_installee + qty_retour = qty_sortie`; `has_ecart` y compare ce total à `qty_demandee`. Le retour positif est transféré à l'emplacement source.
 
@@ -49,6 +52,20 @@ Chaque échec lève `ValidationError` avant l'enregistrement de la soumission. L
 Les écritures légitimes du workflow passent par `_dss_write_workflow()` : la soumission et la validation Stock n'écrivent plus directement les champs de signature.
 
 Aucune logique de flux n'a été ajoutée à cette étape : ni bouton, ni transition, ni assistant de validation finale. L'état `attente_validation_finale` et les champs associés sont décrits dans [la fiche `dss.request`](01-dss-request.md).
+
+## 2 quater. Scission de la demande (version 2.28)
+
+`action_scinder()` reporte la quantité manquante sur une nouvelle DSS, sans jamais bloquer l'utilisateur.
+
+| Étape | Contenu |
+|---|---|
+| Contrôles | Type différent de `retour_materiel`; état `brouillon`, `valide_chef` ou `valide_magasin`; acteur demandeur, Chef DSS ou Magasin (le superutilisateur reste libre). Une demande sans quantité manquante est refusée. |
+| Données figées | La quantité manquante et `qty_dispo` de chaque ligne sont mémorisées **avant** toute écriture, car `qty_manquante` dépend de `qty_demandee`. |
+| Nouvelle DSS | Mêmes informations d'en-tête, état `brouillon`, `dss_origine_id` renseigné, `is_reliquat = True`, une ligne par article en manque avec `qty_demandee = qty_manquante`. Le BCI est dérivé de l'original (`_dss_prochain_bci_reliquat()`, suffixes `-R1`, `-R2`…) pour rester unique. |
+| Demande d'origine | `qty_demandee` est ramenée à `qty_dispo` par `_dss_write_workflow()` (contournement contrôlé du verrou de quantité, qui n'autorise que `brouillon` et `valide_magasin`). Les deux DSS ne peuvent donc jamais dépasser ensemble le stock. |
+| Traces | Message sur la DSS d'origine (numéro du reliquat et quantités) et message sur le reliquat (DSS d'origine). Retour : action `ir.actions.act_window` ouvrant la nouvelle DSS en édition. |
+
+Le demandeur et le service du reliquat restent ceux de la demande d'origine : `create()` est appelé en `sudo()` avec le contexte `dss_user_id`, sans ouvrir la modification du demandeur à un non-administrateur.
 
 ## 3. Traçabilité
 
@@ -88,4 +105,5 @@ Une septième méthode, `action_open_wizard_approuver()`, référençait `dss.va
 | Transitions | Chef puis Stock; l'approbation suit la réussite du routeur de mouvements. |
 | Rejet | Le wizard exige un motif; `action_rejeter()` contrôle l'état et le groupe via `_check_rejet_access()`. Depuis 2.26, un rejet à `attente_validation_finale` renvoie directement en `brouillon` (motif conservé, indicateur remis à zéro, alerte au Chef DSS) et le titulaire d'une délégation active est refusé. |
 | Renvoi | Depuis 2.27, acteur contrôlé par `_dss_role_actor("chef_service")` (Chef assigné ou suppléant actif, titulaire délégué refusé) et état `rejete` vérifié ; le renvoi n'applique pas la séparation des tâches. Depuis 2.20, le renvoi remet aussi à zéro `has_ecart`, `is_qty_modified`, `motif_rejet`, `signataire_chef_id`, `date_validation_chef`, `signataire_magasin_id` et `date_validation_magasin` : la demande corrigée repart d'un circuit vierge. |
+| Scission | Depuis 2.28, `action_scinder()` crée un reliquat et ramène l'origine au disponible; le contrôle du stock (`_dss_check_stock_suffisant()`) intervient à la validation Stock, avant le calcul de l'écart. |
 | Source | [`models/dss_request_workflow.py`](../../models/dss_request_workflow.py). |

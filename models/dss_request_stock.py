@@ -1,13 +1,153 @@
 # -*- coding: utf-8 -*-
 
-from odoo import models
+from odoo import api, models
 from odoo.exceptions import ValidationError
+from odoo.tools import html_escape
+from odoo.tools.float_utils import float_compare
 
 
 class DssRequestStock(models.Model):
     """Ajoute à une demande DSS la création de ses mouvements de stock."""
 
     _inherit = "dss.request"
+
+    # ------------------------------------------------------------------
+    # AM-04 : STOCK INSUFFISANT ET RELIQUAT
+    # ------------------------------------------------------------------
+    def _dss_sortie_consomme_stock(self):
+        """Vrai si la demande retire réellement du stock à la validation."""
+        # ensure_one() : garantit qu'on traite UNE seule demande. Si le
+        # recordset en contient plusieurs, Odoo leve une erreur plutot que
+        # d'agir au hasard.
+        self.ensure_one()
+        # « in (...) » : verifie que le sens fait partie de cette liste.
+        return self.sens_mouvement in ("Sortie", "Transfert", "Sortie + Entree")
+
+    def _dss_qty_disponible(self, product):
+        """Quantité réellement disponible dans l'emplacement source.
+
+        Même règle que dss.request.line.qty_standard : le domaine compare
+        l'emplacement exact, les sous-emplacements ne sont pas consolidés.
+        """
+        self.ensure_one()
+        if not self.location_id or not product:
+            return 0.0
+        # sudo() : lecture seule de disponibilité, sans dépendre des droits
+        # Inventory du magasinier ou du chef.
+        # read_group(domaine, champs additionnes, champs de groupe) : le 3e
+        # argument est vide, donc on demande UN SEUL total. Le resultat est
+        # une liste de dictionnaires, vide si aucun quant n'existe.
+        quants = self.env["stock.quant"].sudo().read_group(
+            [
+                ("location_id", "=", self.location_id.id),
+                ("product_id", "=", product.id),
+            ],
+            ["qty"],
+            [],
+        )
+        # quants[0]["qty"] : total du premier (et unique) groupe.
+        return quants[0]["qty"] if quants else 0.0
+
+    def _dss_plafonner_sorties(self):
+        """Ramène chaque quantité sortie au stock réellement disponible.
+
+        Dernier rempart contre un stock négatif : même si une quantité a été
+        forcée par un appel direct (script, import), aucun mouvement ne peut
+        dépasser ce que l'emplacement contient.
+        """
+        self.ensure_one()
+        details = []
+        for line in self.line_ids:
+            # Une quantite nulle ou negative n'a rien a plafonner.
+            if float_compare(line.qty_sortie, 0.0, precision_digits=2) <= 0:
+                continue
+            disponible = self._dss_qty_disponible(line.product_id)
+            if float_compare(line.qty_sortie, disponible, precision_digits=2) > 0:
+                quantite_demandee = line.qty_sortie
+                # write() refuse toute quantité hors brouillon ou Validation
+                # Stock : le contexte du workflow autorise cette correction
+                # technique, déjà contrôlée par l'étape courante.
+                # max(disponible, 0.0) : jamais de quantite negative.
+                line._dss_write_workflow({"qty_sortie": max(disponible, 0.0)})
+                # html_escape : neutralise < et > pour qu'un nom d'article
+                # ne puisse pas injecter du HTML dans l'historique.
+                details.append(
+                    u"%s : sortie plafonnée à %s au lieu de %s."
+                    % (
+                        html_escape(line.product_id.name or u""),
+                        self._dss_format_quantite(disponible),
+                        self._dss_format_quantite(quantite_demandee),
+                    )
+                )
+        if details:
+            # message_post : ajoute une note dans le chatter de la demande.
+            # subtype="mail.mt_note" : note interne, pas un courriel.
+            self.message_post(
+                body=(
+                    u"<b>Stock insuffisant</b><br/>%s<br/>"
+                    u"La quantité non servie doit être traitée dans une "
+                    u"nouvelle DSS (bouton « Scinder la demande »)."
+                ) % u"<br/>".join(details),
+                subtype="mail.mt_note",
+            )
+
+    def _dss_check_stock_suffisant(self):
+        """Contrôle le stock juste avant la validation du Magasin.
+
+        Un reliquat dont le stock manque est refusé : il attend le
+        réapprovisionnement. Une demande ordinaire est plafonnée au stock
+        disponible, afin de ne jamais créer de mouvement au-delà du réel.
+        """
+        self.ensure_one()
+        # Les entrees (retour de materiel) ne consomment pas de stock :
+        # il n'y a rien a controler.
+        if not self._dss_sortie_consomme_stock():
+            return
+        # Stock suffisant : le circuit continue normalement.
+        if self.stock_suffisant:
+            return
+        # ValidationError annule l'action et affiche le message ; la
+        # transaction est annulee, donc aucun picking n'est cree.
+        if self.is_reliquat:
+            raise ValidationError(
+                u"Stock insuffisant : en attente de réapprovisionnement."
+            )
+        # Demande ordinaire : on reduit les quantites au stock reel.
+        self._dss_plafonner_sorties()
+
+    @api.model
+    def _dss_cron_notifier_reliquats(self):
+        """Signale une seule fois au Chef de magasin chaque reliquat servi.
+
+        Les reliquats sont traités du plus ancien au plus récent. Le booléen
+        notifie_stock garantit qu'une même DSS n'est annoncée qu'une fois.
+        """
+        reliquats = self.env["dss.request"].search(
+            [
+                ("is_reliquat", "=", True),
+                ("notifie_stock", "=", False),
+                ("state", "not in", ("cloture", "rejete")),
+            ],
+            # order="create_date asc" : du plus ancien au plus recent, pour
+            # traiter d'abord les reliquats qui attendent le plus.
+            order="create_date asc",
+        )
+        for rec in reliquats:
+            # Le stock ne couvre pas encore : on laisse ce reliquat pour une
+            # prochaine execution (continue = passer au tour suivant).
+            if not rec.stock_suffisant:
+                continue
+            # sudo().write : la tache tourne sans utilisateur connecte ;
+            # sudo garantit l'ecriture malgre les droits.
+            rec.sudo().write({"notifie_stock": True})
+            message = u"Le stock est disponible pour la DSS %s." % (
+                rec.name or u""
+            )
+            rec.message_post(
+                body=u"<b>Réapprovisionnement disponible</b><br/>%s" % message,
+                subtype="mail.mt_note",
+            )
+            rec._dss_notify_reliquat_disponible()
 
     def _generer_mouvement_retour_cloture(self):
         """Réintègre les retours de clôture dans l'emplacement source."""
@@ -162,7 +302,6 @@ class DssRequestStock(models.Model):
         # Cette méthode traite une seule demande, condition nécessaire à ensure_one().
         self.ensure_one()
         # env donne accès aux modèles Odoo ; ces variables sont des modèles ORM, pas des lignes.
-        StockQuant = self.env["stock.quant"]
         StockMove = self.env["stock.move"]
         StockPicking = self.env["stock.picking"]
 
@@ -173,31 +312,28 @@ class DssRequestStock(models.Model):
             # Aucun mouvement n'est nécessaire si aucune ligne n'a de quantité à sortir.
             return
 
-        # Vérifie toutes les quantités avant de créer le transfert, afin d'éviter une sortie partielle.
+        # AM-04 : la sortie ne dépasse JAMAIS le stock réellement présent.
+        # _dss_check_stock_suffisant() a déjà plafonné les quantités à l'étape
+        # Validation Stock ; ce second contrôle protège les appels directs
+        # (script, reprise de données) et interdit tout stock négatif.
+        # float_compare(...) > 0 : la quantite sortie depasse le disponible.
         for ligne in lignes_a_traiter:
-            # read_group regroupe les quantités par article et emplacement selon ce domaine.
-            quants = StockQuant.read_group(
-                [
-                    ("location_id", "=", self.location_id.id),
-                    ("product_id", "=", ligne.product_id.id),
-                ],
-                ["qty"],
-                [],
-            )
-            # Une recherche vide signifie qu'aucun stock disponible n'a été trouvé.
-            qty_disponible = quants[0]["qty"] if quants else 0.0
-            if ligne.qty_sortie > qty_disponible:
-                # ValidationError annule l'action Odoo et affiche ce message à l'utilisateur.
-                raise ValidationError(
-                    "Quantite insuffisante pour l article %s dans l emplacement %s : "
-                    "demande %s, disponible %s."
-                    % (
-                        ligne.product_id.name,
-                        self.location_id.name,
-                        ligne.qty_sortie,
-                        qty_disponible,
-                    )
+            qty_disponible = self._dss_qty_disponible(ligne.product_id)
+            if (
+                float_compare(
+                    ligne.qty_sortie, qty_disponible, precision_digits=2
                 )
+                > 0
+            ):
+                ligne._dss_write_workflow(
+                    {"qty_sortie": max(qty_disponible, 0.0)}
+                )
+        # Une ligne ramenée à zéro ne produit aucun mouvement.
+        # filtered(lambda l: l.qty_sortie > 0) : ne garde que les lignes qui
+        # ont encore une quantite a sortir.
+        lignes_a_traiter = self.line_ids.filtered(lambda l: l.qty_sortie > 0)
+        if not lignes_a_traiter:
+            return
         # Odoo peut définir un emplacement client propre au partenaire.
         emplacement_destination = self.partner_id.property_stock_customer
         if not emplacement_destination:
@@ -294,7 +430,6 @@ class DssRequestStock(models.Model):
         """Déplace les quantités entre deux emplacements internes de stock."""
         # Un seul dossier est traité à la fois ; l'ORM fournit ensuite ses lignes et ses emplacements.
         self.ensure_one()
-        StockQuant = self.env["stock.quant"]
         StockMove = self.env["stock.move"]
         StockPicking = self.env["stock.picking"]
 
@@ -308,31 +443,23 @@ class DssRequestStock(models.Model):
             raise ValidationError(
                 "L emplacement destination est obligatoire pour un Transfert."
             )
-        # Contrôle le stock source pour chaque article avant toute création de transfert.
+        # AM-04 : même plafond que pour une sortie, pour ne jamais transférer
+        # plus que le stock réel de l'emplacement source.
+        # float_compare(...) > 0 : la quantite demandee depasse le stock.
         for ligne in lignes_a_traiter:
-            # read_group agrège ici la quantité de l'article dans l'emplacement source.
-            quants = StockQuant.read_group(
-                [
-                    ("location_id", "=", self.location_id.id),
-                    ("product_id", "=", ligne.product_id.id),
-                ],
-                ["qty"],
-                [],
-            )
-            # Si aucun résultat n'existe, la quantité disponible est considérée comme nulle.
-            qty_disponible = quants[0]["qty"] if quants else 0.0
-            if ligne.qty_sortie > qty_disponible:
-                # L'exception interrompt la validation et empêche un transfert incomplet.
-                raise ValidationError(
-                    "Quantite insuffisante pour l article %s dans l emplacement %s : "
-                    "demande %s, disponible %s."
-                    % (
-                        ligne.product_id.name,
-                        self.location_id.name,
-                        ligne.qty_sortie,
-                        qty_disponible,
-                    )
+            qty_disponible = self._dss_qty_disponible(ligne.product_id)
+            if (
+                float_compare(
+                    ligne.qty_sortie, qty_disponible, precision_digits=2
                 )
+                > 0
+            ):
+                ligne._dss_write_workflow(
+                    {"qty_sortie": max(qty_disponible, 0.0)}
+                )
+        lignes_a_traiter = self.line_ids.filtered(lambda l: l.qty_sortie > 0)
+        if not lignes_a_traiter:
+            return
         # Le code internal demande à Odoo un type de transfert entre emplacements internes.
         picking_type = self.env["stock.picking.type"].search(
             [("code", "=", "internal")], limit=1
@@ -365,3 +492,4 @@ class DssRequestStock(models.Model):
         picking.action_done()
         # Enregistre le transfert créé sur la demande DSS.
         self.picking_id = picking.id
+

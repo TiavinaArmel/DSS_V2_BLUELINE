@@ -17,6 +17,7 @@ La vue `view_dss_request_form` déclare un formulaire de `dss.request` avec quat
 | Valider Stock | DSS / Magasin (attribut `groups` direct sur le bouton) | `state == valide_magasin` | `action_open_wizard_stock` |
 | Rejeter | DSS / Magasin (attribut `groups` direct sur le bouton) | `state == valide_magasin` | `action_open_wizard_rejeter` |
 | Modifier Qte | DSS / Magasin | `state == valide_magasin` | `action_open_modifier_qte_sortie` |
+| Scinder la demande | DSS / Demandeur, Chef et Magasin | `stock_alert` non vide, `state` dans `brouillon`/`valide_chef`/`valide_magasin`, type différent de `retour_materiel` (2.28) | `action_scinder` |
 | Initier retour | DSS / Magasin | Basculement à `attente_retour` | `action_initier_retour` |
 | Saisir retour | DSS / Magasin | Basculement à `saisie_retour` | `action_initier_retour` |
 | Confirmer retour | DSS / Magasin | Basculement à `saisie_retour` | `action_confirmer_retour` |
@@ -45,6 +46,7 @@ Les actions Chef et Magasin sont des boutons directs du `<header>`; aucun `<span
 | Articles | `line_ids` devient readonly hors brouillon; article reçoit `dss_location_id` depuis `parent.location_id`. |
 | Quantité demandée | Lecture seule selon `qty_demandee_readonly`. |
 | Quantité sortie | Deux vues héritées combinent leurs règles depuis 2.15 : le champ est en lecture seule si l'utilisateur n'est **pas** du Magasin **ou** si la ligne est un retour de matériel. Auparavant, la seconde vue écrasait purement et simplement la première condition. |
+| Alerte stock | Depuis 2.28, un bandeau `<div class="alert alert-danger">` affiche `stock_alert` (message « Seulement X dispo… ») et reste masqué quand le champ est vide. La liste des lignes porte `decoration-danger="qty_manquante > 0"` et une colonne `qty_manquante`; l'onglet « Reliquats » liste `reliquat_ids` et les champs `dss_origine_id` / `notifie_stock` n'apparaissent que renseignés. |
 | Chatter | Affiche `message_follower_ids` et `message_ids`. |
 | Rejet | Depuis 2.18, un bandeau rouge conditionnel (`state = rejete`) s'affiche en haut du formulaire. La barre d'état ne peut pas représenter un rejet : ce n'est pas une étape du parcours, et Odoo exclut de la même façon son propre état `cancel`. |
 
@@ -65,4 +67,5 @@ L'état `attente_validation_finale` est présent dans les **deux** barres d'éta
 | Restrictions | La vue « readonly » ne constitue pas une règle d'enregistrement ; depuis 2.20, `write()` verrouille aussi l'état côté serveur. |
 | Attributs de vue | Un `position="attributes"` **remplace** l'attribut : la dernière vue appliquée gagne. Toute règle à conserver doit être répétée dans cette vue. |
 | Auto-validation | Bouton Chef demandeur uniquement, assistant de confirmation, `auto_validee_chef` posé côté serveur. |
+| Stock insuffisant | Bandeau non bloquant, bouton « Scinder la demande » et onglet « Reliquats » depuis 2.28; aucune règle `attrs` ne rend le formulaire en lecture seule pour ce motif. |
 | Source | [`views/dss_request_views.xml`](../../views/dss_request_views.xml), [`views/dss_request_display_views.xml`](../../views/dss_request_display_views.xml). |

@@ -166,6 +166,20 @@
                             % elif ctx.get('dss_event_key') == 'stock_rejection':
                             ## get(clé, defaut) evite une valeur manquante si aucun motif n'a ete transmis.
                             La demande a été rejetée par le magasin. Motif : ${ctx.get('dss_motif', '') or 'Non renseigné'}.
+                            ## AM-04 : corps du courriel « reliquat réapprovisionné ».
+                            ## Les lignes qui commencent par % sont des directives :
+                            ## % elif = « sinon, si la condition suivante est vraie ».
+                            ## ctx contient le contexte transmis par le code Python ;
+                            ## dss_event_key indique quel événement a déclenché le mail.
+                            % elif ctx.get('dss_event_key') == 'reliquat_stock_disponible':
+                            ## Le texte ci-dessous est le contenu du message.
+                            Le réapprovisionnement couvre désormais le reliquat de la DSS
+                            ## ${...} insère une valeur Python dans le texte.
+                            ## object = la DSS du reliquat ; dss_origine_id.name = le
+                            ## numéro de la DSS d'origine. « or 'Non renseigné' » évite
+                            ## un blanc si le numéro est absent.
+                            <strong>${object.dss_origine_id.name or 'Non renseigné'}</strong>.
+                            Cette demande peut maintenant être validée par le magasin.
                             % else:
                             Une demande de sortie de stock a fait l'objet
                             d'une nouvelle action dans le système DSS.

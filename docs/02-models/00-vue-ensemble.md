@@ -47,7 +47,7 @@ dss.notification.log -> dss.request + mail.mail
 | `dss_request.py` | Déclaration des champs d'en-tête, calcul du sens et numéro de séquence. |
 | `dss_request_line.py` | Champs et calculs de ligne. |
 | `dss_request_workflow.py` | Transitions, auto-validation, messages chatter et ouverture des assistants. |
-| `dss_request_stock.py` | Mouvements sortants, entrants et internes. |
+| `dss_request_stock.py` | Mouvements sortants, entrants et internes ; depuis 2.28, contrôle de disponibilité, plafond des sorties et tâche planifiée de notification des reliquats. |
 | `dss_request_bon_livraison.py` | Rapport PDF et pièce jointe. |
 | `dss_notification.py` | Journal et notifications par e-mail. |
 | `dss_request_display.py` | Indicateur utilisateur calculé pour la vue. |

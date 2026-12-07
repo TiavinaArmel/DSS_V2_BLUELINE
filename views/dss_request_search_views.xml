@@ -125,6 +125,33 @@
                 <filter name="filter_auto_validees" string="Auto-validées"
                     domain="[('auto_validee_chef', '=', True)]"/>
 
+                <!-- ===================================================== -->
+                <!-- AM-04 : FILTRE « RELIQUATS EN ATTENTE »               -->
+                <!-- ===================================================== -->
+                <!-- name : nom technique, utilisé par les tests et les   -->
+                <!--   vues héritées. string : texte affiché à l'écran.    -->
+                <!-- domain : liste de tuples (champ, opérateur, valeur).  -->
+                <!--   Plusieurs tuples sont reliés par ET.                -->
+                <!--   ('is_reliquat', '=', True) : seulement les          -->
+                <!--   reliquats.                                          -->
+                <!--   ('state', 'not in', [...]) : on garde tout sauf les -->
+                <!--   états clôturé et rejeté, donc les reliquats encore  -->
+                <!--   à traiter.                                          -->
+                <filter name="filter_reliquats_en_attente" string="Reliquats en attente"
+                    domain="[('is_reliquat', '=', True), ('state', 'not in', ['cloture', 'rejete'])]"/>
+
+                <!-- ===================================================== -->
+                <!-- AM-04 : FILTRE « STOCK DISPONIBLE »                   -->
+                <!-- ===================================================== -->
+                <!-- stock_suffisant est un champ calculé et NON stocké :  -->
+                <!-- il n'existe aucune colonne en base pour ce champ.     -->
+                <!-- Un filtre normal ne saurait donc pas le lire. Odoo    -->
+                <!-- appelle alors la méthode _search_stock_suffisant()    -->
+                <!-- (déclarée par search= sur le champ), qui traduit ce   -->
+                <!-- critère en une requête SQL.                           -->
+                <filter name="filter_stock_disponible" string="Stock disponible"
+                    domain="[('stock_suffisant', '=', True)]"/>
+
                 <!--
                     Regroupements réservés au groupe DSS / Chef.
                     Le troisième regroupement utilise la granularité « week »

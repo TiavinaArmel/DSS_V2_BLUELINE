@@ -20,6 +20,9 @@ dss.request.line_ids (One2many) -> dss.request.line
 | `request_id` | `Many2one` | Non | Demande parente; suppression en cascade. |
 | `product_id` | `Many2one(product.product)` | Non | Article; `required=True`. |
 | `qty_standard` | `Float` | Oui, stocké | Somme des `stock.quant.qty` de l'article dans l'emplacement exact de la demande; vaut `0.0` sans article ou sans emplacement. |
+| `qty_dispo` | `Float` | Oui, non stocké | Depuis 2.28, somme des `stock.quant.qty` de l'article dans l'emplacement source, **relue à chaque calcul** (contrairement à `qty_standard`, mémorisé à la saisie). Lecture en `sudo()` : un demandeur sans droits Inventory n'obtient pas d'`AccessError`. |
+| `qty_manquante` | `Float` | Oui, non stocké | Depuis 2.28, `max(0, qty_demandee - qty_dispo)`. Aucune contrainte n'interdit une quantité demandée supérieure au stock. |
+| `stock_alert` | `Char` | Oui, non stocké | Depuis 2.28, « Seulement X dispo. Veuillez créer une nouvelle DSS pour le reste (Y) » lorsque `qty_manquante > 0`, vide sinon. |
 | `qty_demandee` | `Float` | Non | Quantité demandée. |
 | `qty_sortie` | `Float` | Non | Quantité effectivement sortie ou déplacée par le flux DSS. |
 | `qty_installee` | `Float` | Non | Quantité déclarée installée lors de la clôture. |
@@ -39,6 +42,10 @@ dss.request.line_ids (One2many) -> dss.request.line
 | `_compute_is_sortie_only` | `@api.depends('request_id.sens_mouvement', 'request_id.type_intervention')` | Active les règles de clôture calculée : sens `Sortie`, sens `Transfert` et `depannage`. La règle est centralisée dans `dss.request._closure_uses_complement_quantities()`. |
 | `_check_quantities_are_not_negative` | `@api.constrains('qty_demandee', 'qty_sortie', 'qty_installee', 'qty_retour')` | Refuse toute quantité négative, à la création comme à la modification, avec `float_compare(..., precision_digits=2)`. Le zéro reste autorisé pour permettre d'ajouter une ligne vide puis de la remplir. |
 | `_onchange_product_id_qty_demandee_readonly` | `@api.onchange('product_id')` | Si la ligne a une demande parente, reflète le type `retour_materiel` dans `qty_demandee_readonly`. |
+| `_compute_qty_dispo` | `@api.depends('product_id', 'request_id.location_id')` | Somme les quants de l'article dans l'emplacement source de la DSS, sans sous-emplacements; vaut `0.0` sans article, sans emplacement ou hors demande. |
+| `_compute_qty_manquante` | `@api.depends('qty_demandee', 'qty_dispo')` | Calcule `max(0, qty_demandee - qty_dispo)` avec `float_compare(..., precision_digits=2)`. |
+| `_compute_stock_alert` | `@api.depends('qty_manquante', 'qty_dispo')` | Rédige le message d'alerte, vide sans emplacement source ou sans article. |
+| `_onchange_qty_demandee_stock_alert` | `@api.onchange('qty_demandee')` | Recalcule disponibilité et manque, puis retourne `{'warning': {...}}`. N'enregistre rien et ne bloque pas. |
 
 Le modèle parent met également à jour cet indicateur lors du changement du type d'intervention. L'`onchange` agit sur le formulaire; il ne constitue pas à lui seul une contrainte de sécurité serveur.
 
@@ -50,6 +57,18 @@ Depuis 2.20, `write()` appelle `_check_locked_quantity_write()` : hors superutil
 
 Les actions qui écrivent légitimement des quantités hors de ces étapes (clôture du demandeur, clôture exceptionnelle du Chef, normalisation à la validation Stock) passent par `_dss_write_workflow()`, qui pose le contexte `dss_workflow_write` après leurs propres contrôles d'acteur et d'état.
 
+## 4 bis. Alerte de stock insuffisant (version 2.28)
+
+Une quantité demandée supérieure au stock disponible est **enregistrée normalement** : aucune contrainte ni aucun `onchange` ne l'interdit. La ligne signale seulement l'écart.
+
+| Élément | Comportement |
+|---|---|
+| Calcul | `qty_dispo` relit les quants à chaque calcul; `qty_manquante` en dérive. Ils ne sont pas stockés, donc l'alerte disparaît dès un réapprovisionnement, sans réenregistrement de la ligne. |
+| Saisie | `_onchange_qty_demandee_stock_alert()` retourne un avertissement `warning` avec le même texte que `stock_alert`. L'utilisateur peut poursuivre. |
+| Affichage | La liste des lignes du formulaire porte `decoration-danger="qty_manquante > 0"` et une colonne `qty_manquante`. Le bandeau rouge du formulaire utilise l'alerte agrégée de la demande. |
+| Suite | La quantité manquante est reportée sur une nouvelle DSS par `action_scinder()` (voir [le workflow](03-dss-request-workflow.md)). La ligne d'origine est alors ramenée à `qty_dispo`. |
+| Validation Stock | Un reliquat dont le stock manque est refusé; une demande ordinaire est plafonnée au disponible (voir [le stock](04-dss-request-stock.md)). |
+
 ## 5. Fiche de mémorisation
 
 | Repère | À retenir |
@@ -59,4 +78,5 @@ Les actions qui écrivent légitimement des quantités hors de ces étapes (clô
 | Quantités | Pour les sorties seules, l'approvisionnement distant et le dépannage, installation et retour sont saisis à la clôture, l'un étant calculé à partir de l'autre; un retour positif est remis à l'emplacement source. Depuis 2.19, le retour Basculement est saisi après la sortie : les lignes initiales sont plafonnées par `qty_sortie`, les suppléments sont sans plafond. Les anciennes DSS `approuve` ou `cloture` restent inchangées. Depuis 2.20, les quantités sont verrouillées en écriture hors `brouillon` et `valide_magasin`. |
 | Signe des quantités | Aucune quantité ne peut être négative (contrainte serveur depuis 2.15). Une quantité sortie négative rendait la clôture impossible, le contrôle imposant `0 ≤ saisie ≤ quantité sortie`. |
 | Retour de matériel | `qty_retour` est la seule quantité métier; les quantités demandée, sortie et installée sont normalisées à zéro à la soumission et à la validation Stock. |
+| Stock insuffisant | `qty_dispo`, `qty_manquante` et `stock_alert` sont calculés à la lecture. Depuis 2.28, demander plus que le stock est autorisé : la ligne est signalée en rouge, la quantité manquante peut être scindée en reliquat, et aucun mouvement ne dépasse le stock. |
 | Source | [`models/dss_request_line.py`](../../models/dss_request_line.py). |
