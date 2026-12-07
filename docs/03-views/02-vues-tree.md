@@ -13,10 +13,19 @@ La vue `view_dss_request_tree` est une liste du modèle `dss.request`. Elle trie
 | `type_intervention` | Sélection | Résume la catégorie de l'intervention. |
 | `sens_mouvement` | Champ calculé | Indique le sens de stock résultant. |
 | `state` | Sélection | Affiche l'état courant. |
+| `retourne_par_validation_finale` | Booléen | Non affiché (`invisible="1"`) ; alimente la décoration. |
+| `auto_validee_chef` | Booléen | Non affiché (`invisible="1"`) ; alimente la décoration. |
 
 ## 3. Décorations et widgets
 
-La définition de la vue Tree ne contient pas d'attribut `decoration-*` ni de widget spécifique aux colonnes. Les filtres de recherche et les regroupements sont détaillés dans [la vue Search](03-vues-search.md).
+Depuis 2.27, la liste porte deux décorations :
+
+| Attribut | Champ | Effet |
+|---|---|---|
+| `decoration-warning="retourne_par_validation_finale"` | `retourne_par_validation_finale` | Ligne orange pour une demande renvoyée au magasin par la validation finale. |
+| `decoration-info="auto_validee_chef"` | `auto_validee_chef` | Ligne bleue pour une demande validée par son propre Chef. |
+
+Les deux champs correspondants sont déclarés dans la vue en `invisible="1"` : ils sont chargés pour que les décorations s'évaluent, sans ajouter de colonne. Aucun widget spécifique n'est utilisé sur les colonnes. Les filtres de recherche et les regroupements sont détaillés dans [la vue Search](03-vues-search.md).
 
 ## 4. Fiche de mémorisation
 
@@ -25,4 +34,5 @@ La définition de la vue Tree ne contient pas d'attribut `decoration-*` ni de wi
 | Modèle | `dss.request`. |
 | Ordre | `id desc`. |
 | Colonnes | Numéro, client, type, sens et état. |
+| Décorations | Orange si retournée par la validation finale, bleue si auto-validée. |
 | Source | [`views/dss_request_views.xml`](../../views/dss_request_views.xml). |

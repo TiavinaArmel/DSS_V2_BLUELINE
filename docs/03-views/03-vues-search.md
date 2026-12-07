@@ -27,6 +27,8 @@
 | Magasin | Approuvées (à remettre) | `state = approuve`. |
 | Magasin | Mes validations Stock | `signataire_magasin_id = uid`. |
 | Chef Magasin | À valider (validation finale) | porte sur l'état `attente_validation_finale`. |
+| Tous | Retournées | `retourne_par_validation_finale = True` (2.27). |
+| Tous | Auto-validées | `auto_validee_chef = True` (2.27). |
 
 Les filtres temporels utilisent `context_today()` et `relativedelta`; `uid` représente l'utilisateur connecté. L'accès aux filtres limités par `groups` ne constitue pas une règle de sécurité des enregistrements.
 
@@ -49,6 +51,6 @@ Les filtres temporels utilisent `context_today()` et `relativedelta`; `uid` repr
 | Repère | À retenir |
 |---|---|
 | Filtres | Ils ajoutent un domaine de recherche, ils ne limitent pas les accès ORM. |
-| Groupes | Les filtres Chef, Magasin et Chef Magasin portent des attributs `groups`. |
+| Groupes | Les filtres Chef, Magasin et Chef Magasin portent des attributs `groups` ; « Retournées » et « Auto-validées » sont visibles par tous. |
 | Demandeur/Sécurité | Aucun filtre spécifique à ces groupes n'est déclaré dans cette vue. |
 | Source | [`views/dss_request_search_views.xml`](../../views/dss_request_search_views.xml). |

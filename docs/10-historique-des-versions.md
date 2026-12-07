@@ -4,6 +4,7 @@
 
 | Version ou repère | Information vérifiable |
 |---|---|
+| `2.27` | Phase 4 câblée : le renvoi au demandeur passe par `_dss_role_actor("chef_service")` (Chef assigné ou suppléant actif, titulaire en délégation bloqué) et trace la suppléance dans le chatter ; l'assistant `dss.auto_validation.wizard` permet au Chef demandeur de valider sa propre demande (brouillon → `valide_magasin`, `auto_validee_chef`, mails de validation Chef) ; nouveau champ `validation_chef_pour_id` repris par le PDF (« Validé par X à la place de Y ») ; filtres « Retournées » et « Auto-validées » et décorations `warning`/`info` dans la liste. |
 | `2.26` | Rejet final et verrouillage des délégations : un rejet du magasinier à l'état `attente_validation_finale` renvoie directement la demande en brouillon (motif conservé, `double_validation_requise` remis à zéro, courriel au demandeur, alerte informative au Chef DSS) ; le circuit de rejet normal reste inchangé. La création d'une délégation est réservée aux groupes Chef DSS / Chef Magasin / administrateur, le titulaire et le rôle sont forcés côté serveur hors administration, le suppléant est limité par domaine et par contrainte au service du titulaire. Pendant sa délégation active, le titulaire ne peut plus valider ni rejeter lui-même (`AccessError`), et les boutons Chef sont masqués. |
 | `2.25` | Délégations finalisées : le formulaire préremplit et verrouille le titulaire pour un utilisateur normal, déduit rôle et service du titulaire choisi (administrateur), ne propose que les suppléants du même service et du même rôle, et refuse la suppléance d'un utilisateur non affilié. Le Chef DSS suppléant peut valider ou rejeter pendant la période (fonction centrale `_dss_role_actor`), la trace du chatter précise « à la place de ». Un Chef Magasin désigné suppléant n'agit que pendant sa période ; la synchro des suppléances passe à 5 minutes. |
 | `2.24` | Double validation opérationnelle : le déclencheur mémorise l'exigence de l'emplacement à la validation Stock (état `attente_validation_finale`, sans mouvement ni bon), les boutons « Validation Finale » et « Retourner au Magasin » sont réservés au Chef Magasin, la validation finale génère le mouvement et le PDF, le retour exige un motif et ramène la demande en `valide_magasin`. |
@@ -34,7 +35,7 @@ Les fichiers présents ne fournissent pas un journal complet des changements pou
 | Clé | Valeur |
 |---|---|
 | Nom | DSS V2 - Demande de Sortie de Stock |
-| Version | `2.26` |
+| Version | `2.27` |
 | Auteur | Tiavina Armel |
 | Dépendances | `web`, `stock`, `mail` |
 | Installable | Oui (`installable=True`) |
@@ -134,10 +135,21 @@ Le manifeste passe à la version `2.23` ; les tests sont ajoutés au manifeste e
 
 Aucun changement de schéma : ni champ stocké ni migration de données. Un `-u dss_v2` suffit à recharger les modèles et les vues.
 
+## 6 sexies. Phase 4 câblée (version 2.27)
+
+| Référence | Correction appliquée | Fichier |
+|---|---|---|
+| Renvoi délégué | `action_renvoyer_demandeur()` n'utilise plus `has_group` seul : il appelle `_dss_check_titulaire_delegue()` puis `_dss_role_actor("chef_service", check_separation=False)`. Un Chef non assigné est refusé, le suppléant actif accepté, le titulaire en délégation bloqué. Le chatter précise « renvoi effectué à la place de [titulaire], absent ». Le paramètre `check_separation` neutralise les contrôles de séparation des tâches, qui bloqueraient à tort un Chef ayant déjà signé une étape de la même demande : un renvoi n'est pas une validation. | `models/dss_request_workflow.py`, `models/dss_delegation.py` |
+| Auto-validation | Nouvel assistant `dss.auto_validation.wizard` (confirmation seule). Le bouton « Valider ma propre demande » est visible pour un utilisateur qui est à la fois le demandeur et le Chef du service, hors délégation active (`can_auto_valider_chef`). `action_auto_valider_chef()` contrôle l'identité côté serveur, exige le brouillon et au moins une ligne, passe à `valide_magasin`, renseigne `signataire_chef_id`, `date_validation_chef`, `auto_validee_chef`, poste le message « a créé et validé sa propre demande » et appelle `_dss_notify_chef_validation()`. | `models/dss_auto_validation_wizard.py`, `models/dss_request_workflow.py`, `models/dss_request.py`, `views/` |
+| PDF | Nouveau champ protégé `validation_chef_pour_id`, écrit par `action_valider_chef()` quand le suppléant agit. La colonne CHEF DSS affiche « Validé par [signataire] à la place de [titulaire] » ; une mention « Validation finale : X à la place de Y » est ajoutée quand `validation_finale_pour_id` est renseigné. | `models/dss_request.py`, `models/dss_request_workflow.py`, `report/dss_report.xml` |
+| Vues | Filtres « Retournées » (`retourne_par_validation_finale = True`) et « Auto-validées » (`auto_validee_chef = True`) ; la liste porte `decoration-warning="retourne_par_validation_finale"` et `decoration-info="auto_validee_chef"` ; le formulaire affiche « Validation Chef à la place de ». | `views/dss_request_search_views.xml`, `views/dss_request_views.xml` |
+
+Un champ stocké est ajouté (`validation_chef_pour_id`) : un `-u dss_v2` crée la colonne, sans script de migration ni réécriture des données existantes.
+
 ## 7. Fiche de mémorisation
 
 | Repère | À retenir |
 |---|---|
-| Version actuelle | `2.26`, lue dans `__manifest__.py`. |
+| Version actuelle | `2.27`, lue dans `__manifest__.py`. |
 | Historique antérieur | Non reconstituable de manière fiable avec les seuls fichiers audités. |
-| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19, 2.20, 2.21, 2.22 ni 2.23. |
+| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19 à 2.27. |

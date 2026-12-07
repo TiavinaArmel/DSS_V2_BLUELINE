@@ -16,6 +16,7 @@
 | `dss.qty.sortie.wizard` et `.line` | [`dss_qty_sortie_wizard.py`](../../models/dss_qty_sortie_wizard.py) | `TransientModel` | Copie temporaire pour ajuster sortie et retour. |
 | `dss.cloture.wizard` et `.line` | [`dss_cloture_wizard.py`](../../models/dss_cloture_wizard.py) | `TransientModel` | Saisie des quantités installées/retournées, clôture normale par le demandeur ou clôture exceptionnelle justifiée par le Chef. |
 | `dss.validation.chef.wizard` et `dss.validation.stock.wizard` | [`dss_validation_wizard.py`](../../models/dss_validation_wizard.py) | `TransientModel` | Confirmation avant les validations Chef et Stock. |
+| `dss.auto_validation.wizard` | [`dss_auto_validation_wizard.py`](../../models/dss_auto_validation_wizard.py) | `TransientModel` | Confirmation avant l'auto-validation du Chef demandeur (2.27). |
 | `product.product` | [`product_product.py`](../../models/product_product.py) | Extension | Filtre les articles proposés si le contexte contient `dss_location_id`. |
 | `dss.delegation` | [`dss_delegation.py`](../../models/dss_delegation.py) | Modèle persistant | Délégation (suppléance) d'un rôle Chef DSS ou Chef Magasin, avec fenêtre de dates et motif. Voir [la fiche dédiée](09-dss-delegation.md). |
 | `stock.location` (extension) | [`stock_location.py`](../../models/stock_location.py) | Extension | Indicateur `double_validation_requise`, modifiable par l'administrateur seulement. |
@@ -45,7 +46,7 @@ dss.notification.log -> dss.request + mail.mail
 |---|---|
 | `dss_request.py` | Déclaration des champs d'en-tête, calcul du sens et numéro de séquence. |
 | `dss_request_line.py` | Champs et calculs de ligne. |
-| `dss_request_workflow.py` | Transitions, messages chatter et ouverture des assistants. |
+| `dss_request_workflow.py` | Transitions, auto-validation, messages chatter et ouverture des assistants. |
 | `dss_request_stock.py` | Mouvements sortants, entrants et internes. |
 | `dss_request_bon_livraison.py` | Rapport PDF et pièce jointe. |
 | `dss_notification.py` | Journal et notifications par e-mail. |

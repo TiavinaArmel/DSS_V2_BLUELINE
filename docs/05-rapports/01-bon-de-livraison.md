@@ -12,8 +12,12 @@ Le rapport rend une demande `dss.request` en document PDF intitulé « BON DE LI
 | Informations de livraison | Tableau sans bordure à deux colonnes : destinataire/date, lieu/type d'intervention, puis emplacement sur toute la largeur. Les libellés complets « DATE D'INTERVENTION » et « TYPE D'INTERVENTION » sont utilisés. |
 | Articles | `product_id.name`, `qty_demandee`, `qty_sortie`, `qty_installee`, `qty_retour`, `observation`. |
 | Signataires | Demandeur/date de soumission, Chef/date de validation, Magasin/date de validation. |
+| Délégation Chef (2.27) | Si `validation_chef_pour_id` est renseigné, la case CHEF DSS ajoute « Validé par [signataire] à la place de [titulaire] ». |
+| Délégation validation finale (2.27) | Si `validation_finale_pour_id` est renseigné, une ligne « Validation finale : [signataire] à la place de [titulaire] » est insérée avant le bloc État. |
 | État | `state`. |
 | Zones de signature | Demandeur, Chef DSS, Magasinier, Sécurité et « Reçu par ». Les deux dernières zones sont des espaces de signature, sans signataire lié par le code. |
+
+La mention de suppléance ne s'affiche que lorsque le champ de délégation correspondant est renseigné : une validation en titulaire, ou une auto-validation, laisse la case inchangée. Le rendu de ces deux mentions n'a pas été vérifié visuellement (le moteur de rapport local échoue sur un encodage Python 2, indépendamment du template).
 
 Le template ajoute une ligne vide après les articles. Il conserve toutes les lignes et le tableau peut continuer sur les pages suivantes; l'en-tête personnalisé est répété, sans pied de page standard. Les cases du demandeur, du Chef et du Magasin sont liées à la présence de leur signataire. « État DSS » est présenté sur une seule ligne alignée à gauche.
 

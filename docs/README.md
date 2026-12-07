@@ -2,7 +2,7 @@
 
 ## 1. Présentation rapide
 
-DSS V2 est un module Odoo de gestion des demandes de sortie de stock : saisie d'articles, validations Chef et Stock, mouvements Odoo, suivi dans le chatter et génération d'un bon de livraison PDF. Le manifeste indique la version `2.23`; le `README.md` du module cible Odoo 10 Community. Le cahier de projet mentionne Python 2.7 et PostgreSQL, mais le manifeste ne fixe pas la version de Python.
+DSS V2 est un module Odoo de gestion des demandes de sortie de stock : saisie d'articles, validations Chef et Stock, mouvements Odoo, suivi dans le chatter et génération d'un bon de livraison PDF. Le manifeste indique la version `2.27`; le `README.md` du module cible Odoo 10 Community. Le cahier de projet mentionne Python 2.7 et PostgreSQL, mais le manifeste ne fixe pas la version de Python.
 
 ## 2. Prérequis
 
@@ -61,7 +61,7 @@ python odoo-bin -c odoo.conf -d NOM_DE_LA_BASE -u dss_v2
 |---|---|
 | Auteur du module | Tiavina Armel, selon `__manifest__.py`. |
 | Encadreur | Non indiqué dans les fichiers du module audités. |
-| Mise à jour de cet index | 2026-11-23. |
+| Mise à jour de cet index | 2026-12-07. |
 
 ## 7. Fiche de mémorisation
 

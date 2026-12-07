@@ -35,7 +35,9 @@ Une seule table porte les deux rôles de la double validation : `chef_service` (
 
 ## 4. Fonction centrale
 
-`dss.request._dss_role_actor(role, user=None)` répond à « cet utilisateur peut-il agir à cette étape, en titulaire ou suppléant actif ? » et renvoie `(acteur, titulaire remplacé ou False)`.
+`dss.request._dss_role_actor(role, user=None, check_separation=True)` répond à « cet utilisateur peut-il agir à cette étape, en titulaire ou suppléant actif ? » et renvoie `(acteur, titulaire remplacé ou False)`.
+
+Depuis 2.27, `check_separation=False` est utilisé par le seul renvoi au demandeur : l'identité et la suppléance restent contrôlées, mais les règles de séparation des tâches (auto-validation, deux étapes par la même personne) sont ignorées, car un renvoi n'est pas une validation. Tous les autres appels gardent la valeur par défaut `True`.
 
 Elle applique la séparation des tâches de la spec (points 7 et 11) :
 

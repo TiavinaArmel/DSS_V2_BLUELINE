@@ -31,11 +31,23 @@ Lorsque la demande est à l'état `attente_validation_finale` et que `double_val
 
 Hors double validation, le rejet conserve exactement son comportement antérieur : passage à `rejete`, puis renvoi éventuel au brouillon par un Chef.
 
-## 2. Renvoi au demandeur
+## 2. Renvoi au demandeur (2.27)
 
-Le renvoi est affiché au Chef quand l'état vaut `rejete`. Le code vérifie également côté serveur l'appartenance au groupe Chef et l'état rejeté. L'état passe à `brouillon`, le chatter est mis à jour et une notification `return_to_requester` est préparée à l'adresse du signataire ou, à défaut, du créateur.
+Le renvoi est affiché au Chef quand l'état vaut `rejete`. Le contrôle serveur ne se limite plus à l'appartenance au groupe Chef : `action_renvoyer_demandeur()` appelle `_dss_check_titulaire_delegue()` puis `_dss_role_actor("chef_service", check_separation=False)`.
 
-Depuis 2.20, le renvoi réinitialise les traces de l'essai précédent : `has_ecart`, `is_qty_modified`, `motif_rejet`, `signataire_chef_id`, `date_validation_chef`, `signataire_magasin_id` et `date_validation_magasin`. La demande corrigée repart ainsi d'un circuit vierge, sans écart ni signature hérités. Le motif du rejet est mémorisé avant la remise à zéro et transmis explicitement à `_dss_notify_return_to_requester()` : il reste donc lisible dans le courriel de renvoi, alors que le champ de la demande est vide.
+| Cas | Résultat |
+|---|---|
+| Chef assigné au service de la demande | Autorisé. |
+| Chef d'un autre service | `AccessError` : la fonction centrale ne le reconnaît pas comme acteur de l'étape. |
+| Suppléant d'une délégation active | Autorisé ; le chatter précise « (renvoi effectué à la place de [titulaire], absent) ». |
+| Titulaire d'une délégation active | `AccessError` : il a délégué ses tâches pendant la période. |
+| État différent de `rejete` | `ValidationError`. |
+
+Le paramètre `check_separation=False` est propre au renvoi : il neutralise les contrôles « personne ne valide sa propre demande » et « une même personne ne valide pas deux étapes », qui bloqueraient à tort un Chef ayant déjà signé une étape de la même demande. Un renvoi n'est pas une validation ; l'identité de l'acteur reste vérifiée.
+
+L'état passe à `brouillon`, le chatter est mis à jour et une notification `return_to_requester` est préparée à l'adresse du signataire ou, à défaut, du créateur. Un Chef non assigné ne peut donc plus renvoyer une demande rejetée d'un autre service.
+
+Depuis 2.20, le renvoi réinitialise les traces de l'essai précédent : `has_ecart`, `is_qty_modified`, `motif_rejet`, `signataire_chef_id`, `date_validation_chef`, `signataire_magasin_id` et `date_validation_magasin` ; depuis 2.27, `validation_chef_pour_id` est remis à zéro de la même façon. La demande corrigée repart ainsi d'un circuit vierge, sans écart ni signature hérités. Le motif du rejet est mémorisé avant la remise à zéro et transmis explicitement à `_dss_notify_return_to_requester()` : il reste donc lisible dans le courriel de renvoi, alors que le champ de la demande est vide.
 
 L'écriture de ces remises à zéro passe par `_dss_write_workflow()` : la demande est encore `rejete`, donc le verrou d'état de `write()` refuserait une écriture directe.
 
@@ -81,7 +93,7 @@ Le wizard vérifie côté serveur que la demande est encore à l'état `approuve
 |---|---|
 | Rejet | Motif obligatoire dans le wizard; état et rôle contrôlés par `_check_rejet_access()`. |
 | Rejet final | À `attente_validation_finale`, retour direct en `brouillon`, indicateur remis à zéro, courriel au demandeur et alerte au Chef DSS. |
-| Renvoi | Chef seulement, état `rejete` vérifié côté serveur. |
+| Renvoi | Chef assigné ou suppléant actif (`_dss_role_actor`), état `rejete` vérifié côté serveur ; titulaire délégué refusé. |
 | Clôture sortie seule | `qty_installee + qty_retour = qty_sortie`; un retour positif crée un transfert entrant à la clôture. |
 | Clôture retour matériel | Confirmation uniquement; conserve la quantité validée au Stock, sans réécriture ni nouveau mouvement. |
 | Clôture Basculement | Nouveau circuit : réservée au Magasin après un picking de retour terminé ; anciennes DSS approuvées inchangées. |

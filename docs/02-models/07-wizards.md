@@ -9,6 +9,7 @@
 | Clôture | `dss.cloture.wizard` et lignes | Copie les lignes, calcule installé/retour pour les sorties seules, crée le transfert de retour et clôture. | Bouton du demandeur ou clôture exceptionnelle du Chef. |
 | Confirmation Chef | `dss.validation.chef.wizard` | Confirme puis délègue à `action_valider_chef()`. | Bouton « Valider Chef ». |
 | Confirmation Stock | `dss.validation.stock.wizard` | Confirme puis délègue à `action_valider_magasin()`. | Bouton « Valider Stock ». |
+| Auto-validation Chef | `dss.auto_validation.wizard` | Confirme puis délègue à `action_auto_valider_chef()` (2.27). | Bouton « Valider ma propre demande ». |
 
 ## 2. `Model` et `TransientModel`
 
@@ -41,6 +42,7 @@ Le serveur Odoo 10 fonctionne avec Python 2. Les messages construits dans `actio
 | Clôture | `qty_installee`, `qty_retour`, `mode_saisie`, `is_exception`, `motif_exception` | Pour les sens `Sortie` et `Transfert` (`appro_distant`) ainsi que pour le `depannage`, installe = sortie et retour = 0 par défaut; le demandeur choisit une quantité à saisir, l'autre est calculée et contrôlée entre 0 et la sortie. Un retour positif est transféré à l'emplacement source (picking entrant pour une sortie ou un dépannage, transfert interne depuis `location_dest_id` pour un approvisionnement distant). Pour `retour_materiel`, l'assistant affiche la quantité validée au Stock en lecture seule et ne réécrit pas la ligne ni ne crée de mouvement. Le Chef doit toujours fournir le motif de clôture exceptionnelle. |
 | Confirmation Chef | Aucune donnée métier saisie | Appelle `action_valider_chef()`. |
 | Confirmation Stock | Aucune donnée métier saisie | Appelle `action_valider_magasin()`. |
+| Auto-validation Chef | Aucune donnée métier saisie | Appelle `action_auto_valider_chef()` : `brouillon` → `valide_magasin`, signature Chef, `auto_validee_chef = True`, message et notification de validation Chef. |
 
 Chaque ligne du wizard mémorise ses valeurs initiales (`qty_sortie_initiale`, `qty_retour_initiale`, `motif_ecart_initial`). Une ligne non modifiée reçoit automatiquement `qty_sortie = qty_demandee` et `qty_retour = 0.0`.
 
@@ -53,6 +55,12 @@ Pour `retour_materiel`, le wizard Stock compare `qty_retour` à sa valeur initia
 À la clôture, les retours positifs de ces interventions créent un picking entrant depuis l'emplacement client vers `request.location_id`. Le lien de ce transfert est conservé dans `picking_retour_cloture_id`; le chatter et la notification de clôture mentionnent chaque article, sa quantité retournée et son emplacement d'origine.
 
 Le chatter du wizard Stock regroupe les lignes modifiées dans un seul message à puces. Chaque article affiche son nom, sa quantité demandée, sa nouvelle quantité sortie et le motif; la puce est un caractère Unicode et non la séquence littérale `\u2022`. Le message est posté en note interne (`subtype="mail.mt_note"`), avec l'en-tête `Le Responsable Stock {utilisateur} a modifié les quantités.` et des libellés accentués (`Quantité demandée`, `Quantité sortie`, `Motif de modification`, `Quantité retournée`).
+
+## 3 bis. Assistant d'auto-validation (2.27)
+
+`dss.auto_validation.wizard` est un `TransientModel` à un seul champ (`request_id`, lecture seule) et deux méthodes : `action_confirmer()` et `action_annuler()`. Comme les assistants Chef et Stock, il ne porte aucune logique métier : la transition et les contrôles d'identité sont dans `dss.request.action_auto_valider_chef()`.
+
+Il est ouvert par `action_open_wizard_auto_validation()`, avec `default_request_id` dans le contexte. L'ACL est accordée au groupe Chef et à l'administrateur système (`security/ir.model.access.csv`) ; cette ACL ne protège pas la transition, qui revérifie l'identité et l'état côté serveur.
 
 ## 4. Cycle de vie d'un wizard
 

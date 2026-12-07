@@ -4,6 +4,7 @@
 
 ```text
 brouillon --Soumettre--> valide_chef --Validation Chef--> valide_magasin
+brouillon --Auto-validation du Chef demandeur (2.27)--> valide_magasin
 valide_chef --Rejet--> rejete
 valide_magasin --Rejet--> rejete
 rejete --Renvoi par un Chef--> brouillon
@@ -17,7 +18,7 @@ saisie_retour --Confirmer retour + picking entrant--> retour_effectue
 retour_effectue --Clôture par le Magasin--> cloture
 ```
 
-Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le circuit DSS séparé autrefois porté par `stock.picking` a été retiré en `2.16` (voir [l'intégration Stock](../06-integrations/00-stock.md)). Le groupe Chef Magasin n'a pas non plus de transition : `attente_validation_finale` est déclaré dans la sélection mais aucune action ne l'atteint (§ 2 bis).
+Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le circuit DSS séparé autrefois porté par `stock.picking` a été retiré en `2.16` (voir [l'intégration Stock](../06-integrations/00-stock.md)). Le groupe Chef Magasin dispose depuis `2.24` des transitions de validation finale et de retour au magasin décrites dans [rejet et clôture](04-rejet-et-cloture.md).
 
 ## 2. États
 
@@ -26,7 +27,7 @@ Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le cir
 | `brouillon` | Brouillon | État par défaut et destination du renvoi par un Chef. |
 | `valide_chef` | Validation Chef | Attente de l'action Chef. |
 | `valide_magasin` | Validation Stock | Attente de l'action Magasin. |
-| `attente_validation_finale` | Attente validation finale | Double validation : état déclaré après `valide_magasin`, atteint par aucune transition à ce stade (§ 2 bis). |
+| `attente_validation_finale` | Attente validation finale | Double validation : atteint par la validation Stock lorsque l'emplacement l'exige (2.24), quitté par la validation finale ou le retour au magasin. |
 | `attente_retour` | En attente de retour | Basculement : sortie terminée, retour pas encore initié. |
 | `saisie_retour` | Saisie du retour | Basculement : quantités retournées et observations modifiables par le Magasin. |
 | `retour_effectue` | Retour effectué | Basculement : transfert entrant terminé, clôture Magasin possible. |
@@ -34,9 +35,9 @@ Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le cir
 | `cloture` | Clôturé | État assigné par le wizard de clôture. |
 | `rejete` | Rejeté | État assigné par l'action de rejet. |
 
-## 2 bis. État de la double validation (fondations 2.23)
+## 2 bis. État de la double validation
 
-`attente_validation_finale` (« Attente validation finale ») est déclaré dans la sélection `state`, **après `valide_magasin`**. Aucune transition, aucun bouton et aucun assistant ne l'utilise encore : les fondations posées s'arrêtent aux données, à la sécurité et aux verrous (voir [`dss.request`](../02-models/01-dss-request.md)).
+`attente_validation_finale` (« Attente validation finale ») est déclaré dans la sélection `state`, **après `valide_magasin`**. Les fondations de la `2.23` n'étaient que des données ; depuis `2.24`, la validation Stock y conduit lorsque l'emplacement exige une double validation, le Chef Magasin exécute la validation finale ou le retour au magasin, et le rejet final (`2.26`) ramène directement la demande en brouillon. Voir [rejet et clôture](04-rejet-et-cloture.md).
 
 ## 3. Transitions
 
@@ -51,12 +52,15 @@ Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le cir
 | `retour_effectue` | `cloture` | `action_cloturer_basculement()` | Exige un picking de retour terminé et le groupe Magasin. |
 | `valide_chef` ou `valide_magasin` | `rejete` | `action_rejeter()` | `_check_rejet_access()` vérifie l'état **et** le rôle : Chef du service à l'étape Chef, groupe Magasin à l'étape Stock. Tout autre état est refusé. |
 | `attente_validation_finale` | `brouillon` | `action_rejeter()` | Rejet final depuis 2.26 : `double_validation_requise` est actif, l'indicateur est remis à zéro et la demande repart directement en brouillon, sans passer par `rejete`. |
-| `rejete` | `brouillon` | `action_renvoyer_demandeur()` | Vérifie l'état et le groupe Chef. |
+| `rejete` | `brouillon` | `action_renvoyer_demandeur()` | Vérifie l'état et l'identité par `_dss_role_actor("chef_service")` : Chef assigné ou suppléant actif, titulaire d'une délégation active refusé (2.27). |
+| `brouillon` | `valide_magasin` | `action_auto_valider_chef()` (via `dss.auto_validation.wizard`) | Le Chef du service valide sa propre demande : état brouillon, au moins une ligne, utilisateur = demandeur = Chef, hors délégation active. Contourne la séparation des tâches uniquement par ce chemin. |
 | `approuve` | `cloture` | `DssClotureWizard.action_confirmer()` | Clôture normale par le demandeur d'origine ou exceptionnelle par le Chef avec motif; état et acteur vérifiés côté serveur. |
 
 ## 4. Cas particuliers
 
-Le rejet conserve son motif dans `motif_rejet`. Le renvoi retourne l'état à `brouillon`; depuis `2.20`, il remet aussi à zéro les traces de l'essai précédent (`has_ecart`, `is_qty_modified`, `motif_rejet`, signataires et dates Chef/Stock), le motif étant transmis explicitement au courriel de renvoi. Voir [rejet et clôture](04-rejet-et-cloture.md). Pour les deux types d'intervention de sens `Sortie`, la clôture impose `qty_installee + qty_retour = qty_sortie`; les retours positifs sont transférés à l'emplacement source d'origine.
+Le rejet conserve son motif dans `motif_rejet`. Le renvoi retourne l'état à `brouillon`; depuis `2.20`, il remet aussi à zéro les traces de l'essai précédent (`has_ecart`, `is_qty_modified`, `motif_rejet`, signataires et dates Chef/Stock), le motif étant transmis explicitement au courriel de renvoi. Depuis `2.27`, `validation_chef_pour_id` est également réinitialisé et le renvoi est refusé au Chef non assigné comme au titulaire d'une délégation active. Voir [rejet et clôture](04-rejet-et-cloture.md).
+
+L'auto-validation (`2.27`) est un chemin court réservé au Chef qui est lui-même le demandeur : la demande passe de `brouillon` à `valide_magasin` sans étape Chef, avec `auto_validee_chef = True`, la signature du Chef et la notification habituelle de validation Chef. Pour les deux types d'intervention de sens `Sortie`, la clôture impose `qty_installee + qty_retour = qty_sortie`; les retours positifs sont transférés à l'emplacement source d'origine.
 
 ## 5. Fiche de mémorisation
 
@@ -64,5 +68,6 @@ Le rejet conserve son motif dans `motif_rejet`. Le renvoi retourne l'état à `b
 |---|---|
 | Parcours nominal | Brouillon -> Chef -> Stock -> approuvé -> clôturé ; Basculement : Stock -> attente retour -> saisie -> retour effectué -> clôturé par le Magasin. |
 | Rejet | Depuis les boutons Chef ou Magasin, puis renvoi éventuel au brouillon par un Chef. |
+| Auto-validation | Réservée au Chef demandeur, hors délégation active : `brouillon` → `valide_magasin` avec `auto_validee_chef`. |
 | Étape sécurité | Absente du workflow `dss.request`. |
 | Sources | [`dss_request.py`](../../models/dss_request.py), [`dss_request_workflow.py`](../../models/dss_request_workflow.py), wizards dans `models/`. |

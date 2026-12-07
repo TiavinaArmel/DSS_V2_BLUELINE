@@ -25,9 +25,26 @@ La méthode vérifie l'état, l'identité du Chef du service et l'absence d'auto
 |---|---|
 | `state` | Passe à `valide_magasin`. |
 | `signataire_chef_id` | Prend l'utilisateur courant (le suppléant s'il agit en délégation). |
+| `validation_chef_pour_id` | Depuis 2.27, prend le titulaire remplacé lorsque le suppléant agit, sinon reste vide. |
 | `date_validation_chef` | Prend l'heure courante Odoo. |
-| Chatter | Note interne (`subtype="mail.mt_note"`) : `<b>{utilisateur}</b> a validé la demande en tant que <b>Responsable Chef</b>.` Le nom est échappé par `html_escape()`. |
+| Chatter | Note interne (`subtype="mail.mt_note"`) : `<b>{utilisateur}</b> a validé la demande en tant que <b>Responsable Chef</b>.` Le nom est échappé par `html_escape()`; en suppléance, le message ajoute `(à la place de <b>{titulaire}</b>)`. |
 | Notification | Prépare `chef_validation` vers les utilisateurs actifs du groupe Magasin et le demandeur. |
+
+## 4 bis. Auto-validation du Chef demandeur (2.27)
+
+Lorsque le Chef du service est lui-même le demandeur, l'étape Chef serait impossible : `_dss_role_actor("chef_service")` refuse la validation de sa propre demande. Un chemin explicite et tracé est donc proposé, sans assouplir la fonction centrale.
+
+| Élément | Comportement |
+|---|---|
+| Bouton | « Valider ma propre demande », groupe DSS / Chef, visible seulement si `state == brouillon` et `can_auto_valider_chef` est vrai. Ce champ calculé exige : utilisateur = demandeur, utilisateur = `service_demandeur_id.dss_chef_id`, Chef actif du groupe Chef, aucune délégation active dont il est le titulaire. |
+| Assistant | `dss.auto_validation.wizard` : confirmation seule, sans logique métier. `action_confirmer()` appelle `dss.request.action_auto_valider_chef()`. |
+| Contrôles serveur | État `brouillon`, au moins une ligne, et (hors superutilisateur) utilisateur = Chef du service = demandeur, membre du groupe Chef, `_dss_check_titulaire_delegue()` respecté. Toute autre identité lève `AccessError`. |
+| Transition | `valide_magasin` directement, sans passer par `valide_chef`. |
+| Traces | `signataire_chef_id` = utilisateur courant, `date_validation_chef` = horodatage, `auto_validee_chef = True`. |
+| Chatter | « <b>{Chef}</b> a créé et validé sa propre demande (auto-validation) : elle passe directement à l'étape <b>Validation Stock</b>. » |
+| Notification | `_dss_notify_chef_validation()` : même courriel que la validation Chef (Magasin + demandeur). |
+
+Le contournement de la séparation des tâches est structurel : `action_auto_valider_chef()` n'appelle pas `_dss_role_actor()`, mais revérifie elle-même l'identité. `_dss_role_actor()` continue de refuser toute autre auto-validation.
 
 ## 5. Fiche de mémorisation
 
@@ -35,4 +52,5 @@ La méthode vérifie l'état, l'identité du Chef du service et l'absence d'auto
 |---|---|
 | Confirmation | Le wizard ne porte pas la logique de transition. |
 | État cible | `valide_magasin`. |
+| Auto-validation | Assistant dédié, Chef demandeur uniquement, `auto_validee_chef` et mail de validation Chef. |
 | Source | [`dss_request_workflow.py`](../../models/dss_request_workflow.py), [`dss_validation_wizard.py`](../../models/dss_validation_wizard.py). |

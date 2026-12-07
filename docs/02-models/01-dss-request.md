@@ -18,6 +18,7 @@
 | `service_demandeur_id` | `Many2one(dss.service)` | Défaut depuis le service actif du demandeur; `readonly` dans la vue | Service DSS affecté automatiquement; les corrections par un administrateur après soumission sont tracées dans le chatter. |
 | `is_current_user_chef` | `Boolean` | Calculé, non stocké | Indicateur d'affichage; vrai lorsque l'utilisateur courant est le Chef DSS configuré sur le service, ou son suppléant actif depuis 2.25. L'autorisation est revérifiée par le workflow. |
 | `current_user_titulaire_absent` | `Boolean` | Calculé, non stocké | Vrai lorsque l'utilisateur courant est le titulaire d'une délégation active (2.26); masque les boutons Chef, dont l'action est refusée côté serveur. |
+| `can_auto_valider_chef` | `Boolean` | Calculé, non stocké | Depuis 2.27, vrai lorsque l'utilisateur courant est à la fois le demandeur et le Chef DSS de son service, Chef actif, sans délégation active dont il est le titulaire. Pilote la visibilité du bouton « Valider ma propre demande ». |
 | `location_id` | `Many2one(stock.location)` | Domaine `usage = internal` | Emplacement source. |
 | `location_dest_id` | `Many2one(stock.location)` | Domaine `usage = internal` | Destination interne, notamment pour `appro_distant`. |
 | `type_intervention` | `Selection` | Six valeurs | Catégorie métier qui détermine le sens calculé. |
@@ -32,6 +33,8 @@
 | `date_soumission` | `Datetime` | `readonly=True`, `copy=False` | Horodatage de soumission. |
 | `signataire_chef_id` | `Many2one(res.users)` | `readonly=True` | Utilisateur ayant validé l'étape Chef. |
 | `date_validation_chef` | `Datetime` | `readonly=True` | Horodatage de validation Chef. |
+| `validation_chef_pour_id` | `Many2one(res.users)` | `readonly=True`, `copy=False` | Depuis 2.27, titulaire remplacé lorsque la validation Chef a été faite par son suppléant ; sert la mention « Validé par X à la place de Y » du PDF. Vaut `False` pour une validation en titulaire et pour une auto-validation. |
+| `auto_validee_chef` | `Boolean` | `readonly=True`, `copy=False`, protégé | Depuis 2.27, vrai lorsque le Chef a validé sa propre demande via l'assistant d'auto-validation ; affiché dans la fiche et filtrable. |
 | `signataire_magasin_id` | `Many2one(res.users)` | `readonly=True` | Utilisateur ayant validé l'étape Stock. |
 | `date_validation_magasin` | `Datetime` | `readonly=True` | Horodatage de validation Stock. |
 
@@ -104,7 +107,7 @@ Toute autre écriture lève une `AccessError` invitant à repasser la demande en
 
 ## 5 quater. Fondations de la double validation (version 2.23)
 
-Ces éléments sont posés sans aucune logique de flux : ni bouton, ni transition, ni assistant de validation finale.
+Ces éléments ont été posés sans logique de flux : ni bouton, ni transition, ni assistant de validation finale. Le circuit a été câblé en 2.24 (validation finale et retour), 2.26 (rejet final) et 2.27 (auto-validation).
 
 | Élément | Contenu |
 |---|---|
@@ -112,7 +115,7 @@ Ces éléments sont posés sans aucune logique de flux : ni bouton, ni transitio
 | `double_validation_requise` | Booléen stocké, recopié depuis l'emplacement ; `create()` ignore une valeur forcée par un non-administrateur. |
 | Champs de validation finale | `signataire_validation_finale_id`, `date_validation_finale`, `validation_finale_pour_id` (« pour le compte de »), `retourne_par_validation_finale`, `nombre_retours_validation_finale`, `motif_retour_validation_finale`, `auto_validee_chef`. |
 | Magasin validé par / date | Aucun champ ajouté : `signataire_magasin_id` et `date_validation_magasin` sont réutilisés. |
-| Champs protégés | `_DSS_PROTECTED_FIELDS` énumère 14 champs (signatures, dates, `double_validation_requise`, indicateurs de retour) ; `write()` refuse toute écriture directe hors méthodes officielles et hors superutilisateur. |
+| Champs protégés | `_DSS_PROTECTED_FIELDS` énumère 15 champs depuis 2.27 (signatures, dates dont `validation_chef_pour_id`, `double_validation_requise`, indicateurs de retour dont `auto_validee_chef`) ; `write()` refuse toute écriture directe hors méthodes officielles et hors superutilisateur. |
 | Lignes | `dss.request.line._check_locked_quantity_write` n'autorisait déjà que `brouillon` et `valide_magasin` : `attente_validation_finale` est donc verrouillé sans modification de code (vérifié par test). |
 
 Le verrou d'état des versions précédentes est conservé ; il couvre désormais aussi le nouvel état.

@@ -1,4 +1,4 @@
-# DSS — Fondations de la double validation (2.1 → 2.6)
+# DSS — Fondations de la double validation (2.1 → 2.6), suivi jusqu'à la 2.27
 
 Documentation de référence de ce qui a été posé entre `615b69b` et `f168bee`.
 Périmètre : **données, sécurité, verrous uniquement**. Aucune logique de flux :
@@ -201,7 +201,20 @@ lecture seule), `signataire_validation_finale_id`, `date_validation_finale`,
 
 Vérifications : `py_compile` des modèles et analyse XML des deux vues ; mise à jour `-u dss_v2` sans erreur. La suite `--test-enable` reste bloquée par le schéma `purchase_warn` décrit au § 5.
 
-## 7. Points ouverts
+## 7. Phase 4 — câblage des quatre manques (version 2.27)
+
+L'audit de fin de Phase 4 avait relevé trois manques et un point partiel : les briques de données existaient, mais aucun flux ne les utilisait.
+
+| Bloc | Contenu livré | Fichiers |
+|---|---|---|
+| Renvoi au demandeur | Suppression du seul contrôle de groupe : `action_renvoyer_demandeur()` applique `_dss_check_titulaire_delegue()` puis `_dss_role_actor("chef_service", check_separation=False)`. Chef assigné ou suppléant actif uniquement, titulaire en délégation refusé. Le chatter ajoute « (renvoi effectué à la place de X, absent) » en suppléance. | `models/dss_request_workflow.py`, `models/dss_delegation.py` |
+| Auto-validation | Assistant `dss.auto_validation.wizard` + bouton « Valider ma propre demande » (Chef du service **et** demandeur, brouillon, hors délégation active). `action_auto_valider_chef()` passe directement en `valide_magasin`, renseigne signature, date et `auto_validee_chef`, poste le message et appelle la notification de validation Chef. Le contournement de la séparation des tâches est limité à cette méthode : `_dss_role_actor()` continue de refuser l'auto-validation. | `models/dss_auto_validation_wizard.py`, `models/dss_request_workflow.py`, `models/dss_request.py`, `views/dss_auto_validation_wizard_views.xml` |
+| PDF | Champ protégé `validation_chef_pour_id`, renseigné lors d'une validation Chef par suppléant, et mention « Validé par X à la place de Y » dans la colonne CHEF DSS ; mention équivalente pour la validation finale. | `report/dss_report.xml`, `models/dss_request.py` |
+| Vues | Filtres « Retournées » et « Auto-validées », décorations `warning` (retournée) et `info` (auto-validée) dans la liste, champ de délégation Chef dans le formulaire. | `views/dss_request_search_views.xml`, `views/dss_request_views.xml` |
+
+Vérifications : `py_compile` des modèles et analyse XML des vues et du rapport ; mise à jour `-u dss_v2` sans erreur ; script shell transactionnel **16 contrôles sur 17** (refus du Chef non assigné, renvoi du Chef assigné, titulaire délégué bloqué, suppléant autorisé et tracé, auto-validation complète avec signature et indicateur, filtres/décorations/bouton/ACL présents). Le rendu PDF n'a pas pu être exécuté : le moteur de rapport Odoo 10 lève une erreur d'encodage Python 2 (`ascii codec`, octet `0xfe`) indépendante du template ; la vue QWeb chargée en base contient bien la condition et la mention. La suite `--test-enable` reste bloquée par le schéma `purchase_warn` décrit au § 5.
+
+## 8. Points ouverts
 - Visibilité du suppléant Chef Magasin : repose sur le groupe, pas sur une
   règle dédiée — à confirmer avec le métier si un Chef Magasin peut cumuler
   plusieurs emplacements à double validation.

@@ -9,6 +9,7 @@ La vue `view_dss_request_form` déclare un formulaire de `dss.request` avec quat
 | Bouton | Groupe de vue | Condition d'affichage | Méthode appelée |
 |---|---|---|---|
 | Soumettre | Aucun groupe explicite | `state == brouillon` | `action_soumettre` |
+| Valider ma propre demande | DSS / Chef | `state == brouillon` et `can_auto_valider_chef` vrai (Chef du service = demandeur, hors délégation active) | `action_open_wizard_auto_validation` (2.27) |
 | Valider Chef | DSS / Chef (attribut `groups` direct sur le bouton) | `state == valide_chef`, `is_current_user_chef` et pas de délégation active | `action_open_wizard_chef` |
 | Rejeter | DSS / Chef (attribut `groups` direct sur le bouton) | `state == valide_chef`, `is_current_user_chef` et pas de délégation active | `action_open_wizard_rejeter` |
 | Cloturer | DSS / Demandeur | `state == approuve` | `action_open_wizard_cloture` |
@@ -28,6 +29,8 @@ Le champ `state` est rendu avec le widget `statusbar`. Les autres interventions 
 
 Depuis 2.26, les deux boutons Chef ajoutent `('current_user_titulaire_absent', '=', True)` à leur `attrs` : le titulaire qui a délégué ses tâches pendant la période ne les voit plus, alors que son suppléant les voit normalement. Le champ correspondant est déclaré en `invisible="1"` dans la fiche et recalculé à chaque lecture, donc l'expiration de la délégation rétablit les boutons immédiatement.
 
+Depuis 2.27, le bouton « Valider ma propre demande » est réservé au groupe Chef et n'apparaît qu'en brouillon lorsque `can_auto_valider_chef` est vrai (même champ `invisible="1"`, calculé à la lecture). Il ouvre `dss.auto_validation.wizard`; la transition et les contrôles d'identité sont refaits par `action_auto_valider_chef()`.
+
 Les actions Chef et Magasin sont des boutons directs du `<header>`; aucun `<span>` ne les enveloppe. Les droits de groupe sont définis bouton par bouton avec `groups`, tout en conservant leur ordre, leurs conditions `attrs` et leurs classes CSS. Ce choix évite de dépendre du traitement d'un élément conteneur non standard dans l'en-tête de certaines versions ou personnalisations Odoo.
 
 ## 3. Champs et lignes
@@ -38,6 +41,7 @@ Les actions Chef et Magasin sont des boutons directs du `<header>`; aucun `<span
 | BCI | Depuis 2.20, le champ est en lecture seule hors `brouillon` **ou** tant que le type d'intervention n'est pas choisi : `['|', ('state', '!=', 'brouillon'), ('type_intervention', '=', False)]`. Le domaine précédent était syntaxiquement invalide (parenthèse et guillemet manquants). |
 | Destination | Invisible hors `appro_distant`, marquée obligatoire pour `appro_distant`. |
 | Sens et écart | `sens_mouvement`, `has_ecart` et `motif_ecart` sont affichés sans modification depuis la fiche principale. |
+| Délégation Chef | Depuis 2.27, `validation_chef_pour_id` (« Validation Chef à la place de ») est affiché en lecture seule, uniquement s'il est renseigné, à côté des champs de validation finale. |
 | Articles | `line_ids` devient readonly hors brouillon; article reçoit `dss_location_id` depuis `parent.location_id`. |
 | Quantité demandée | Lecture seule selon `qty_demandee_readonly`. |
 | Quantité sortie | Deux vues héritées combinent leurs règles depuis 2.15 : le champ est en lecture seule si l'utilisateur n'est **pas** du Magasin **ou** si la ligne est un retour de matériel. Auparavant, la seconde vue écrasait purement et simplement la première condition. |
@@ -60,4 +64,5 @@ L'état `attente_validation_finale` est présent dans les **deux** barres d'éta
 | Visibilité | `groups` et `attrs` pilotent l'affichage côté interface. |
 | Restrictions | La vue « readonly » ne constitue pas une règle d'enregistrement ; depuis 2.20, `write()` verrouille aussi l'état côté serveur. |
 | Attributs de vue | Un `position="attributes"` **remplace** l'attribut : la dernière vue appliquée gagne. Toute règle à conserver doit être répétée dans cette vue. |
+| Auto-validation | Bouton Chef demandeur uniquement, assistant de confirmation, `auto_validee_chef` posé côté serveur. |
 | Source | [`views/dss_request_views.xml`](../../views/dss_request_views.xml), [`views/dss_request_display_views.xml`](../../views/dss_request_display_views.xml). |
