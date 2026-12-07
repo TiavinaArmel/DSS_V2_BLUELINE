@@ -201,16 +201,12 @@
                                             <br />
                                             <span t-field="o.date_validation_magasin" />
                                         </t>
-                                        <!-- Validation finale : la signature du Chef Magasin
-                                             s'ajoute dans la meme case, sous celle du
-                                             magasinier, avec sa propre date et heure. -->
+                                        <!-- 2.27 : le Chef Magasin signe dans la meme
+                                             case, sous le magasinier. -->
                                         <t t-if="o.signataire_validation_finale_id">
-                                            <br />
-                                            <strong>Chef Magasin :</strong>
-                                            <br />
+                                            <br /><strong>Chef Magasin :</strong><br />
                                             <span t-field="o.signataire_validation_finale_id.name" />
-                                            <br />
-                                            <span t-field="o.date_validation_finale" />
+                                            <br /><span t-field="o.date_validation_finale" />
                                         </t>
                                     </td>
                                     <td class="dss-signature-cell">
