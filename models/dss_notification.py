@@ -2,6 +2,8 @@
 
 # Importe le module standard qui ecrit des informations dans les journaux Odoo.
 import logging
+# hashlib produit l'empreinte qui identifie un etat de rupture de stock.
+import hashlib
 # timedelta sert a calculer une date limite « maintenant moins N jours ».
 from datetime import timedelta
 from xml.sax.saxutils import escape as html_escape
@@ -216,6 +218,7 @@ class DssRequestNotification(models.Model):
         recipient_emails,
         motif="",
         quantity_motifs=None,
+        rupture_lines=None,
     ):
         """Met un e-mail en file apres une transition metier reussie.
 
@@ -292,6 +295,9 @@ class DssRequestNotification(models.Model):
                     dss_motif=html_escape(motif or ""),
                     # Passe les motifs de quantités sous forme de données structurées.
                     dss_quantity_motifs=quantity_motifs or [],
+                    # Passe les articles en manque de stock (rupture) : liste de
+                    # dictionnaires deja formates pour le tableau du courriel.
+                    dss_rupture_lines=rupture_lines or [],
                     # Passe l'etat courant de la demande au modele.
                     dss_status=self.state,
                     # Passe le libelle lisible de l'etat (Validation Chef, Cloture...).
@@ -394,12 +400,13 @@ class DssRequestNotification(models.Model):
         recipient_emails,
         motif="",
         quantity_motifs=None,
+        rupture_lines=None,
     ):
         """Ajoute le contexte du workflow puis prepare l'e-mail correspondant."""
         # S'assure que l'appel porte sur une seule demande DSS.
         self.ensure_one()
         # Rend disponibles les informations utilisees par le modele d'e-mail.
-        self.with_context(
+        return self.with_context(
             # Ajoute l'intitule de l'action au contexte Odoo.
             dss_action_label=action_label,
             # Conserve aussi la clé technique pour le rendu conditionnel du template.
@@ -417,6 +424,7 @@ class DssRequestNotification(models.Model):
             recipient_emails,
             motif,
             quantity_motifs,
+            rupture_lines,
         )
 
     @api.multi
@@ -661,6 +669,83 @@ class DssRequestNotification(models.Model):
                 rec._dss_group_emails("dss_v2.group_dss_chef_magasin")
                 + rec._dss_group_emails("dss_v2.group_dss_magasin"),
             )
+
+    # ------------------------------------------------------------------
+    # AM-04 : RUPTURE DE STOCK SIGNALÉE AU MAGASIN
+    # ------------------------------------------------------------------
+    @api.multi
+    def _dss_notify_rupture_stock(self, lignes=None):
+        """Previent le Magasin qu'un reapprovisionnement est necessaire.
+
+        Appelee par `_rafraichir_alerte_stock()` des qu'une demande engagee
+        manque de stock. Le courriel nomme chaque article, sa quantite
+        demandee, le disponible et le manque : le magasinier sait exactement
+        quoi recommander, sans ouvrir la DSS.
+
+        `rupture_signature` memorise la derniere rupture notifiee. Une
+        resauvegarde sans changement ne renvoie donc rien, tandis qu'un
+        article ajoute ou une quantite modifiee produit un nouveau courriel,
+        a jour. Des que le manque disparait, la signature est effacee : une
+        rupture ulterieure, meme identique, est un nouvel evenement et repart
+        avec une cle distincte (numero d'occurrence + empreinte).
+        """
+        for rec in self:
+            details = lignes or []
+            # Empreinte stable : identifiants d'articles et manques formates,
+            # tries pour que l'ordre des lignes ne change pas la signature.
+            signature = "|".join(
+                sorted(
+                    "%s:%s"
+                    % (
+                        item.get("product_id") or 0,
+                        item.get("manque") or u"",
+                    )
+                    for item in details
+                )
+            )
+            # Aucun article en manque : la rupture est resolue. On oublie
+            # l'etat notifie, sinon une nouvelle rupture identique serait
+            # bloquee par le journal. L'ecriture technique passe sous la cle
+            # anti-recursion du rafraichissement d'alerte.
+            if not details:
+                if rec.rupture_signature:
+                    rec.with_context(dss_alerte_stock_refresh=True).write(
+                        {"rupture_signature": False}
+                    )
+                continue
+            # Meme manque deja notifie : une resauvegarde n'envoie rien.
+            if rec.rupture_signature == signature:
+                continue
+            # sha1 suffit ici : il s'agit d'eviter un doublon de courriel,
+            # pas de proteger un secret. Douze caracteres tiennent dans la
+            # colonne event_key et restent lisibles dans le journal.
+            empreinte = hashlib.sha1(
+                signature.encode("utf-8")
+            ).hexdigest()[:12]
+            # Numero d'occurrence : la meme empreinte peut revenir apres une
+            # resolution. Le journal exige une cle unique par demande, donc
+            # chaque notification porte son rang (1, 2, ...).
+            deja = self.env["dss.notification.log"].sudo().search_count(
+                [
+                    ("request_id", "=", rec.id),
+                    ("event_key", "like", "rupture_stock_"),
+                ]
+            )
+            notifie = rec._dss_notify_workflow(
+                "rupture_stock_%s_%s" % (deja + 1, empreinte),
+                u"Rupture de stock",
+                # Le magasinier qui prepare la sortie et son responsable :
+                # sans stock, la validation Stock est bloquee pour les deux.
+                rec._dss_group_emails("dss_v2.group_dss_magasin")
+                + rec._dss_group_emails("dss_v2.group_dss_chef_magasin"),
+                rupture_lines=details,
+            )
+            # La signature n'est memorisee qu'apres une mise en file reussie :
+            # sans destinataire joignable, la prochaine sauvegarde retentera.
+            if notifie:
+                rec.with_context(dss_alerte_stock_refresh=True).write(
+                    {"rupture_signature": signature}
+                )
 
     # ------------------------------------------------------------------
     # PURGE DES COURRIELS (version 2.15)

@@ -180,6 +180,14 @@
                             ## un blanc si le numéro est absent.
                             <strong>${object.dss_origine_id.name or 'Non renseigné'}</strong>.
                             Cette demande peut maintenant être validée par le magasin.
+                            ## AM-04 : corps du courriel « rupture de stock ».
+                            ## Il s'adresse au magasin : le stock manque, il faut
+                            ## reapprovisionner avant la validation de la demande.
+                            % elif ctx.get('dss_event_key', '').startswith('rupture_stock'):
+                            Le stock disponible ne couvre pas cette demande : un
+                            réapprovisionnement est nécessaire avant sa validation
+                            par le magasin. Les articles en manque figurent
+                            ci-dessous, avec la quantité à commander.
                             % else:
                             Une demande de sortie de stock a fait l'objet
                             d'une nouvelle action dans le système DSS.
@@ -355,6 +363,82 @@
                     </td>
                 </tr>
                 ## Termine le bloc conditionnel reserve au motif de rejet ou de cloture exceptionnelle.
+                % elif ctx.get('dss_event_key', '').startswith('rupture_stock') and ctx.get('dss_rupture_lines'):
+                <tr>
+                    <td style="padding:0 30px 22px 30px;">
+                        <table role="presentation" width="100%" cellpadding="0"
+                               cellspacing="0" border="0"
+                               style="background-color:#fdecea;
+                                      border-left:4px solid #c0392b;">
+                            <tr>
+                                <td style="padding:16px 18px;">
+                                    <p style="margin:0 0 8px 0;font-size:13px;
+                                              font-weight:bold;color:#8c2f25;">
+                                        Articles à réapprovisionner
+                                    </p>
+                                    <table role="presentation" width="100%"
+                                           cellpadding="0" cellspacing="0"
+                                           border="0"
+                                           style="font-size:13px;color:#7a2c25;">
+                                        <tr>
+                                            <td style="padding:6px 0;
+                                                       border-bottom:1px solid #f0c8c3;
+                                                       font-weight:bold;">Article</td>
+                                            <td align="right"
+                                                style="padding:6px 0;
+                                                       border-bottom:1px solid #f0c8c3;
+                                                       font-weight:bold;">Demandé</td>
+                                            <td align="right"
+                                                style="padding:6px 0;
+                                                       border-bottom:1px solid #f0c8c3;
+                                                       font-weight:bold;">Disponible</td>
+                                            <td align="right"
+                                                style="padding:6px 0;
+                                                       border-bottom:1px solid #f0c8c3;
+                                                       font-weight:bold;">Manque</td>
+                                        </tr>
+                                        ## Une ligne par article en manque, deja formatee cote Python.
+                                        % for rupture in ctx.get('dss_rupture_lines', []):
+                                        <tr>
+                                            <td style="padding:6px 0;
+                                                       border-bottom:1px solid #f0c8c3;">
+                                                ${rupture['nom']}
+                                                % if rupture['rupture']:
+                                                <br/><span style="font-size:12px;
+                                                                 font-weight:bold;">Rupture de stock</span>
+                                                % endif
+                                            </td>
+                                            <td align="right"
+                                                style="padding:6px 0;
+                                                       border-bottom:1px solid #f0c8c3;">
+                                                ${rupture['demandee']}
+                                            </td>
+                                            <td align="right"
+                                                style="padding:6px 0;
+                                                       border-bottom:1px solid #f0c8c3;">
+                                                ${rupture['dispo']}
+                                            </td>
+                                            <td align="right"
+                                                style="padding:6px 0;
+                                                       border-bottom:1px solid #f0c8c3;
+                                                       font-weight:bold;">
+                                                ${rupture['manque']}
+                                            </td>
+                                        </tr>
+                                        % endfor
+                                    </table>
+                                    <p style="margin:10px 0 0 0;font-size:13px;
+                                              line-height:20px;color:#7a2c25;">
+                                        Merci de réapprovisionner l'emplacement
+                                        <strong>${object.location_id.display_name or 'Non renseigné'}</strong>,
+                                        puis de valider la demande.
+                                    </p>
+                                </td>
+                            </tr>
+                        </table>
+                    </td>
+                </tr>
+                ## Termine le bloc conditionnel.
                 % endif
                 <tr>
                     <td align="center" style="padding:4px 30px 12px 30px;">

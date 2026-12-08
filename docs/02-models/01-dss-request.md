@@ -37,6 +37,7 @@
 | `stock_alert` | `Char` | `compute`, non stocké | Depuis 2.28, concaténation des `stock_alert` des lignes. Conservé pour compatibilité; aucune vue ne l'utilise depuis 2.29. |
 | `a_scinder` | `Boolean` | Défaut `False`, `readonly=True`, `copy=False` | Depuis 2.29, vrai si au moins une ligne **enregistrée** manque de stock. Écrit à la sauvegarde; pilote seul le bandeau et le bouton « Scinder la demande ». Depuis 2.30, il exige en plus une ligne servable (`dispo > 0`) : un reliquat qui attend son réapprovisionnement n'affiche plus un bouton de scission inutilisable. |
 | `resume_alerte` | `Text` | `readonly=True`, `copy=False` | Depuis 2.29, un `alerte_enreg` par ligne (« article : Seulement X dispo… »), écrit à la sauvegarde; détail affiché dans le bandeau. |
+| `rupture_signature` | `Char` | `readonly=True`, `copy=False` | Depuis 2.31, couples `(article, manque)` de la dernière rupture notifiée au magasin. Effacé dès que le manque disparaît, pour qu'une nouvelle rupture, même identique, soit de nouveau notifiée. |
 | `signataire_demandeur_id` | `Many2one(res.users)` | `readonly=True`, `copy=False` | Acteur ayant soumis la demande; distinct du propriétaire `demandeur_id`. |
 | `date_soumission` | `Datetime` | `readonly=True`, `copy=False` | Horodatage de soumission. |
 | `signataire_chef_id` | `Many2one(res.users)` | `readonly=True` | Utilisateur ayant validé l'étape Chef. |
@@ -65,7 +66,7 @@ Les champs métiers de soumission ne portent pas `required=True` dans le modèle
 | `_compute_stock_suffisant` | `@api.depends('line_ids.qty_dispo', 'line_ids.qty_demandee', ...)` | Agrège les quants en **une** requête `read_group` pour tout le recordset, puis compare chaque ligne. Aucune requête par ligne dans la liste. |
 | `_search_stock_suffisant` | `@api.model` | Rend `stock_suffisant` filtrable par une requête SQL unique (voir § 5 quinquies). |
 | `_compute_stock_alert` | `@api.depends('line_ids.stock_alert', ...)` | Concatène les alertes calculées de lignes; plus utilisé par aucune vue depuis 2.29. |
-| `_rafraichir_alerte_stock` | `@api.multi` | Écrit `manque_enreg` et `alerte_enreg` des lignes, puis `a_scinder` et `resume_alerte` de la demande, en `sudo()` et sous la clé de contexte `dss_alerte_stock_refresh`. Appelée à la fin de `create()` et `write()` de `dss.request`, à la fin de `create()`, `write()` et `unlink()` de `dss.request.line`, et par `action_scinder()`. |
+| `_rafraichir_alerte_stock` | `@api.multi` | Écrit `manque_enreg` et `alerte_enreg` des lignes, puis `a_scinder` et `resume_alerte` de la demande, en `sudo()` et sous la clé de contexte `dss_alerte_stock_refresh`. Appelée à la fin de `create()` et `write()` de `dss.request`, à la fin de `create()`, `write()` et `unlink()` de `dss.request.line`, et par `action_scinder()`. Depuis 2.31, elle appelle aussi `_dss_notify_rupture_stock()` quand une demande engagée manque de stock. |
 
 Les méthodes de transition sont documentées dans [le workflow](03-dss-request-workflow.md).
 
@@ -147,6 +148,7 @@ Le module n'interdit plus une quantité supérieure au stock : il la signale **a
 | Suivi | L'onglet « Reliquats » liste `reliquat_ids`; la liste principale signale les reliquats servis en vert et les reliquats en attente en rouge via `stock_suffisant`. |
 | Validation | `stock_suffisant` est faux tant qu'une ligne manque de stock : la validation Stock d'un reliquat est refusée. Une demande ordinaire non suffisante est plafonnée au disponible, sans mouvement au-delà. |
 | Réapprovisionnement | La tâche planifiée quotidienne `_dss_cron_notifier_reliquats()` traite les reliquats non clôturés du plus ancien au plus récent, poste « Le stock est disponible pour la DSS X », envoie l'événement `reliquat_stock_disponible` et pose `notifie_stock`. |
+| Courriel de rupture | Depuis 2.31, `_rafraichir_alerte_stock()` prévient les groupes Magasin et Chef Magasin par l'événement `rupture_stock_<rang>_<empreinte>` dès qu'une demande engagée manque de stock : tableau des articles (demandé, disponible, manque), mention « Rupture de stock » à disponible nul, consigne de réapprovisionner l'emplacement source. Aucun courriel pour un brouillon, une demande clôturée/rejetée ou un sens sans consommation de stock. |
 
 ### Filtre `stock_suffisant` : requête SQL, pas de parcours Python
 

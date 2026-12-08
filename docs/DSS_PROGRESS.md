@@ -1,4 +1,4 @@
-# DSS — Fondations de la double validation (2.1 → 2.6), suivi jusqu'à la 2.30
+# DSS — Fondations de la double validation (2.1 → 2.6), suivi jusqu'à la 2.31
 
 Documentation de référence de ce qui a été posé entre `615b69b` et `f168bee`.
 Périmètre : **données, sécurité, verrous uniquement**. Aucune logique de flux :
@@ -270,6 +270,20 @@ Vérifications : `py_compile` des trois modèles et analyse XML de la vue (OK). 
 | Scission | `a_scinder` exige désormais une ligne servable (`dispo > 0`) : un reliquat non réapprovisionné n'affiche ni bandeau ni bouton, la scission y échouait de toute façon. | `models/dss_request.py` |
 | Filtre | `_search_stock_suffisant()` ajoute les CTE récursive `arbre` et `reserve` ; le filtre « Stock disponible » donne le même résultat que le champ calculé. | `models/dss_request.py` |
 | Vue | La liste des articles affiche `qty_dispo` (disponibilité réelle) au lieu de `qty_standard` (stock physique mémorisé), pour rester cohérente avec `manque_enreg`. | `views/dss_request_views.xml` |
+
+## 9 quater. AM-04 — courriel de rupture de stock (version 2.31)
+
+Le manque de stock n'est plus seulement visible dans le bandeau : le magasin reçoit un courriel qui nomme les articles à commander.
+
+| Bloc | Contenu livré | Fichiers |
+|---|---|---|
+| Déclencheur | `_rafraichir_alerte_stock()` collecte les lignes en manque (article, demandée, disponible, manque) et appelle `_dss_notify_rupture_stock()` une fois les champs d'alerte écrits. | `models/dss_request.py` |
+| Périmètre | Aucun courriel pour un brouillon non soumis, une demande clôturée ou rejetée, ni pour un sens qui ne consomme pas de stock (retour de matériel). | `models/dss_request.py` |
+| Destinataires | Groupes Magasin et Chef Magasin actifs. | `models/dss_notification.py` |
+| Anti-doublon | Clé `rupture_stock_<rang>_<empreinte>` calculée sur les articles et leur manque : resauvegarder sans changement n'envoie rien, modifier le manque envoie un courriel à jour. | `models/dss_notification.py` |
+| Résolution | `rupture_signature` mémorise la rupture notifiée ; elle est effacée dès qu'une sauvegarde ne trouve plus de manque. Une rupture réelle ultérieure, même identique, repart avec un rang supérieur et prévient de nouveau le magasin. | `models/dss_request.py`, `models/dss_notification.py` |
+| Contenu | Introduction « un réapprovisionnement est nécessaire », tableau Article / Demandé / Disponible / Manque, mention « Rupture de stock » à disponible nul, consigne de réapprovisionner l'emplacement source. | `data/dss_mail_templates.xml` |
+| Migration | `-u dss_v2` crée `rupture_signature` (vide sur les DSS existantes) et recharge le template. | `__manifest__.py` |
 
 ## 10. Points ouverts après la 2.29
 - Mesurer le filtre `stock_suffisant` par `EXPLAIN` sur une base de production (usage attendu de l'index de `stock_quant.location_id`).

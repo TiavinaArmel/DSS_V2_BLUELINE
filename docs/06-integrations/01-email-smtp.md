@@ -31,6 +31,7 @@ Chaque corps est construit en HTML. Le nom de l'utilisateur, le nom des articles
 | `stock_rejection` | Demandeur et groupe Chef actif | Oui |
 | `stock_approval` | Demandeur et groupe Chef actif, sauf nouveau Basculement | Oui, si une ligne possède `motif_ecart`; rendu dans une liste HTML `<ul><li>` |
 | `reliquat_stock_disponible` | Groupes Chef Magasin et Magasin actifs (2.28) | Non |
+| `rupture_stock_<rang>_<empreinte>` | Groupes Magasin et Chef Magasin actifs (2.31); le rang augmente après chaque résolution | Non; tableau des articles en manque rendu depuis `dss_rupture_lines` |
 | `return_to_requester` | Demandeur | Oui |
 | `closure` | Groupe Chef, groupe Magasin actif et demandeur | Le contexte peut préciser une clôture exceptionnelle, son acteur et son motif; les retours à l'emplacement d'origine sont listés par article |
 
@@ -49,6 +50,7 @@ Le template XML affiche le demandeur (`demandeur_id`), le service (`service_dema
 | `return_to_requester` | Demandeur | « Votre demande vous a été renvoyée pour correction… » |
 | `stock_approval` | Demandeur et Chef, sauf nouveau Basculement | « La demande de **X** a été validée par le magasin. Elle peut maintenant être clôturée. » |
 | `reliquat_stock_disponible` | Chef Magasin et Magasin | « Le réapprovisionnement couvre désormais le reliquat de la DSS **X**. Cette demande peut maintenant être validée par le magasin. » |
+| `rupture_stock_<rang>_<empreinte>` | Magasin et Chef Magasin | « Le stock disponible ne couvre pas cette demande : un réapprovisionnement est nécessaire avant sa validation par le magasin. » Suit le tableau des articles à commander. |
 | `stock_rejection` | Demandeur et Chef | « La demande a été rejetée par le magasin. Motif : … » |
 | `closure` | Chef, Magasin et demandeur | « La demande de **X** a été officiellement clôturée. » ou clôture exceptionnelle |
 

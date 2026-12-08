@@ -4,6 +4,7 @@
 
 | Version ou repère | Information vérifiable |
 |---|---|
+| `2.31` | AM-04 — rupture de stock signalée au magasin : `dss.request._dss_notify_rupture_stock()` est appelée par `_rafraichir_alerte_stock()` dès qu'une demande **engagée** (tout état sauf `brouillon`, `cloture`, `rejete`) manque de stock et que son sens consomme du stock. Le courriel `rupture_stock_<rang>_<empreinte>` part vers les groupes Magasin et Chef Magasin, avec un tableau par article (nom, quantité demandée, disponible, manque) et la mention « Rupture de stock » quand le disponible est nul, puis la demande explicite de réapprovisionner l'emplacement source. `rupture_signature` mémorise la dernière rupture notifiée : une resauvegarde sans changement ne renvoie rien, un article ajouté ou une quantité modifiée produit un courriel à jour. Quand le manque disparaît (réapprovisionnement ou quantités servies), la signature est effacée : une rupture ultérieure, même identique, repart avec un rang supérieur et le magasin est de nouveau prévenu. |
 | `2.30` | AM-04 — quantité manquante du reliquat : `dss.request._dss_qty_attendue_origine()` renvoie la quantité que les DSS d'origine doivent encore sortir, par article (toute la chaîne, arrêtée dès qu'un ancêtre a sorti son stock ou quitté le circuit). `_dss_qty_disponible()` la déduit sur un reliquat, donc `qty_dispo`, `qty_manquante`, `manque_enreg`, `stock_suffisant` et le plafond des sorties portent sur ce qui reste réellement au reliquat : après une scission, sa quantité manquante vaut le reste transféré au lieu de `0`, et sa validation Stock reste refusée tant que le réapprovisionnement ne couvre pas l'origine et le reliquat. `a_scinder` n'est vrai que si une ligne peut encore être servie (`dispo > 0`) : un reliquat en attente n'affiche plus un bouton de scission inutilisable. Le filtre `_search_stock_suffisant()` déduit la même réserve (CTE récursive `arbre` et `reserve`), donc filtre et champ calculé restent d'accord. |
 | `2.29` | AM-04 après sauvegarde : l'`@api.onchange` d'avertissement sur `qty_demandee` est supprimé. Le contrôle de stock n'est plus affiché en direct mais **écrit** à la sauvegarde par `dss.request._rafraichir_alerte_stock()`, en `sudo()` et sous la clé de contexte `dss_alerte_stock_refresh` : nouveaux champs stockés `manque_enreg`, `alerte_enreg`, `qty_demandee_origine` sur la ligne, `a_scinder` et `resume_alerte` sur la demande. Le déclenchement couvre `create()` / `write()` des deux modèles et `unlink()` d'une ligne, donc aussi un changement d'emplacement source ou un ajout de ligne. Le bandeau lit `resume_alerte` (plus `stock_alert`), les lignes sont rouges sur `manque_enreg > 0` et le bouton « Scinder la demande » n'apparaît que si `a_scinder`. `action_scinder()` relit le stock au clic, déplace une ligne dont le disponible est nul, refuse une scission qui laisserait l'origine vide, crée le reliquat en `valide_chef` au lieu de `brouillon`, avance l'origine par le chemin normal (`action_soumettre()` dans l'environnement du demandeur), envoie au Chef DSS le courriel de soumission du reliquat (`_dss_notify_submission()`) et rafraîchit les deux fiches. |
 | `2.28` | AM-04 — stock insuffisant : la saisie d'une quantité supérieure au stock n'est plus bloquée. `dss.request.line` gagne `qty_dispo`, `qty_manquante` et `stock_alert` (calculés, non stockés), plus un `@api.onchange('qty_demandee')` d'avertissement ; le formulaire affiche un bandeau `alert alert-danger` et signale en rouge les lignes en manque. `action_scinder()` crée un reliquat (`dss_origine_id`, `is_reliquat`) et ramène la demande d'origine au disponible. `stock_suffisant` (calculé, filtrable) permet de refuser la validation Stock d'un reliquat non réapprovisionné (« Stock insuffisant : en attente de réapprovisionnement. ») ; une demande ordinaire est plafonnée au disponible et aucun mouvement ne dépasse le stock. Tâche planifiée quotidienne « DSS - Notification des reliquats réapprovisionnés » (`notifie_stock`, événement `reliquat_stock_disponible`). Filtres « Reliquats en attente » et « Stock disponible », décorations verte/rouge dans la liste. |
@@ -38,7 +39,7 @@ Les fichiers présents ne fournissent pas un journal complet des changements pou
 | Clé | Valeur |
 |---|---|
 | Nom | DSS V2 - Demande de Sortie de Stock |
-| Version | `2.30` |
+| Version | `2.31` |
 | Auteur | Tiavina Armel |
 | Dépendances | `web`, `stock`, `mail` |
 | Installable | Oui (`installable=True`) |
@@ -180,10 +181,23 @@ Choix de périmètre : le refus strict de validation ne vise que les reliquats. 
 | Vues | Bandeau `alert alert-danger` sur `a_scinder`, détail par `resume_alerte`, `decoration-danger="manque_enreg > 0"` sur les lignes, bouton « Scinder la demande » sur `a_scinder` + état modifiable. `qty_manquante` et `stock_alert` ne sont plus affichés. | `views/dss_request_views.xml` |
 | Migration | `-u dss_v2` crée `manque_enreg`, `alerte_enreg`, `qty_demandee_origine`, `a_scinder` et `resume_alerte`. Aucun script : les DSS existantes restent à `a_scinder = False` / `manque_enreg = 0` jusqu'à leur prochaine sauvegarde. | `__manifest__.py` |
 
+## 6 nonies. Courriel de rupture de stock au magasin (version 2.31)
+
+| Référence | Contenu | Fichier |
+|---|---|---|
+| Déclencheur | `_rafraichir_alerte_stock()` rassemble les lignes dont `manque > 0` (nom, demandée, disponible, manque, rupture ou non) et appelle `_dss_notify_rupture_stock()` après avoir écrit les champs d'alerte. | `models/dss_request.py` |
+| Périmètre | Courriel seulement pour une demande engagée : `_DSS_STATES_SANS_ALERTE_RUPTURE = ("brouillon", "cloture", "rejete")`, et pour un sens qui consomme du stock (`_dss_sortie_consomme_stock()`). Un brouillon non soumis et un retour de matériel ne demandent aucun réapprovisionnement. | `models/dss_request.py` |
+| Destinataires | Groupes `dss_v2.group_dss_magasin` et `dss_v2.group_dss_chef_magasin`, résolus par `_dss_group_emails()` (adresses actives, sans doublon). | `models/dss_notification.py` |
+| Déduplication | Signature `rupture_signature` (champ stocké de `dss.request`) = couples `(product_id, manque)` triés. Clé d'événement `rupture_stock_<rang>_<sha1 12>` : une resauvegarde identique ne crée pas de second courriel ; un changement d'article ou de manque crée un nouvel événement. Le journal `dss.notification.log` conserve la trace. | `models/dss_request.py`, `models/dss_notification.py` |
+| Résolution | Dès qu'une sauvegarde ne trouve plus aucun manque, `_dss_notify_rupture_stock([])` efface `rupture_signature` (sans courriel). Une nouvelle rupture identique n'est donc plus bloquée par l'ancien journal : le rang augmente et le courriel repart. Seule une resauvegarde pendant que le manque est inchangé reste silencieuse. | `models/dss_request.py`, `models/dss_notification.py` |
+| Contenu | Template `dss_v2.mail_template_dss_workflow`, contexte `dss_rupture_lines` : introduction « un réapprovisionnement est nécessaire avant sa validation », tableau Article / Demandé / Disponible / Manque, mention « Rupture de stock » à disponible nul, et consigne de réapprovisionner l'emplacement `location_id`. | `data/dss_mail_templates.xml` |
+| Envoi | `mail.mail` en file (`model=False`, `res_id=False`, `auto_delete=False`), comme les autres notifications : aucun envoi SMTP immédiat. | `models/dss_notification.py` |
+| Migration | `-u dss_v2` crée `rupture_signature` et recharge le template. Les DSS existantes ont une signature vide : leur prochaine sauvegarde en manque notifie une nouvelle fois. Les événements déjà journalisés ne sont pas rejoués. | `__manifest__.py` |
+
 ## 7. Fiche de mémorisation
 
 | Repère | À retenir |
 |---|---|
-| Version actuelle | `2.30`, lue dans `__manifest__.py`. |
+| Version actuelle | `2.31`, lue dans `__manifest__.py`. |
 | Historique antérieur | Non reconstituable de manière fiable avec les seuls fichiers audités. |
-| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19 à 2.30. |
+| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19 à 2.31. |

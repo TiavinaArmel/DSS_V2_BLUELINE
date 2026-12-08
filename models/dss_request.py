@@ -526,6 +526,20 @@ class DssRequest(models.Model):
     # Etats ou la demande n'a pas encore retire son stock : son besoin est
     # donc encore present dans les quants de l'emplacement source.
     _DSS_STATES_SANS_SORTIE = ("brouillon", "valide_chef", "valide_magasin")
+    # Derniere rupture de stock notifiee au magasin, sous la forme
+    # « article:manque|article:manque », triee. Remise a vide des que le
+    # manque disparait : une nouvelle rupture identique est alors un nouvel
+    # evenement, tandis qu'une resauvegarde sans changement ne renvoie rien.
+    rupture_signature = fields.Char(
+        string="Signature de la rupture notifiée",
+        readonly=True,
+        copy=False,
+    )
+    # Etats ou une rupture de stock ne demande plus rien au magasin : un
+    # brouillon n'est pas encore soumis, une demande cloturee ou rejetee n'a
+    # plus de sortie a preparer. Ailleurs, le manque est signale par courriel
+    # (voir _dss_notify_rupture_stock()).
+    _DSS_STATES_SANS_ALERTE_RUPTURE = ("brouillon", "cloture", "rejete")
 
     def _dss_qty_attendue_origine(self):
         """Quantite que les DSS d'origine doivent encore sortir, par article.
@@ -871,6 +885,9 @@ class DssRequest(models.Model):
             )
             a_scinder = False
             resumes = []
+            # Articles dont le stock manque : envoyes au magasin dans le
+            # courriel de rupture, apres les ecritures ci-dessous.
+            ruptures = []
             for line in lines:
                 # Meme calcul que qty_dispo (quants relus en sudo(),
                 # emplacement exact), mais relu en direct : l'appel couvre
@@ -904,6 +921,20 @@ class DssRequest(models.Model):
                         u"%s : %s"
                         % (line.product_id.display_name or u"", alerte)
                     )
+                    # Valeurs deja formatees : le template les affiche telles
+                    # quelles, sans « 5.0 » ni arrondi flottant.
+                    ruptures.append(
+                        {
+                            "product_id": line.product_id.id,
+                            "nom": line.product_id.display_name or u"",
+                            "demandee": formateur(line.qty_demandee),
+                            "dispo": formateur(dispo),
+                            "manque": formateur(manque),
+                            "rupture": float_compare(
+                                dispo, 0.0, precision_digits=2
+                            ) <= 0,
+                        }
+                    )
                 # sudo() : ecriture technique d'un champ d'affichage, sans
                 # dependre des droits de l'utilisateur. Le contexte interdit
                 # tout rafraichissement en cascade : cette ecriture ne
@@ -921,11 +952,29 @@ class DssRequest(models.Model):
                     "resume_alerte": u"\n".join(resumes) if resumes else False,
                 }
             )
+            # Le magasin doit preparer un reapprovisionnement des qu'une
+            # demande engagee manque de stock. Un brouillon est ignore : rien
+            # n'est encore demande. Le courriel est dedouble par article et
+            # quantite manquante, donc une simple resauvegarde ne renvoie
+            # rien (voir _dss_notify_rupture_stock()).
+            if (
+                ruptures
+                and request.state not in self._DSS_STATES_SANS_ALERTE_RUPTURE
+                and request._dss_sortie_consomme_stock()
+            ):
+                request._dss_notify_rupture_stock(ruptures)
+            elif request.rupture_signature:
+                # Le manque a disparu (reapprovisionnement ou quantites
+                # servies) : l'etat notifie est oublie pour qu'une future
+                # rupture, meme identique, soit signalee a nouveau.
+                request._dss_notify_rupture_stock([])
             # Les ecritures ci-dessus ont eu lieu dans l'environnement sudo(),
             # pas dans celui de l'utilisateur : on vide le cache appelant sur
             # ces deux champs pour que la suite de la transaction relise les
             # valeurs reelles au lieu des anciennes.
-            record.invalidate_cache(["a_scinder", "resume_alerte"])
+            record.invalidate_cache(
+                ["a_scinder", "resume_alerte", "rupture_signature"]
+            )
 
     @api.model
     def create(self, vals):

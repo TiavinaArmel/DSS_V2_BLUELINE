@@ -18,6 +18,8 @@ Le template est `dss_v2.mail_template_dss_workflow`. La matrice des événements
 
 Lors de l'événement `stock_approval`, le motif de modification des quantités est construit par article à partir de `dss.request.line.motif_ecart`. Il est transmis au template via `dss_motif` et n'est affiché que lorsqu'au moins une ligne possède un motif.
 
+Pour l'événement `rupture_stock_<rang>_<empreinte>` (2.31), le contexte `dss_rupture_lines` contient un dictionnaire par article en manque (`nom`, `demandee`, `dispo`, `manque`, `rupture`) déjà formaté. Le template affiche un tableau Article / Demandé / Disponible / Manque, signale « Rupture de stock » quand le disponible est nul, et demande de réapprovisionner l'emplacement `location_id` avant la validation.
+
 Pour l'événement `closure`, le contexte `dss_closure_returns` peut contenir les articles retournés des interventions de sens `Sortie`. Le template liste leur quantité et leur emplacement source d'origine; aucun bloc de retour n'est affiché si aucune quantité positive n'est retournée.
 
 ## 3. Rendu et création
@@ -38,6 +40,7 @@ Sans destinataire valide ou sans template, la méthode n'enfile pas de courriel.
 - Après l'auto-validation du Chef demandeur (`chef_auto_validation`), seul le groupe Magasin est informé, par un courriel distinct de `chef_validation` : il indique que le Chef a créé la DSS et auto-soumis sa validation, et que la demande attend sa validation et vérification. L'auteur de l'action n'a pas besoin de se notifier lui-même ; le chatter conserve la trace.
 - Après la clôture (`closure`), le Chef, le Magasin et le demandeur sont informés.
 - Après le réapprovisionnement d'un reliquat (`reliquat_stock_disponible`, 2.28), les groupes Chef Magasin et Magasin sont informés que le stock couvre la DSS et qu'elle peut être validée. L'événement est émis par la tâche planifiée quotidienne `_dss_cron_notifier_reliquats()`, et le booléen `notifie_stock` garantit une seule émission par reliquat.
+- En cas de rupture de stock (`rupture_stock_<rang>_<empreinte>`, 2.31), les groupes Magasin et Chef Magasin reçoivent la liste des articles à réapprovisionner. L'événement est émis par `_rafraichir_alerte_stock()`, donc à la sauvegarde d'une demande engagée (hors `brouillon`, `cloture`, `rejete`) dont le sens consomme du stock. `rupture_signature` mémorise les couples (article, manque) déjà notifiés : une resauvegarde identique reste silencieuse, toute modification du manque produit un courriel à jour. La signature est effacée dès que le manque disparaît, donc une rupture ultérieure identique repart avec le rang suivant et notifie de nouveau le magasin.
 - La clôture normale est réalisée par le demandeur d'origine.
 - Le Chef dispose d'une clôture exceptionnelle, ouverte par une action distincte et exigeant un motif.
 - Le template utilise `ctx.get('dss_event_key')` pour afficher un message adapté à chaque événement.
