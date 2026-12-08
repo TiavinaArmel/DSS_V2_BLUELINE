@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_dss_stock_alert_tree" model="ir.ui.view">
+        <field name="name">dss.stock.alert.tree</field>
+        <field name="model">dss.stock.alert</field>
+        <field name="arch" type="xml">
+            <tree string="Alertes de stock"
+                  create="false" edit="false" delete="false"
+                  decoration-warning="niveau == 'bas'"
+                  decoration-danger="niveau == 'rupture'">
+                <field name="product_id"/>
+                <field name="location_id"/>
+                <field name="niveau"/>
+                <field name="qty_actuelle"/>
+                <field name="seuil"/>
+                <field name="nb_dss_attente"/>
+                <field name="date_derniere_alerte"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_dss_stock_alert_form" model="ir.ui.view">
+        <field name="name">dss.stock.alert.form</field>
+        <field name="model">dss.stock.alert</field>
+        <field name="arch" type="xml">
+            <form string="Alerte de stock"
+                  create="false" edit="false" delete="false">
+                <sheet>
+                    <group>
+                        <field name="product_id" readonly="1"/>
+                        <field name="location_id" readonly="1"/>
+                        <field name="niveau" readonly="1"/>
+                        <field name="qty_actuelle" readonly="1"/>
+                        <field name="seuil" readonly="1"/>
+                        <field name="nb_dss_attente" readonly="1"/>
+                        <field name="date_derniere_alerte" readonly="1"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_dss_stock_alert_search" model="ir.ui.view">
+        <field name="name">dss.stock.alert.search</field>
+        <field name="model">dss.stock.alert</field>
+        <field name="arch" type="xml">
+            <search string="Alertes de stock">
+                <field name="product_id"/>
+                <field name="location_id"/>
+                <filter string="Faible"
+                        domain="[('niveau', '=', 'bas')]"/>
+                <filter string="Rupture"
+                        domain="[('niveau', '=', 'rupture')]"/>
+                <filter string="Tous sauf OK"
+                        domain="[('niveau', '!=', 'ok')]"/>
+                <group expand="0" string="Grouper par">
+                    <filter string="Niveau"
+                            context="{'group_by': 'niveau'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_dss_stock_alert" model="ir.actions.act_window">
+        <field name="name">Alertes de stock</field>
+        <field name="res_model">dss.stock.alert</field>
+        <field name="view_type">form</field>
+        <field name="view_mode">tree,form</field>
+        <field name="search_view_id" ref="view_dss_stock_alert_search"/>
+        <field name="help" type="html">
+            <p class="oe_view_nocontent_create">
+                Aucune alerte de stock à afficher.
+            </p>
+        </field>
+    </record>
+
+    <menuitem id="menu_dss_stock_alert"
+              name="Alertes de stock"
+              parent="dss_v2.menu_dss_root"
+              action="action_dss_stock_alert"
+              groups="dss_v2.group_dss_magasin,dss_v2.group_dss_chef_magasin"
+              sequence="80"/>
+</odoo>

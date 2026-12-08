@@ -45,6 +45,8 @@ Elle applique la séparation des tâches de la spec (points 7 et 11) :
 - le validateur final n'est pas le magasinier qui a validé la sortie ;
 - une même personne ne valide pas deux étapes.
 
+Pour la double validation finale, `_check_validation_finale_access()` appelle cette fonction avec `chef_magasin`. Seul un membre du groupe Chef Magasin peut agir; un suppléant n'est autorisé que pendant sa délégation active. Les contrôles finaux et le retour avec motif sont détaillés dans [Validation Stock](../04-workflow/03-validation-magasin.md).
+
 ## 5. Visibilité et synchronisation
 
 La visibilité du suppléant Chef DSS passe par `dss.service.dss_suppleants_ids` (Many2many stocké), resynchronisé par `dss.delegation.create()` / `write()` / `unlink()` et toutes les 5 minutes par la tâche planifiée « DSS - Synchro des suppléances ». Les règles correspondantes sont décrites dans [les règles d'enregistrement](../07-securite/02-regles-enregistrement.md) ; les pièges rencontrés sont dans [le dépannage](../09-maintenance/00-depannage.md).

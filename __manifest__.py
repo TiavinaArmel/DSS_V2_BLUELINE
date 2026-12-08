@@ -3,7 +3,7 @@
     "name": "DSS V2 - Demande de Sortie de Stock",
 
     # Version du module DSS
-    "version": "2.31",
+    "version": "2.32",
 
     # Dépendances Odoo :
     # - web   : assets et rapports QWeb
@@ -33,6 +33,9 @@
         # Données techniques : séquence de numérotation DSS 
         #Format DSS/XX/XX/XXXX
         "data/dss_sequence.xml",
+        "data/dss_stock_alert_data.xml",
+        "data/dss_stock_alert_mail.xml",
+        "data/dss_stock_alert_cron.xml",
         "data/dss_mail_templates.xml",
         # Tâches planifiées : purge des courriels de notification.
         "data/dss_cron.xml",
@@ -56,6 +59,7 @@
 
         # Menus et actions
         "views/dss_menu.xml",
+        "views/dss_stock_alert_views.xml",
         "views/dss_group_menus.xml",
         # Délégations (suppléance) : après dss_menu.xml, dont elles utilisent le menu racine.
         "views/dss_delegation_views.xml",

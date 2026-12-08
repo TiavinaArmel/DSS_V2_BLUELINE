@@ -46,18 +46,24 @@ La scission en amont reste la voie normale : `action_scinder()` crée le reliqua
 
 ## 4. Effets après le routeur
 
-Si le code de génération ne lève pas d'exception, l'action passe normalement l'état à `approuve`, poste **un seul** message de chatter, génère ou met à jour le PDF du BL (qui ajoute sa propre trace avec la pièce jointe), puis prépare `stock_approval` pour le demandeur.
+Pour un emplacement sans double validation, si la génération des mouvements ne lève pas d'exception, l'action passe normalement l'état à `approuve`, poste **un seul** message de chatter, génère ou met à jour le PDF du BL, puis prépare `stock_approval` pour le demandeur.
 
-Pour un **Basculement**, elle passe à `attente_retour` après la seule sortie. Le BL initial est généré avant toute saisie de retour et n'est pas remplacé. Le courriel `stock_approval`, qui inviterait déjà le demandeur à clôturer, n'est pas envoyé pour ce type.
+Pour un **Basculement sans double validation**, elle passe à `attente_retour` après la seule sortie. Le BL initial est généré avant toute saisie de retour et n'est pas remplacé. Le courriel `stock_approval`, qui inviterait déjà le demandeur à clôturer, n'est pas envoyé pour ce type.
 
-Le message de validation Stock est une note interne (`subtype="mail.mt_note"`) : `<b>{utilisateur}</b> a validé la demande en tant que <b>Responsable Stock</b> et l'a approuvée définitivement.` La validation Stock et l'approbation finale étaient auparavant deux messages successifs; elles sont désormais regroupées pour n'afficher qu'une trace par clic.
+Hors double validation, le message de validation Stock est une note interne (`subtype="mail.mt_note"`). La validation Stock et l'approbation finale sont regroupées en un seul message de chatter.
+
+## 4 bis. Double validation finale (depuis la version 2.24)
+
+Le champ `stock.location.double_validation_requise`, configuré par un administrateur, détermine si la validation Stock est finale. Si le champ est actif, `action_valider_magasin()` prépare les quantités puis passe la demande à `attente_validation_finale`; aucun mouvement de stock ni BL n'est créé avant l'étape suivante.
+
+Le Chef Magasin (ou son suppléant pendant une délégation active) exécute `action_valider_validation_finale()`. Le contrôle serveur vérifie l'état, le rôle et la séparation des tâches; les mouvements et le BL ne sont créés qu'après ce contrôle. La demande passe à `approuve`, ou à `attente_retour` pour un Basculement. Le Chef Magasin peut plutôt la retourner au Magasin avec `action_retourner_magasin()` et un motif obligatoire; elle revient alors à `valide_magasin` pour correction et nouvelle validation. Voir aussi [délégations](../02-models/09-dss-delegation.md) et [cycle de vie](00-cycle-de-vie.md).
 
 ## 5. Fiche de mémorisation
 
 | Repère | À retenir |
 |---|---|
 | État source | `valide_magasin`. |
-| État cible | `approuve` en général ; `attente_retour` pour le nouveau circuit Basculement. |
+| État cible | `approuve` normalement; `attente_validation_finale` si l'emplacement l'exige; `attente_retour` pour le Basculement. |
 | PDF | Généré automatiquement après l'approbation. |
 | Sécurité | Aucune transition DSS vers un groupe Sécurité n'est exécutée par cette action. |
 | Stock insuffisant | Depuis 2.28 : reliquat refusé tant que le stock manque, demande ordinaire plafonnée au disponible, aucun mouvement au-delà. |

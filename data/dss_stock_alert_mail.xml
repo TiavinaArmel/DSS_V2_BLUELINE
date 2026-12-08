@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    AM-12 : CORPS DES COURRIELS GROUPÉS DE STOCK.
+
+    Un seul courriel par niveau et par passage du cron, quel que soit le
+    nombre d'articles. Les valeurs viennent de dss.stock.alert._render_body() :
+    - dss_v2.stock_alert_mail_body_bas     : lignes {article, emplacement, stock, seuil}, nb
+    - dss_v2.stock_alert_mail_body_rupture : lignes {article, emplacement, stock,
+                                             refs (10 max), autres, nb_dss}, nb, dss_attend
+
+    `t-esc` échappe systématiquement les valeurs venant de la base : un nom
+    d'article contenant du HTML est affiché en texte, jamais interprété.
+    Aucun lien ni logo : web.base.url n'est pas joignable depuis les
+    destinataires sur cette installation.
+-->
+<odoo>
+    <data noupdate="1">
+        <!-- Stock bas : 0 < stock <= seuil appliqué. -->
+        <record id="stock_alert_mail_body_bas" model="ir.ui.view">
+            <field name="name">dss.stock.alert.mail.bas</field>
+            <field name="type">qweb</field>
+            <field name="key">dss_v2.stock_alert_mail_body_bas</field>
+            <field name="arch" type="xml">
+<t t-name="dss_v2.stock_alert_mail_body_bas">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+           border="0" style="margin:0;padding:0;background-color:#f3f6fa;">
+        <tr>
+            <td align="center" style="padding:28px 12px;">
+                <table role="presentation" width="600" cellpadding="0"
+                       cellspacing="0" border="0"
+                       style="width:100%;max-width:600px;background-color:#ffffff;
+                              border:1px solid #e3eaf2;border-radius:10px;
+                              overflow:hidden;font-family:Arial,Helvetica,sans-serif;
+                              color:#24364b;">
+                    <tr>
+                        <td style="background-color:#15365b;padding:26px 30px;
+                                   border-bottom:4px solid #f5b82e;color:#ffffff;
+                                   font-size:20px;font-weight:bold;letter-spacing:1px;">
+                            GESTION DES STOCKS
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="padding:30px 30px 18px 30px;">
+                            <p style="margin:0 0 12px 0;font-size:20px;
+                                      line-height:27px;font-weight:bold;color:#15365b;">
+                                Stock faible
+                            </p>
+                            <p style="margin:0 0 18px 0;font-size:14px;line-height:21px;">
+                                Le stock de <strong><t t-esc="nb"/></strong> article(s)
+                                est inférieur ou égal au seuil de réapprovisionnement.
+                            </p>
+                            <table role="presentation" width="100%" cellpadding="0"
+                                   cellspacing="0" border="0"
+                                   style="border-collapse:collapse;font-size:13px;">
+                                <tr style="background-color:#eef4fb;color:#15365b;">
+                                    <th align="left" style="padding:9px 10px;
+                                                           border-bottom:1px solid #c9d8e8;">Article</th>
+                                    <th align="left" style="padding:9px 10px;
+                                                           border-bottom:1px solid #c9d8e8;">Emplacement</th>
+                                    <th align="right" style="padding:9px 10px;
+                                                            border-bottom:1px solid #c9d8e8;">Stock actuel</th>
+                                    <th align="right" style="padding:9px 10px;
+                                                            border-bottom:1px solid #c9d8e8;">Seuil</th>
+                                </tr>
+                                <t t-foreach="lignes" t-as="ligne">
+                                    <tr>
+                                        <td style="padding:9px 10px;border-bottom:1px solid #eef2f7;">
+                                            <t t-esc="ligne['article']"/>
+                                        </td>
+                                        <td style="padding:9px 10px;border-bottom:1px solid #eef2f7;">
+                                            <t t-esc="ligne['emplacement']"/>
+                                        </td>
+                                        <td align="right" style="padding:9px 10px;border-bottom:1px solid #eef2f7;">
+                                            <t t-esc="ligne['stock']"/>
+                                        </td>
+                                        <td align="right" style="padding:9px 10px;border-bottom:1px solid #eef2f7;">
+                                            <t t-esc="ligne['seuil']"/>
+                                        </td>
+                                    </tr>
+                                </t>
+                            </table>
+                            <p style="margin:18px 0 0 0;font-size:13px;line-height:20px;color:#5a6b7f;">
+                                Ce message est envoyé automatiquement par la surveillance du stock DSS.
+                            </p>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</t>
+            </field>
+        </record>
+
+        <!-- Rupture : stock <= 0. -->
+        <record id="stock_alert_mail_body_rupture" model="ir.ui.view">
+            <field name="name">dss.stock.alert.mail.rupture</field>
+            <field name="type">qweb</field>
+            <field name="key">dss_v2.stock_alert_mail_body_rupture</field>
+            <field name="arch" type="xml">
+<t t-name="dss_v2.stock_alert_mail_body_rupture">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
+           border="0" style="margin:0;padding:0;background-color:#f3f6fa;">
+        <tr>
+            <td align="center" style="padding:28px 12px;">
+                <table role="presentation" width="600" cellpadding="0"
+                       cellspacing="0" border="0"
+                       style="width:100%;max-width:600px;background-color:#ffffff;
+                              border:1px solid #e3eaf2;border-radius:10px;
+                              overflow:hidden;font-family:Arial,Helvetica,sans-serif;
+                              color:#24364b;">
+                    <tr>
+                        <td style="background-color:#8c2f24;padding:26px 30px;
+                                   border-bottom:4px solid #f5b82e;color:#ffffff;
+                                   font-size:20px;font-weight:bold;letter-spacing:1px;">
+                            GESTION DES STOCKS
+                        </td>
+                    </tr>
+                    <tr>
+                        <td style="padding:30px 30px 18px 30px;">
+                            <p style="margin:0 0 12px 0;font-size:20px;
+                                      line-height:27px;font-weight:bold;color:#8c2f24;">
+                                Rupture de stock
+                            </p>
+                            <p style="margin:0 0 18px 0;font-size:14px;line-height:21px;">
+                                <strong><t t-esc="nb"/></strong> article(s) sont en rupture :
+                                le stock disponible est nul.
+                            </p>
+                            <table role="presentation" width="100%" cellpadding="0"
+                                   cellspacing="0" border="0"
+                                   style="border-collapse:collapse;font-size:13px;">
+                                <tr style="background-color:#f7ecea;color:#8c2f24;">
+                                    <th align="left" style="padding:9px 10px;
+                                                           border-bottom:1px solid #e5c4bf;">Article</th>
+                                    <th align="left" style="padding:9px 10px;
+                                                           border-bottom:1px solid #e5c4bf;">Emplacement</th>
+                                    <th align="right" style="padding:9px 10px;
+                                                            border-bottom:1px solid #e5c4bf;">Stock</th>
+                                    <th align="left" style="padding:9px 10px;
+                                                           border-bottom:1px solid #e5c4bf;">DSS en attente</th>
+                                </tr>
+                                <t t-foreach="lignes" t-as="ligne">
+                                    <tr>
+                                        <td style="padding:9px 10px;border-bottom:1px solid #eef2f7;">
+                                            <t t-esc="ligne['article']"/>
+                                        </td>
+                                        <td style="padding:9px 10px;border-bottom:1px solid #eef2f7;">
+                                            <t t-esc="ligne['emplacement']"/>
+                                        </td>
+                                        <td align="right" style="padding:9px 10px;border-bottom:1px solid #eef2f7;">
+                                            <t t-esc="ligne['stock']"/>
+                                        </td>
+                                        <td style="padding:9px 10px;border-bottom:1px solid #eef2f7;">
+                                            <t t-esc="ligne['nb_dss']"/>
+                                            <t t-if="ligne['nb_dss']">
+                                                :
+                                                <t t-esc="', '.join(ligne['refs'])"/>
+                                                <t t-if="ligne['autres']">
+                                                    et <t t-esc="ligne['autres']"/> autres
+                                                </t>
+                                            </t>
+                                        </td>
+                                    </tr>
+                                </t>
+                            </table>
+                            <t t-if="dss_attend">
+                                <p style="margin:18px 0 0 0;font-size:14px;line-height:21px;
+                                          font-weight:bold;color:#8c2f24;">
+                                    Merci de faire un réapprovisionnement : des DSS sont en attente.
+                                </p>
+                            </t>
+                            <t t-else="">
+                                <p style="margin:18px 0 0 0;font-size:13px;line-height:20px;color:#5a6b7f;">
+                                    Aucune DSS n'attend cet article pour le moment.
+                                </p>
+                            </t>
+                            <p style="margin:14px 0 0 0;font-size:13px;line-height:20px;color:#5a6b7f;">
+                                Ce message est envoyé automatiquement par la surveillance du stock DSS.
+                            </p>
+                        </td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+    </table>
+</t>
+            </field>
+        </record>
+    </data>
+</odoo>

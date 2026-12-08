@@ -20,6 +20,8 @@ Lors de l'événement `stock_approval`, le motif de modification des quantités 
 
 Pour l'événement `rupture_stock_<rang>_<empreinte>` (2.31), le contexte `dss_rupture_lines` contient un dictionnaire par article en manque (`nom`, `demandee`, `dispo`, `manque`, `rupture`) déjà formaté. Le template affiche un tableau Article / Demandé / Disponible / Manque, signale « Rupture de stock » quand le disponible est nul, et demande de réapprovisionner l'emplacement `location_id` avant la validation.
 
+La surveillance de stock AM-12 (2.32) est séparée de ces notifications de workflow : `dss.stock.alert.cron_check_stock` recalcule chaque heure les niveaux par article et emplacement, puis met en file au plus un courriel pour chacun des niveaux `bas` et `rupture`. Elle utilise ses templates QWeb dédiés et n'écrit pas dans `dss.notification.log`; elle ne déclenche aucune transition de `dss.request`. Les détails de l'expéditeur et de l'envoi sont dans [Courriels, chatter et SMTP](../06-integrations/01-email-smtp.md).
+
 Pour l'événement `closure`, le contexte `dss_closure_returns` peut contenir les articles retournés des interventions de sens `Sortie`. Le template liste leur quantité et leur emplacement source d'origine; aucun bloc de retour n'est affiché si aucune quantité positive n'est retournée.
 
 ## 3. Rendu et création
@@ -50,4 +52,5 @@ Sans destinataire valide ou sans template, la méthode n'enfile pas de courriel.
 | Envoi | Le module crée un mail en file; le traitement réel dépend de la file Odoo et du SMTP configuré. |
 | Déduplication | Une notification par demande et clé d'événement. |
 | Référence détaillée | Consulter la fiche [courriels et SMTP](../06-integrations/01-email-smtp.md). |
-| Source | [`models/dss_notification.py`](../../models/dss_notification.py), [`data/dss_mail_templates.xml`](../../data/dss_mail_templates.xml). |
+| Sources workflow | [`models/dss_notification.py`](../../models/dss_notification.py), [`data/dss_mail_templates.xml`](../../data/dss_mail_templates.xml). |
+| Sources AM-12 | [`models/dss_stock_alert.py`](../../models/dss_stock_alert.py), [`data/dss_stock_alert_cron.xml`](../../data/dss_stock_alert_cron.xml), [`data/dss_stock_alert_mail.xml`](../../data/dss_stock_alert_mail.xml). |

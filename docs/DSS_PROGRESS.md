@@ -285,6 +285,18 @@ Le manque de stock n'est plus seulement visible dans le bandeau : le magasin re�
 | Contenu | Introduction « un réapprovisionnement est nécessaire », tableau Article / Demandé / Disponible / Manque, mention « Rupture de stock » à disponible nul, consigne de réapprovisionner l'emplacement source. | `data/dss_mail_templates.xml` |
 | Migration | `-u dss_v2` crée `rupture_signature` (vide sur les DSS existantes) et recharge le template. | `__manifest__.py` |
 
+## 9 quinquies. AM-12 — alertes de stock (version 2.32)
+
+| Bloc | Contenu livré | Fichiers |
+|---|---|---|
+| Cron | « DSS : alertes de stock », actif chaque heure, sans limite d’exécutions et sous `base.user_root`. La définition est `noupdate="1"` afin de conserver un intervalle modifié manuellement lors d’un `-u`. | `data/dss_stock_alert_cron.xml` |
+| Consultation | Liste et formulaire en lecture seule, filtres « Faible », « Rupture », « Tous sauf OK », groupement par niveau et décorations des niveaux bas/rupture. Le menu sous DSS est réservé à Magasin et Chef Magasin; les ACL de lecture existaient déjà. | `views/dss_stock_alert_views.xml`, `security/ir.model.access.csv` |
+| Courriels | L’expéditeur est résolu depuis le contact ou le compte, puis l’adresse de la société. Sans adresse disponible, un avertissement est journalisé et `niveau_notifie` n’avance pas. Le rendu HTML est converti en Unicode avant création du mail. | `models/dss_stock_alert.py` |
+| Mise à jour et cron | `-u dss_v2` a terminé avec `Modules loaded.`. Exécution manuelle sous le super-utilisateur : `{'bas': 5, 'rupture': 8, 'mails': 2}`. Les deux mails AM-12 ont été envoyés (`sent`); la file traitée est vide et aucune exception mail n’est restée. | `__manifest__.py`, `data/dss_stock_alert_cron.xml` |
+| Vérifications | Vues chargées par l’ORM; un utilisateur hors groupes n’a ni menu ni ACL de lecture; rendu Unicode vérifié avec un article et un emplacement accentués. La suite lancée a exécuté 29 tests, dont 7 échecs et 6 erreurs : elle n’est donc pas verte. | `views/dss_stock_alert_views.xml`, `models/dss_stock_alert.py` |
+
+Le manifeste est en version `2.32`. Les notifications AM-04 restent en place; la suite de régression des courriels doit être réexaminée avant de la déclarer validée.
+
 ## 10. Points ouverts après la 2.29
 - Mesurer le filtre `stock_suffisant` par `EXPLAIN` sur une base de production (usage attendu de l'index de `stock_quant.location_id`).
 - Confirmer avec le métier le sort du reliquat si la demande d'origine est rejetée ou renvoyée après scission : aucun lien d'annulation n'est posé aujourd'hui.

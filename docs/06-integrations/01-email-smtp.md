@@ -87,11 +87,20 @@ Pour `stock_approval`, les motifs de modification sont regroupés par article da
 
 ## 4. Configuration SMTP et diagnostic
 
-Le module ne contient pas les identifiants SMTP. Le serveur sortant et la tâche planifiée qui traite la file sont à configurer et superviser dans l'instance Odoo. Les fichiers du module ne fixent pas l'intervalle du cron ni une adresse d'expéditeur valide.
+Le module ne contient pas les identifiants SMTP. Le serveur sortant et la tâche planifiée qui traite la file sont à configurer et superviser dans l'instance Odoo. Le cron AM-12 est déclaré par le module avec un intervalle initial d'une heure; sa définition `noupdate="1"` préserve un intervalle ajusté manuellement à la mise à jour.
+
+### Alertes de stock AM-12 (version 2.32)
+
+Le cron `dss.stock.alert.cron_check_stock` recalcule les niveaux et met en file au plus un courriel par niveau (`bas`, `rupture`). Ces courriels sont autonomes : ils ne sont ni rattachés au chatter DSS ni générés par le template workflow. Leurs corps sont rendus par les templates QWeb `stock_alert_mail_body_bas` et `stock_alert_mail_body_rupture`; le rendu UTF-8 est converti en Unicode avant création du `mail.mail`.
+
+L'expéditeur est résolu sans adresse codée en dur : adresse du contact ou du compte utilisateur, puis adresse de la société. Si aucune adresse n'est renseignée, le journal signale l'absence d'expéditeur; le mail n'est pas créé et `niveau_notifie` n'avance pas, afin que le cron puisse réessayer au passage suivant.
+
+Comme les autres courriels autonomes, les alertes sont seulement mises en file par le code métier. L'envoi effectif dépend du serveur SMTP configuré et du traitement Odoo de `mail.mail.process_email_queue`.
 
 | Symptôme | Vérifications à faire |
 |---|---|
-| Aucun `mail.mail` créé | Destinataires disponibles, template externe présent, erreurs dans le journal Odoo. |
+| Aucun `mail.mail` de workflow créé | Destinataires disponibles, template workflow présent, erreurs dans le journal Odoo. |
+| Alerte AM-12 non mise en file | Vérifier les destinataires Magasin/Chef Magasin et les adresses disponibles pour l'expéditeur (contact, compte ou société); consulter l'avertissement dans le journal Odoo. |
 | Mail en attente | État du `mail.mail`, tâche de file active, serveur SMTP sortant configuré. |
 | Mail en échec | Raison d'échec du mail et journaux Odoo; la méthode DSS n'effectue pas de relance dédiée. |
 | Mail non reçu | Vérifier la livraison côté serveur et boîte destinataire; la création du mail ne prouve pas sa réception. |
@@ -106,4 +115,4 @@ Ne jamais ajouter de mot de passe SMTP, de mot de passe de base ou de jeton dans
 | Conservation | Les courriels sont purgés après 60 jours ; le journal des notifications, lui, reste intact. |
 | Email | Mail autonome en file, pas attaché au chatter DSS. |
 | SMTP | Configuration d'instance, pas du code du module. |
-| Sources | [`dss_notification.py`](../../models/dss_notification.py), [`dss_mail_templates.xml`](../../data/dss_mail_templates.xml), [`test_dss_notifications.py`](../../tests/test_dss_notifications.py). |
+| Sources | [`dss_notification.py`](../../models/dss_notification.py), [`dss_mail_templates.xml`](../../data/dss_mail_templates.xml), [`dss_stock_alert.py`](../../models/dss_stock_alert.py), [`dss_stock_alert_mail.xml`](../../data/dss_stock_alert_mail.xml), [`dss_stock_alert_cron.xml`](../../data/dss_stock_alert_cron.xml), [`dss_stock_alert_views.xml`](../../views/dss_stock_alert_views.xml), [`test_dss_notifications.py`](../../tests/test_dss_notifications.py). |

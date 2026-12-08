@@ -6,7 +6,7 @@
 dss_v2/
 |-- __init__.py                 # Charge le package models
 |-- __manifest__.py             # Métadonnées, dépendances et données XML/CSV
-|-- data/                       # Séquence et modèle de courriel
+|-- data/                       # Paramètres, séquences, modèles de courriel et crons
 |-- docs/                       # Documentation du module
 |-- migrations/                 # Migrations du format PDF, des services et des propriétaires
 |-- models/                     # Modèles, extensions, workflow et assistants
@@ -23,11 +23,11 @@ Les fichiers compilés Python (`.pyc`) présents localement ne sont pas des sour
 
 | Couche | Dossier ou fichier | Rôle vérifié |
 |---|---|---|
-| Métadonnées | `__manifest__.py` | Déclare la version `2.23`, les dépendances et les fichiers de données chargés. |
+| Métadonnées | `__manifest__.py` | Déclare la version `2.32`, les dépendances et les fichiers de données chargés. |
 | Modèles | `models/` | Définit la demande, ses lignes, les extensions Odoo et les traitements métier. |
 | Interface | `views/` | Déclare les vues, filtres, menus et fenêtres modales. |
 | Sécurité | `security/` | Crée cinq groupes, déclare les ACL CSV par rôle et **seize règles d'enregistrement** : dix depuis la version `2.14`, six ajoutées en `2.23`. |
-| Données | `data/` | Déclare la séquence DSS, le template de courriel et la tâche planifiée de purge des courriels. |
+| Données | `data/` | Déclare la [séquence DSS](../data/dss_sequence.xml), les [paramètres AM-12](../data/dss_stock_alert_data.xml), les [templates workflow](../data/dss_mail_templates.xml) et [AM-12](../data/dss_stock_alert_mail.xml), ainsi que les [crons de maintenance](../data/dss_cron.xml) et le [cron horaire AM-12](../data/dss_stock_alert_cron.xml). Les réglages initiaux préservés à la mise à jour sont déclarés avec `noupdate="1"`. |
 | Rapport | `report/` | Déclare les rapports QWeb du bon de livraison et du bon de retour, et le format A5 paysage. |
 | Assets | `static/`, `views/assets_backend.xml` | Fournit les CSS du chatter et du rapport. |
 | Tests | `tests/` | Couvre les notifications, services, quantités, emplacements, clôtures, la sécurité, les garde-fous et la double validation. |
@@ -60,7 +60,7 @@ L'ordre exact des imports Python est défini dans [`models/__init__.py`](../mode
 
 Le groupe Sécurité n'ajoute pas d'étape au workflow `dss.request`. Les états et transitions de cette demande sont décrits dans [le cycle de vie](04-workflow/00-cycle-de-vie.md). Un circuit différent existe sur `stock.picking`; voir [les héritages](02-models/08-heritages.md).
 
-## 4 bis. Double validation (version 2.23)
+## 4 bis. Double validation (fondations 2.23, workflow depuis 2.24)
 
 | Élément | Contenu posé |
 |---|---|
@@ -68,9 +68,9 @@ Le groupe Sécurité n'ajoute pas d'étape au workflow `dss.request`. Les états
 | Modèle | `dss.delegation` (délégation de rôle Chef DSS ou Chef Magasin). |
 | Fonction centrale | `dss.request._dss_role_actor(role, user=None)` : « autorisé / refusé, titulaire ou suppléant actif ». |
 | État | `attente_validation_finale`, déclaré après `valide_magasin`. |
-| Périmètre | Données, sécurité et verrous uniquement : aucune logique de flux. |
+| Flux | Depuis 2.24, la validation Stock conduit à `attente_validation_finale` si l'emplacement l'exige; le Chef Magasin valide ensuite les mouvements ou retourne la demande au Magasin avec un motif. |
 
-Les sections 4, 5 et 6 intègrent ces ajouts ; le détail ligne par ligne des ACL reste dans [les droits CRUD](07-securite/01-droits-crud.md).
+Les fondations de 2.23 (groupe, champs, ACL, règles et verrous) sont complétées par le workflow finalisé en 2.24. Le détail des étapes figure dans le [cycle de vie](04-workflow/00-cycle-de-vie.md) et [Validation Stock](04-workflow/03-validation-magasin.md); les délégations sont décrites dans [le modèle dédié](02-models/09-dss-delegation.md). Le détail ligne par ligne des ACL reste dans [les droits CRUD](07-securite/01-droits-crud.md).
 
 ## 5. Droits CRUD
 
@@ -116,4 +116,4 @@ Le workflow courant utilise le modèle DSS `dss.service`, associé aux utilisate
 | Source de vérité | Le manifeste, les modèles Python et les XML définissent le comportement réel. |
 | Sécurité | Groupes, ACL, restrictions de vue et règles d'enregistrement sont des mécanismes distincts. |
 | Workflow principal | `dss.request` n'a pas d'étape de validation Sécurité. |
-| Versions | Le manifeste indique `2.23`; il ne déclare pas de version Python. |
+| Versions | Le manifeste indique `2.32`; il ne déclare pas de version Python. |

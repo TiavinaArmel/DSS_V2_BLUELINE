@@ -2,7 +2,7 @@
 
 ## 1. Présentation rapide
 
-DSS V2 est un module Odoo de gestion des demandes de sortie de stock : saisie d'articles, validations Chef et Stock, mouvements Odoo, suivi dans le chatter et génération d'un bon de livraison PDF. Le manifeste indique la version `2.31`; le `README.md` du module cible Odoo 10 Community. Le cahier de projet mentionne Python 2.7 et PostgreSQL, mais le manifeste ne fixe pas la version de Python.
+DSS V2 est un module Odoo de gestion des demandes de sortie de stock : saisie d'articles, validations Chef et Stock, mouvements Odoo, suivi dans le chatter et génération d'un bon de livraison PDF. Le manifeste indique la version `2.32`; le `README.md` du module cible Odoo 10 Community. Le cahier de projet mentionne Python 2.7 et PostgreSQL, mais le manifeste ne fixe pas la version de Python.
 
 ## 2. Prérequis
 
@@ -35,6 +35,7 @@ python odoo-bin -c odoo.conf -d NOM_DE_LA_BASE -u dss_v2
 | Catégorie | Documentation |
 |---|---|
 | Général | [Glossaire](00-glossaire.md), [architecture et sécurité](01-architecture-et-securite.md) |
+| Données XML | [Inventaire du dossier `data/`](01-architecture-et-securite.md#2-couches-du-module), [courriels et SMTP](06-integrations/01-email-smtp.md), [séquence](06-integrations/02-sequence.md) |
 | Modèles | [Vue d'ensemble](02-models/00-vue-ensemble.md), [`dss.request`](02-models/01-dss-request.md), [lignes](02-models/02-dss-request-line.md), [workflow](02-models/03-dss-request-workflow.md), [stock](02-models/04-dss-request-stock.md), [bon de livraison](02-models/05-dss-request-bon-de-livraison.md), [notifications](02-models/06-dss-notifications.md), [wizards](02-models/07-wizards.md), [héritages](02-models/08-heritages.md), [délégations](02-models/09-dss-delegation.md) |
 | Vues | [Vue d'ensemble](03-views/00-vue-ensemble.md), [formulaire](03-views/01-vues-form.md), [liste](03-views/02-vues-tree.md), [recherche](03-views/03-vues-search.md), [menus](03-views/04-menus.md) |
 | Workflow | [Cycle de vie](04-workflow/00-cycle-de-vie.md), [soumission](04-workflow/01-soumission.md), [validation Chef](04-workflow/02-validation-chef.md), [validation Stock](04-workflow/03-validation-magasin.md), [rejet et clôture](04-workflow/04-rejet-et-cloture.md) |
@@ -61,7 +62,7 @@ python odoo-bin -c odoo.conf -d NOM_DE_LA_BASE -u dss_v2
 |---|---|
 | Auteur du module | Tiavina Armel, selon `__manifest__.py`. |
 | Encadreur | Non indiqué dans les fichiers du module audités. |
-| Mise à jour de cet index | 2026-12-07. |
+| Mise à jour de cet index | 2026-12-08. |
 
 ## 7. Fiche de mémorisation
 

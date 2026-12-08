@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    AM-12 : PARAMÈTRES DE LA SURVEILLANCE DU STOCK.
+
+    Ces deux valeurs sont lues par les méthodes utilitaires
+    dss.stock.alert._get_seuil() et _get_jours(). Aucune valeur n'est écrite
+    en dur ailleurs dans le module : un administrateur peut donc les ajuster
+    depuis Paramètres → Technique → Paramètres système.
+-->
+<odoo>
+    <!-- noupdate="1" : la valeur n'est pas réécrite à chaque montée de version
+         du module, sinon un réglage métier serait perdu à la mise à jour. -->
+    <data noupdate="1">
+        <!-- Seuil en dessous duquel (0 < quantité <= seuil) un article est en
+             « stock bas ». 20 par défaut. -->
+        <record id="dss_param_seuil_stock_bas" model="ir.config_parameter">
+            <field name="key">dss.seuil_stock_bas</field>
+            <field name="value">20</field>
+        </record>
+        <!-- Fenêtre de surveillance, en jours (et non un délai de rappel) :
+             seuls les articles utilisés dans des DSS créées durant les N
+             derniers jours sont surveillés. 90 par défaut. -->
+        <record id="dss_param_alerte_stock_jours" model="ir.config_parameter">
+            <field name="key">dss.alerte_stock_jours</field>
+            <field name="value">90</field>
+        </record>
+    </data>
+</odoo>

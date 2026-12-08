@@ -9,7 +9,11 @@ brouillon --Auto-validation du Chef demandeur (assistant, 2.27)--> valide_magasi
 valide_chef --Rejet--> rejete
 valide_magasin --Rejet--> rejete
 rejete --Renvoi par un Chef--> brouillon
-valide_magasin --Validation Stock + mouvements + BL--> approuve
+valide_magasin --Validation Stock + mouvements + BL (sans double validation)--> approuve
+valide_magasin --Validation Stock (emplacement à double validation)--> attente_validation_finale
+attente_validation_finale --Validation finale Chef Magasin + mouvements + BL--> approuve
+attente_validation_finale --Validation finale Basculement + sortie + BL--> attente_retour
+attente_validation_finale --Retour au Magasin (motif obligatoire)--> valide_magasin
 approuve --Cloture--> cloture
 
 # Stock insuffisant, depuis 2.28 et révisé en 2.29
@@ -18,13 +22,13 @@ valide_chef --Scinder la demande--> valide_chef + reliquat valide_chef
 valide_magasin --Scinder la demande--> valide_magasin + reliquat valide_chef
 
 # Basculement client uniquement, depuis 2.19
-valide_magasin --Sortie initiale + BL--> attente_retour
+valide_magasin --Sortie initiale + BL (sans double validation)--> attente_retour
 attente_retour --Initier retour--> saisie_retour
 saisie_retour --Confirmer retour + picking entrant--> retour_effectue
 retour_effectue --Clôture par le Magasin--> cloture
 ```
 
-Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le circuit DSS séparé autrefois porté par `stock.picking` a été retiré en `2.16` (voir [l'intégration Stock](../06-integrations/00-stock.md)). Le groupe Chef Magasin dispose depuis `2.24` des transitions de validation finale et de retour au magasin décrites dans [rejet et clôture](04-rejet-et-cloture.md).
+Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le circuit DSS séparé autrefois porté par `stock.picking` a été retiré en `2.16` (voir [l'intégration Stock](../06-integrations/00-stock.md)). Depuis `2.24`, le Chef Magasin dispose des transitions de validation finale et de retour au magasin décrites dans [Validation Stock](03-validation-magasin.md); les règles de rejet restent dans [rejet et clôture](04-rejet-et-cloture.md).
 
 ## 2. États
 
@@ -37,7 +41,7 @@ Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le cir
 | `attente_retour` | En attente de retour | Basculement : sortie terminée, retour pas encore initié. |
 | `saisie_retour` | Saisie du retour | Basculement : quantités retournées et observations modifiables par le Magasin. |
 | `retour_effectue` | Retour effectué | Basculement : transfert entrant terminé, clôture Magasin possible. |
-| `approuve` | Approuvé | État après le routeur de mouvements et avant clôture pour les autres interventions et les anciens Basculements. |
+| `approuve` | Approuvé | État après l'approbation définitive; les Basculements passent à `attente_retour`. |
 | `cloture` | Clôturé | État assigné par le wizard de clôture. |
 | `rejete` | Rejeté | État assigné par l'action de rejet. |
 
@@ -51,8 +55,11 @@ Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le cir
 |---|---|---|---|
 | `brouillon` | `valide_chef`, ou `valide_magasin` pour le Chef demandeur | `action_soumettre()` | Champs de soumission et au moins une ligne; pas de contrôle explicite de l'état initial. Le service est résolu par le rôle (affiliation, sinon `dss_chef_id`) lorsque la demande n'en a pas. Si `can_auto_valider_chef` est vrai, la soumission enchaîne l'auto-validation et la demande passe directement à `valide_magasin`. |
 | `valide_chef` | `valide_magasin` | `action_valider_chef()` | Vérifie l'état `valide_chef`. Si le demandeur est le Chef du service (`can_auto_valider_chef`), bascule sur `_dss_valider_par_chef_demandeur()` : le dossier bloqué est terminé au lieu d'être refusé par la séparation des tâches. |
-| `valide_magasin` | `approuve` | `action_valider_magasin()` | Autres interventions et anciens Basculements : vérifie l'état et exécute les mouvements avant d'approuver. |
-| `valide_magasin` | `attente_retour` | `action_valider_magasin()` | Basculement : crée uniquement la sortie et remet le retour anticipé à zéro. |
+| `valide_magasin` | `attente_validation_finale` | `action_valider_magasin()` | Si `location_id.double_validation_requise` : mémorise l'exigence et attend le Chef Magasin; aucun mouvement ni BL n'est généré à cette étape. |
+| `valide_magasin` | `approuve` | `action_valider_magasin()` | Emplacement sans double validation : vérifie l'état et exécute les mouvements avant d'approuver. |
+| `valide_magasin` | `attente_retour` | `action_valider_magasin()` | Basculement sans double validation : crée uniquement la sortie et remet le retour anticipé à zéro. |
+| `attente_validation_finale` | `approuve` ou `attente_retour` | `action_valider_validation_finale()` | Chef Magasin ou suppléant actif autorisé; génère les mouvements et le BL. Un Basculement passe à `attente_retour`. |
+| `attente_validation_finale` | `valide_magasin` | `action_retourner_magasin()` | Chef Magasin ou suppléant actif; motif obligatoire, puis correction et nouvelle validation Stock. |
 | `attente_retour` | `saisie_retour` | `action_initier_retour()` | Exige le type Basculement et le groupe Magasin; ouvre la vue de retour dédiée. |
 | `saisie_retour` | `retour_effectue` | `action_confirmer_retour()` | Contrôle les quantités, crée le picking entrant et conserve acteur/date dans les champs de signature. |
 | `retour_effectue` | `cloture` | `action_cloturer_basculement()` | Exige un picking de retour terminé et le groupe Magasin. |
@@ -70,6 +77,8 @@ Le rejet conserve son motif dans `motif_rejet`. Le renvoi retourne l'état à `b
 L'auto-validation (`2.27`) est un chemin court réservé au Chef qui est lui-même le demandeur : la demande passe de `brouillon` à `valide_magasin` sans étape Chef, avec `auto_validee_chef = True`, la signature du Chef et le courriel dédié `chef_auto_validation` vers le groupe Magasin. Deux entrées y mènent, toutes deux contrôlées côté serveur et partagées par `_dss_valider_par_chef_demandeur()` : le bouton « Valider ma propre demande » (assistant de confirmation) et `Soumettre`, qui enchaîne la soumission puis l'auto-validation. `action_valider_chef()` applique le même chemin à une demande du Chef restée en `valide_chef` : cette impasse ne peut donc plus bloquer un dossier. Pour les deux types d'intervention de sens `Sortie`, la clôture impose `qty_installee + qty_retour = qty_sortie`; les retours positifs sont transférés à l'emplacement source d'origine.
 
 Le stock insuffisant (`2.28`, révisé en `2.29`) ne crée pas d'état supplémentaire. Une demande peut être enregistrée avec une quantité supérieure au stock ; elle n'est signalée qu'après enregistrement (`a_scinder`, `resume_alerte`) et peut alors être scindée. Le reliquat naît directement en `valide_chef`, marqué `is_reliquat`, relié à l'origine par `dss_origine_id`, et son Chef DSS reçoit le courriel de soumission sans que la transition soit rejouée. Tant que `stock_suffisant` est faux, sa validation Stock est refusée ; dès le réapprovisionnement, la tâche planifiée quotidienne prévient le Chef Magasin une seule fois (`notifie_stock`). Depuis 2.30, `stock_suffisant` déduit le stock encore promis à la DSS d'origine : la quantité manquante du reliquat augmente donc bien du reste transféré (`5` et non `0` après une scission à 5 disponibles), au lieu de rester à zéro.
+
+Depuis 2.31, une rupture propre à une demande engagée déclenche aussi `rupture_stock_<rang>_<empreinte>` vers Magasin et Chef Magasin, sans créer d'état de workflow. Cette notification liée à la DSS est distincte de la surveillance AM-12 (2.32) : son cron horaire suit les niveaux de stock par article et emplacement, indépendamment des transitions de demande. Voir [courriels et SMTP](../06-integrations/01-email-smtp.md) et [notifications du workflow](../02-models/06-dss-notifications.md).
 
 ## 5. Fiche de mémorisation
 
