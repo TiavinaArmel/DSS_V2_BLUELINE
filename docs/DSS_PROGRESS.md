@@ -1,4 +1,4 @@
-# DSS — Fondations de la double validation (2.1 → 2.6), suivi jusqu'à la 2.28
+# DSS — Fondations de la double validation (2.1 → 2.6), suivi jusqu'à la 2.30
 
 Documentation de référence de ce qui a été posé entre `615b69b` et `f168bee`.
 Périmètre : **données, sécurité, verrous uniquement**. Aucune logique de flux :
@@ -228,7 +228,7 @@ Vérifications : `py_compile` des modèles et analyse XML des vues et du rapport
   notifications) : traité en 2.24 pour le circuit nominal et en 2.26 pour le
   rejet final.
 
-## 9. AM-04 — stock insuffisant, scission et reliquat (version 2.28)
+## 9. AM-04 — stock insuffisant, scission et reliquat (version 2.28, révisée en 2.29)
 
 Le blocage à la validation Stock est remplacé par une alerte non bloquante, une scission en reliquat et un suivi du réapprovisionnement.
 
@@ -236,7 +236,7 @@ Le blocage à la validation Stock est remplacé par une alerte non bloquante, un
 |---|---|---|
 | Alerte ligne | `qty_dispo` (quants relus à chaque calcul), `qty_manquante` (`max(0, demandée - dispo)`) et `stock_alert` (calculés, non stockés); `@api.onchange('qty_demandee')` retourne `{'warning': {...}}` sans refuser l'enregistrement. Lecture de disponibilité en `sudo()` read-only. | `models/dss_request_line.py` |
 | Alerte demande | `stock_alert` agrégé pour le bandeau; `stock_suffisant` calculé (une agrégation `read_group` par lot) et filtrable. | `models/dss_request.py` |
-| Scission | `action_scinder()` crée un reliquat brouillon (`dss_origine_id`, `is_reliquat`), BCI suffixé `-R1`, `-R2`…, ramène l'origine à `qty_dispo` par `_dss_write_workflow()`, trace les deux chats et ouvre la nouvelle DSS. | `models/dss_request_workflow.py` |
+| Scission | `action_scinder()` crée un reliquat brouillon (`dss_origine_id`, `is_reliquat`), BCI suffixé `-R1`, `-R2`…, ramène l'origine à `qty_dispo` par `_dss_write_workflow()`, trace les deux chats et ouvre la nouvelle DSS. Comportement remplacé en 2.29 : reliquat en `valide_chef` et stock relu au clic (voir § 9 bis). | `models/dss_request_workflow.py` |
 | Validation Stock | `_dss_check_stock_suffisant()` appelée par `_prepare_quantities_before_stock_validation()` avant le calcul de `has_ecart` : reliquat insuffisant refusé (« Stock insuffisant : en attente de réapprovisionnement. »), demande ordinaire plafonnée. Les générateurs de mouvements rejouent le plafond (aucun stock négatif). | `models/dss_request_stock.py` |
 | Filtre | `_search_stock_suffisant()` : requête SQL unique (CTE sur `stock_quant` limitée aux emplacements DSS + `EXISTS` / `NOT EXISTS` corrélé). Remplace un `search([])` Python qui parcourait toute la base et lisait `stock.quant` par l'ORM. | `models/dss_request.py` |
 | Tâche planifiée | « DSS - Notification des reliquats réapprovisionnés », quotidienne : `_dss_cron_notifier_reliquats()`, du plus ancien au plus récent, message « Le stock est disponible pour la DSS X », e-mail `reliquat_stock_disponible`, `notifie_stock` pour ne pas répéter. | `data/dss_cron.xml`, `models/dss_request_stock.py`, `models/dss_notification.py` |
@@ -246,9 +246,36 @@ Le blocage à la validation Stock est remplacé par une alerte non bloquante, un
 
 Vérifications : `py_compile` des modèles concernés et analyse XML des vues, du cron et du template (OK). Aucune exécution de la suite `--test-enable` pour les raisons de schéma décrites au § 5; le filtre SQL n'a pas été mesuré par `EXPLAIN` sur une base réelle.
 
-## 10. Points ouverts après la 2.28
+## 9 bis. AM-04 — alerte écrite à la sauvegarde, scission relue et reliquat soumis (version 2.29)
+
+L'alerte ne s'affiche plus pendant la saisie : elle est écrite à la sauvegarde, et le reliquat entre dans le circuit à l'étape Validation Chef.
+
+| Bloc | Contenu livré | Fichiers |
+|---|---|---|
+| Alerte écrite | Plus aucun `@api.onchange` sur `qty_demandee`. `_rafraichir_alerte_stock()` écrit `manque_enreg` et `alerte_enreg` (ligne) puis `a_scinder` et `resume_alerte` (demande), en `sudo()`, sous la clé `dss_alerte_stock_refresh`. Déclencheurs : `create()` / `write()` des deux modèles, `unlink()` d'une ligne. | `models/dss_request.py`, `models/dss_request_line.py` |
+| Scission | Stock relu au clic par `_dss_qty_disponible()`; ligne partiellement servie réduite à `servie` (avec `qty_demandee_origine`), ligne au disponible nul déplacée; refus si l'origine serait vide. | `models/dss_request_workflow.py` |
+| Reliquat | Créé en `valide_chef` (`dss_origine_id`, `is_reliquat`, signature et date de soumission) et reçoit `_dss_notify_submission()` : le Chef DSS est prévenu sans rejouer la transition. Validation Stock toujours refusée tant que `stock_suffisant` est faux. | `models/dss_request_workflow.py`, `models/dss_notification.py` |
+| Origine | Soumise par le chemin normal (`action_soumettre()` dans l'environnement du demandeur) si elle était en brouillon; sinon état conservé, validation finale du Chef Magasin intacte. | `models/dss_request_workflow.py` |
+| Vues | Bandeau sur `a_scinder` + `resume_alerte`, lignes rouges sur `manque_enreg > 0`, bouton « Scinder la demande » sur `a_scinder` et état modifiable; `qty_manquante` / `stock_alert` retirés de l'affichage. | `views/dss_request_views.xml` |
+| Migration | `-u dss_v2` crée les cinq nouvelles colonnes; les DSS existantes restent sans alerte jusqu'à leur prochaine sauvegarde. | `__manifest__.py` |
+
+Vérifications : `py_compile` des trois modèles et analyse XML de la vue (OK). Rien n'a été exécuté dans une instance Odoo (pas de base disponible pour `-u dss_v2`) : rendu du bandeau, absence de récursion et envoi du courriel restent à confirmer.
+
+## 9 ter. AM-04 — réserve du stock de l'origine (version 2.30)
+
+| Élément | Comportement | Fichier |
+|---|---|---|
+| Réserve | `_dss_qty_attendue_origine()` additionne, par article, la `qty_demandee` des DSS d'origine encore en `brouillon`, `valide_chef` ou `valide_magasin`, sur le même emplacement, quand leur sens consomme du stock, et sur toute la chaîne des reliquats. | `models/dss_request.py` |
+| Disponibilité | `_dss_qty_disponible()` retire cette réserve sur un reliquat : `qty_dispo`, `qty_manquante`, `manque_enreg`, `stock_suffisant` et le plafond des sorties en découlent. Après scission, le reliquat affiche donc le reste transféré comme manquant au lieu de `0`. | `models/dss_request_stock.py`, `models/dss_request_line.py` |
+| Scission | `a_scinder` exige désormais une ligne servable (`dispo > 0`) : un reliquat non réapprovisionné n'affiche ni bandeau ni bouton, la scission y échouait de toute façon. | `models/dss_request.py` |
+| Filtre | `_search_stock_suffisant()` ajoute les CTE récursive `arbre` et `reserve` ; le filtre « Stock disponible » donne le même résultat que le champ calculé. | `models/dss_request.py` |
+| Vue | La liste des articles affiche `qty_dispo` (disponibilité réelle) au lieu de `qty_standard` (stock physique mémorisé), pour rester cohérente avec `manque_enreg`. | `views/dss_request_views.xml` |
+
+## 10. Points ouverts après la 2.29
 - Mesurer le filtre `stock_suffisant` par `EXPLAIN` sur une base de production (usage attendu de l'index de `stock_quant.location_id`).
 - Confirmer avec le métier le sort du reliquat si la demande d'origine est rejetée ou renvoyée après scission : aucun lien d'annulation n'est posé aujourd'hui.
 - La tâche planifiée n'alerte qu'une fois par reliquat (`notifie_stock`) : un second réapprovisionnement partiel n'émet pas de nouvelle alerte.
+- Confirmer dans une instance réelle que `_rafraichir_alerte_stock()` ne se rappelle pas (clé `dss_alerte_stock_refresh`) et que le formulaire s'ouvre : le bandeau ne réutilise plus `line_ids`.
+- Confirmer la réception du courriel de soumission du reliquat par le Chef DSS, y compris lorsque le service a été rattaché après la création.
 
 <!-- dispatché vers : 09-maintenance/00-depannage.md, 04-workflow/00-cycle-de-vie.md, 26/11/2026 -->

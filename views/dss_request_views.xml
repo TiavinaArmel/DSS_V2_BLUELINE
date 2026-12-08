@@ -88,8 +88,8 @@
                     <!--   est VRAIE, le bouton est caché.                      -->
                     <!--   '|' est l'opérateur OU : on le répète devant chaque  -->
                     <!--   condition à combiner (sinon Odoo comprend un ET).    -->
-                    <!--   1) stock_alert = False : rien ne manque, pas besoin  -->
-                    <!--      de scinder.                                       -->
+                    <!--   1) a_scinder = False : rien ne manque (resultat      -->
+                    <!--      ecrit a la sauvegarde), pas besoin de scinder.    -->
                     <!--   2) state pas dans brouillon / valide_chef /          -->
                     <!--      valide_magasin : le stock est déjà sorti.         -->
                     <!--   3) type_intervention = retour_materiel : un retour   -->
@@ -100,7 +100,7 @@
                         string="Scinder la demande"
                         groups="dss_v2.group_dss_demandeur,dss_v2.group_dss_chef,dss_v2.group_dss_magasin"
                         attrs="{'invisible': ['|', '|',
-                            ('stock_alert', '=', False),
+                            ('a_scinder', '=', False),
                             ('state', 'not in', ['brouillon', 'valide_chef', 'valide_magasin']),
                             ('type_intervention', '=', 'retour_materiel')]}" />
 
@@ -173,20 +173,32 @@
                     <!-- ===================================================== -->
                     <!-- AM-04 : ALERTE STOCK INSUFFISANT (non bloquante)      -->
                     <!-- ===================================================== -->
-                    <!-- Bandeau rouge alimenté par dss.request.line.stock_alert :
-                         stock réellement disponible et quantité restant à
-                         commander. Il ne bloque ni la saisie ni l'enregistrement. -->
+                    <!-- Bandeau rouge alimenté par a_scinder, écrit à la
+                         sauvegarde : il ne peut donc pas apparaître pendant la
+                         saisie. Le détail vient de alerte_enreg, lui aussi écrit
+                         à la sauvegarde. Il ne bloque ni la saisie ni
+                         l'enregistrement. -->
+                    <!-- a_scinder n'est utilisé que dans des attrs (bouton et
+                         bandeau). Il doit donc figurer dans la vue, même
+                         invisible : sinon Odoo ne le charge pas avec les
+                         champs de la fiche et refuse d'évaluer les attrs
+                         (« Champ a_scinder inconnu dans le domaine »). -->
+                    <field name="a_scinder" invisible="1" />
                     <!-- div : simple bloc HTML, sans effet sur les données.      -->
                     <!-- class="alert alert-danger" : style Bootstrap rouge.      -->
-                    <!-- attrs : le bloc est caché quand stock_alert vaut False   -->
-                    <!-- (c'est-à-dire quand aucune ligne ne manque de stock).    -->
+                    <!-- attrs : le bloc est caché quand a_scinder vaut False     -->
+                    <!-- (c'est-à-dire quand aucune ligne enregistrée ne manque). -->
                     <div class="alert alert-danger"
-                        attrs="{'invisible': [('stock_alert', '=', False)]}">
+                        attrs="{'invisible': [('a_scinder', '=', False)]}">
                         <!-- strong : texte en gras. br : retour à la ligne. -->
                         <strong>Stock insuffisant</strong><br />
-                        <!-- readonly="1" : champ affiché mais non modifiable. -->
-                        <!-- nolabel="1" : pas de libellé à gauche du champ.   -->
-                        <field name="stock_alert" readonly="1" nolabel="1" />
+                        <!-- Détail par ligne : resume_alerte rassemble les
+                             alerte_enreg de toutes les lignes, écrits à la
+                             sauvegarde. Aucun champ calculé n'est utilisé ici
+                             et line_ids n'apparaît qu'une seule fois dans la
+                             fiche (onglet Articles). -->
+                        <field name="resume_alerte" readonly="1"
+                            nolabel="1" style="white-space: pre-line;" />
                     </div>
                     <!-- Numéro de la DSS d'origine : affiché uniquement sur un  -->
                     <!-- reliquat (sinon le champ vaut False, donc invisible).   -->
@@ -285,18 +297,27 @@
                                 <!-- editable="bottom" : on peut ajouter une ligne en bas.  -->
                                 <!-- decoration-danger : Odoo évalue l'expression pour     -->
                                 <!-- chaque ligne ; si elle est vraie, la ligne est rouge. -->
-                                <!-- Le champ qty_manquante doit être présent dans l'arbre -->
-                                <!-- (voir juste en dessous), sinon Odoo ne sait pas le    -->
-                                <!-- calculer dans la liste.                               -->
-                                <tree editable="bottom" decoration-danger="qty_manquante > 0">
+                                <!-- La condition porte sur manque_enreg, écrit à la       -->
+                                <!-- sauvegarde : la saisie en cours ne rougit donc pas.   -->
+                                <!-- Ce champ doit être présent dans l'arbre, sinon Odoo   -->
+                                <!-- ne sait pas l'évaluer dans la liste.                  -->
+                                <tree editable="bottom" decoration-danger="manque_enreg > 0">
                                     <!-- parent.location_id transmet l'emplacement du formulaire à
                                     la sélection d'article. -->
                                     <field name="product_id"
                                         context="{'dss_location_id': parent.location_id}" />
-                                    <field name="qty_standard" readonly="1" />
-                                    <!-- Quantité qui manque sur cette ligne (demandée   -->
-                                    <!-- moins disponible), en lecture seule.           -->
-                                    <field name="qty_manquante" readonly="1" />
+                                    <!-- qty_dispo et non qty_standard : la colonne doit
+                                    afficher la même disponibilité que manque_enreg
+                                    (sur un reliquat, elle est nette du stock promis
+                                    à la DSS d'origine). -->
+                                    <field name="qty_dispo" readonly="1" />
+                                    <!-- Quantité qui manquait à la dernière           -->
+                                    <!-- sauvegarde (demandée moins disponible), en    -->
+                                    <!-- lecture seule : écrit par le serveur.          -->
+                                    <field name="manque_enreg" readonly="1" />
+                                    <!-- Message d'alerte mémorisé à la sauvegarde ;    -->
+                                    <!-- masqué, il sert au détail du bandeau.          -->
+                                    <field name="alerte_enreg" readonly="1" invisible="1" />
                                     <!-- Champ technique caché utilisé par attrs pour décider si la
                                     quantité est modifiable. -->
                                     <field name="qty_demandee_readonly" invisible="1" />

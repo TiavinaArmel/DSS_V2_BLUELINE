@@ -71,6 +71,33 @@ class DssRequestLine(
         compute="_compute_stock_alert",
         store=False,
     )
+    # ------------------------------------------------------------------
+    # AM-04 : RESULTAT ECRIT A LA SAUVEGARDE (et non plus a la saisie)
+    # Ces deux champs sont STOCKES : leur valeur ne change qu'apres un
+    # create() ou un write(), via dss.request._rafraichir_alerte_stock().
+    # La saisie reste donc parfaitement libre : ni alerte, ni ligne rouge,
+    # ni bouton « Scinder la demande » avant l'enregistrement.
+    # ------------------------------------------------------------------
+    manque_enreg = fields.Float(
+        string=u"Qte manquante",
+        default=0.0,
+        readonly=True,
+        copy=False,
+    )
+    alerte_enreg = fields.Char(
+        string=u"Alerte stock",
+        readonly=True,
+        copy=False,
+    )
+    # Quantite demandee AVANT la scission : elle sert au message du
+    # chatter (« demande X, servi Y, reste Z ») une fois la ligne ramenee
+    # au stock disponible.
+    qty_demandee_origine = fields.Float(
+        string=u"Qte demandée d'origine",
+        default=0.0,
+        readonly=True,
+        copy=False,
+    )
     # champ de type décimal, pour la saisie de la quantité demandée en sortie/retour
     qty_demandee = fields.Float(string="Qte Demandee")
     # champ de type décimal, pour la quantité réellement sortie du stock
@@ -133,39 +160,29 @@ class DssRequestLine(
             )
             line.qty_standard = sum(quant.qty for quant in quants)
 
-    @api.depends("product_id", "request_id.location_id")
+    @api.depends(
+        "product_id",
+        "request_id.location_id",
+        "request_id.is_reliquat",
+        "request_id.dss_origine_id",
+    )
     def _compute_qty_dispo(self):
         """Somme des quants du produit dans l'emplacement source de la DSS.
 
-        Le domaine utilise '=' volontairement : les sous-emplacements ne sont
-        pas consolidés, comme pour qty_standard.
+        Le calcul est delegue a dss.request._dss_qty_disponible() : meme regle
+        que l'alerte ecrite et que le plafond des sorties. Sur un reliquat,
+        cette methode deduit le stock deja promis a la DSS d'origine, si bien
+        que qty_manquante (et donc l'alerte) porte sur ce qui manque VRAIMENT
+        au reliquat.
         """
-        # sudo() : la disponibilité est une donnée d'affichage, et un
-        # demandeur sans droits Inventory ne doit pas provoquer d'AccessError
-        # en saisissant sa ligne.
-        # self.env["stock.quant"] donne accès au modele (la table) des
-        # quantites en stock. StockQuant n'est pas une ligne, mais le modele.
-        StockQuant = self.env["stock.quant"].sudo()
-        # self est un « recordset » : une collection de lignes. La boucle
-        # traite chaque ligne une par une.
         for line in self:
-            request = line.request_id
-            # Sans emplacement source ni article, il n'y a rien a compter :
-            # on met 0 et « continue » passe a la ligne suivante.
-            if not request or not request.location_id or not line.product_id:
+            # Sans emplacement source ni article, il n'y a rien a compter.
+            if not line.request_id or not line.product_id:
                 line.qty_dispo = 0.0
                 continue
-            # search(domaine) : le domaine est une liste de tuples
-            # (champ, operateur, valeur). Les tuples sont relies par ET.
-            quants = StockQuant.search(
-                [
-                    ("location_id", "=", request.location_id.id),
-                    ("product_id", "=", line.product_id.id),
-                ]
+            line.qty_dispo = line.request_id._dss_qty_disponible(
+                line.product_id
             )
-            # sum(valeur for ligne in liste) : additionne le champ qty
-            # de chaque resultat trouve.
-            line.qty_dispo = sum(quant.qty for quant in quants)
 
     @api.depends("qty_demandee", "qty_dispo")
     def _compute_qty_manquante(self):
@@ -210,31 +227,6 @@ class DssRequestLine(
                     formateur(line.qty_manquante),
                 )
             )
-
-    @api.onchange("qty_demandee")
-    def _onchange_qty_demandee_stock_alert(self):
-        """Avertit sans bloquer dès que la quantité dépasse le stock.
-
-        La saisie et l'enregistrement restent autorisés : seul un avertissement
-        est affiché, et la quantité manquante peut être scindée en reliquat.
-        """
-        # @api.onchange se declenche dans le formulaire, AVANT
-        # l'enregistrement : la fiche n'est pas encore en base.
-        # Odoo ne recalcule donc pas les champs calcules tout seul :
-        # on appelle les deux calculs a la main.
-        # Retourner {'warning': ...} affiche un message, mais n'empeche pas
-        # d'enregistrer : c'est un avertissement, pas un refus.
-        if not self.request_id.location_id or not self.product_id:
-            return
-        self._compute_qty_dispo()
-        self._compute_qty_manquante()
-        if self.stock_alert:
-            return {
-                "warning": {
-                    "title": u"Stock insuffisant",
-                    "message": self.stock_alert,
-                }
-            }
 
     @api.depends("request_id.sens_mouvement", "request_id.type_intervention")
     def _compute_is_sortie_only(self):
@@ -379,11 +371,22 @@ class DssRequestLine(
             vals["qty_sortie"] = 0.0
             vals["qty_installee"] = 0.0
             vals["motif_ecart"] = False
-        return super(DssRequestLine, self).create(vals)
+        line = super(DssRequestLine, self).create(vals)
+        # Le stock est controle APRES l'enregistrement, jamais pendant la
+        # saisie : c'est ce qui arme manque_enreg, alerte_enreg et a_scinder.
+        line.mapped("request_id")._rafraichir_alerte_stock()
+        return line
 
     @api.multi
     def write(self, vals):
         """Limite les champs modifiables après la sortie d'un Basculement."""
+        # Ecriture interne du rafraichissement d'alerte stock : elle ne pose
+        # que manque_enreg et alerte_enreg, jamais une quantite. Elle doit
+        # donc passer sans repasser par les verrous ci-dessous (sinon elle
+        # serait refusee pendant le retour d'un Basculement, et elle se
+        # rappellerait elle-meme sans fin).
+        if self.env.context.get("dss_alerte_stock_refresh"):
+            return super(DssRequestLine, self).write(vals)
         # Verrou des quantités après la sortie de stock (faille S1).
         self._check_locked_quantity_write(vals)
         for line in self:
@@ -422,7 +425,24 @@ class DssRequestLine(
                     "L'article reste modifiable uniquement sur une nouvelle "
                     "ligne supplémentaire."
                 )
-        return super(DssRequestLine, self).write(vals)
+        result = super(DssRequestLine, self).write(vals)
+        # Quantites enregistrees : le stock est recontrole maintenant, donc
+        # l'alerte et la ligne rouge n'apparaissent qu'apres la sauvegarde.
+        self.mapped("request_id")._rafraichir_alerte_stock()
+        return result
+
+    @api.multi
+    def unlink(self):
+        """Recontrole le stock APRES la suppression d'une ligne.
+
+        Sans ce rafraichissement, a_scinder pouvait rester vrai sur une
+        demande dont la ligne en manque venait d'etre supprimee.
+        """
+        # mapped() est lu AVANT le unlink : les lignes n'existent plus apres.
+        requests = self.mapped("request_id")
+        result = super(DssRequestLine, self).unlink()
+        requests._rafraichir_alerte_stock()
+        return result
 
     # ------------------------------------------------------------------
     # CONTRÔLE DES QUANTITÉS (version 2.15)

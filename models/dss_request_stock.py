@@ -21,7 +21,7 @@ class DssRequestStock(models.Model):
         # d'agir au hasard.
         self.ensure_one()
         # « in (...) » : verifie que le sens fait partie de cette liste.
-        return self.sens_mouvement in ("Sortie", "Transfert", "Sortie + Entree")
+        return self.sens_mouvement in self._DSS_SENS_QUI_CONSOMMENT
 
     def _dss_qty_disponible(self, product):
         """Quantité réellement disponible dans l'emplacement source.
@@ -51,7 +51,12 @@ class DssRequestStock(models.Model):
         # quants[0]["qty"] : total du premier (et unique) groupe. Odoo peut
         # renvoyer None (ou False) quand la somme est vide : on force 0.0
         # pour que les comparaisons de stock restent toujours numeriques.
-        return quants[0].get("qty") or 0.0
+        qty = quants[0].get("qty") or 0.0
+        # Reliquat : le stock deja promis a la DSS d'origine (et a ses
+        # ancetres) ne lui est pas disponible. La quantite manquante du
+        # reliquat augmente donc bien de ce que l'origine va consommer.
+        reserve = self._dss_qty_attendue_origine().get(product.id, 0.0)
+        return max(qty - reserve, 0.0)
 
     def _dss_plafonner_sorties(self):
         """Ramène chaque quantité sortie au stock réellement disponible.

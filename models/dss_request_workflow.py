@@ -502,19 +502,55 @@ class DssRequestWorkflow(models.Model):
                     u"scinder cette demande."
                 )
 
-        # La quantité manquante est figée AVANT de ramener les lignes
-        # d'origine au disponible : qty_manquante dépend de qty_demandee.
-        # On FIGE ici (line, quantite manquante, disponible) pour chaque
-        # ligne : juste apres, on reduit qty_demandee, ce qui ferait
-        # tomber qty_manquante a 0 et perdrait l'information.
-        manques = [
-            (line, line.qty_manquante, line.qty_dispo)
-            for line in self._dss_lignes_en_manque()
-        ]
-        if not manques:
+        # Le stock est relu EN DIRECT au moment du clic : a_scinder n'est
+        # qu'un signal d'affichage, jamais une preuve. Les lectures passent
+        # en sudo() : un demandeur sans droits Inventory doit pouvoir
+        # scinder sa demande sans AccessError.
+        details = []
+        for line in self.line_ids:
+            if not line.product_id:
+                continue
+            disponible = self.sudo()._dss_qty_disponible(line.product_id)
+            demandee = line.qty_demandee
+            # reste = ce qui ne peut pas etre servi maintenant : c'est la
+            # quantite qui part dans la nouvelle DSS.
+            reste = demandee - disponible
+            if float_compare(reste, 0.0, precision_digits=2) <= 0:
+                continue
+            servie = (
+                disponible
+                if float_compare(disponible, 0.0, precision_digits=2) > 0
+                else 0.0
+            )
+            # L'identifiant et le nom de l'article sont figés ici : la ligne
+            # peut etre supprimee plus bas (disponible nul), et un enregistrement
+            # supprime n'est plus lisible ensuite.
+            details.append(
+                {
+                    "line": line,
+                    "product_id": line.product_id.id,
+                    "nom": line.product_id.name or u"",
+                    "observation": line.observation,
+                    "demandee": demandee,
+                    "servie": servie,
+                    "reste": reste,
+                }
+            )
+        if not details:
             raise ValidationError(
                 u"Aucune quantité manquante : le stock disponible couvre "
                 u"déjà cette demande."
+            )
+        # Toutes les lignes au disponible nul : la DSS d'origine serait
+        # vide. On refuse AVANT toute ecriture, donc rien n'est cree.
+        if not any(
+            float_compare(item["servie"], 0.0, precision_digits=2) > 0
+            for item in details
+        ):
+            raise ValidationError(
+                u"Aucun stock disponible pour les lignes en manque : la DSS "
+                u"d'origine serait vide. Réapprovisionnez le stock, puis "
+                u"scindez à nouveau."
             )
 
         valeurs = {
@@ -527,6 +563,12 @@ class DssRequestWorkflow(models.Model):
             "type_intervention": self.type_intervention,
             "dss_origine_id": self.id,
             "is_reliquat": True,
+            # Etat [SOUMIS] : le reliquat reprend le circuit a l'etape
+            # « Validation Chef ». Sa validation Stock reste refusee tant
+            # que le stock manque (voir _dss_check_stock_suffisant).
+            "state": "valide_chef",
+            "signataire_demandeur_id": self.demandeur_id.id or self.env.uid,
+            "date_soumission": fields.Datetime.now(),
             # (0, 0, {...}) : commande Odoo 10 « creer une ligne » dans
             # un champ One2many. Le premier 0 = creation, le second 0 =
             # identifiant inexistant, le dictionnaire = valeurs.
@@ -535,12 +577,15 @@ class DssRequestWorkflow(models.Model):
                     0,
                     0,
                     {
-                        "product_id": line.product_id.id,
-                        "qty_demandee": quantite_manquante,
-                        "observation": line.observation,
+                        "product_id": item["product_id"],
+                        "qty_demandee": item["reste"],
+                        # Quantite initialement demandee, conservee pour le
+                        # message du chatter.
+                        "qty_demandee_origine": item["demandee"],
+                        "observation": item["observation"],
                     },
                 )
-                for line, quantite_manquante, disponible in manques
+                for item in details
             ],
         }
         # create() impose le demandeur et son service à l'utilisateur courant.
@@ -563,46 +608,139 @@ class DssRequestWorkflow(models.Model):
                 {"service_demandeur_id": self.service_demandeur_id.id}
             )
 
-        # La demande d'origine ne garde que la quantité réellement servable :
-        # les deux DSS ne peuvent ainsi jamais dépasser le stock disponible.
-        # La demande d'origine ne garde que le disponible : les deux DSS
-        # ne peuvent donc jamais depasser ensemble le stock.
-        # max(disponible, 0.0) : jamais de quantite negative.
-        for line, quantite_manquante, disponible in manques:
-            line._dss_write_workflow(
-                {"qty_demandee": max(disponible, 0.0)}
+        # La demande d'origine ne garde que la quantite reellement servable :
+        # les deux DSS ne peuvent donc jamais depasser ensemble le stock.
+        # Ecritures techniques (role et etat deja controles plus haut) :
+        # sudo(), et le contexte d'alerte evite un rafraichissement par ligne
+        # puisque les deux demandes sont rafraichies une seule fois a la fin.
+        for item in details:
+            line = item["line"]
+            line_ctx = line.sudo().with_context(
+                dss_alerte_stock_refresh=True
             )
+            # Quantite demandee d'origine, figee AVANT reduction : elle sert
+            # au message « demande X, servi Y, reste Z ».
+            line_ctx._dss_write_workflow(
+                {"qty_demandee_origine": item["demandee"]}
+            )
+            if float_compare(item["servie"], 0.0, precision_digits=2) > 0:
+                line_ctx._dss_write_workflow(
+                    {"qty_demandee": item["servie"]}
+                )
+            else:
+                # Disponible nul : la ligne entiere part dans le reliquat,
+                # sinon la DSS d'origine garderait une ligne a zero.
+                line_ctx.unlink()
+        # Les lignes ont ete ecrites ou supprimees dans l'environnement
+        # sudo() : le cache de l'environnement appelant contient encore
+        # l'ancienne liste, dont les lignes supprimees. On le vide pour
+        # qu'aucune lecture ulterieure ne porte sur un enregistrement
+        # disparu (le rafraichissement d'alerte, lui, repart de la base).
+        self.invalidate_cache(["line_ids"])
 
+        # Reference cliquable vers l'autre DSS : data-oe-model / data-oe-id
+        # sont reconnus par le chatter d'Odoo 10 et ouvrent la fiche.
+        lien_reliquat = (
+            u'<a href="#" data-oe-model="dss.request" data-oe-id="%s">%s</a>'
+            % (reliquat.id, html_escape(reliquat.name or u""))
+        )
+        lien_origine = (
+            u'<a href="#" data-oe-model="dss.request" data-oe-id="%s">%s</a>'
+            % (self.id, html_escape(self.name or u""))
+        )
         detail = u"<br/>".join(
-            u"%s : quantité manquante %s"
+            u"%s : demandé %s, servi %s, reste %s"
             % (
-                html_escape(line.product_id.name or u""),
-                self._dss_format_quantite(quantite_manquante),
+                html_escape(item["nom"]),
+                self._dss_format_quantite(item["demandee"]),
+                self._dss_format_quantite(item["servie"]),
+                self._dss_format_quantite(item["reste"]),
             )
-            for line, quantite_manquante, disponible in manques
+            for item in details
         )
         self.message_post(
             body=(
-                u"<b>%s</b> a scindé la demande : le reliquat a été reporté "
-                u"sur la nouvelle DSS <b>%s</b>.<br/>%s"
+                u"<b>Cette DSS a été scindée faute de stock suffisant.</b>"
+                u"<br/>Articles scindés :<br/>%s<br/>"
+                u"Reste dans la DSS %s."
             )
-            % (
-                html_escape(self.env.user.name),
-                html_escape(reliquat.name or u""),
-                detail,
-            ),
+            % (detail, lien_reliquat),
             subtype="mail.mt_note",
         )
         reliquat.message_post(
             body=(
-                u"<b>Reliquat de la DSS %s</b><br/>Cette demande reprend la "
-                u"quantité qui ne pouvait pas être servie. Sa validation "
-                u"Stock restera refusée tant que le stock sera "
-                u"insuffisant.<br/>%s"
+                u"<b>Cette DSS reprend le reste de la DSS %s.</b>"
+                u"<br/>Articles scindés :<br/>%s<br/>"
+                u"Sa validation Stock restera refusée tant que le stock "
+                u"sera insuffisant."
             )
-            % (html_escape(self.name or u""), detail),
+            % (lien_origine, detail),
             subtype="mail.mt_note",
         )
+        # Le reliquat nait directement a l'etape Validation Chef : il ne
+        # passe donc pas par action_soumettre(). Le Chef DSS doit malgre
+        # tout recevoir le courriel de soumission. La notification ne touche
+        # aucun champ de la DSS : l'etat n'est pas rejoue, et sa cle
+        # d'evenement « submission » est propre a cette nouvelle demande.
+        # La demande est relue dans un environnement neuf : le service
+        # eventuellement rattache juste au-dessus a ete ecrit en sudo(), et
+        # un cache perime ferait perdre le Chef DSS destinataire.
+        self.env["dss.request"].sudo().browse(reliquat.id)._dss_notify_submission()
+        # La DSS d'origine continue par le chemin NORMAL du workflow : en
+        # brouillon, elle est soumise (action_soumettre, avec ses controles
+        # et sa trace). Aux etapes suivantes, elle y reste : aucune
+        # validation, dont celle reservee au Chef de magasin (AM-06), n'est
+        # contournee.
+        if self.state == "brouillon":
+            # La scission est DEJA faite a ce stade : lignes reduites ou
+            # deplacees, reliquat cree, courriel de soumission du reliquat
+            # en file. Un echec de soumission ne doit donc pas annuler tout
+            # cela. Le savepoint isole les seules ecritures de la
+            # soumission : en cas d'echec, elles sont defaites, le reste
+            # demeure, et l'echec est explique dans le chatter.
+            try:
+                with self.env.cr.savepoint():
+                    # sudo(demandeur) : droits techniques du superutilisateur,
+                    # mais environnement du DEMANDEUR, pour que la signature
+                    # et le message restent les siens (un Chef ou le Magasin
+                    # peut aussi cliquer).
+                    self.sudo(
+                        self.demandeur_id or self.env.user
+                    ).action_soumettre()
+            except (ValidationError, AccessError) as erreur:
+                # Odoo 10 encapsule le message dans except_orm : str(erreur)
+                # afficherait le tuple complet, d'ou value puis name.
+                motif = (
+                    getattr(erreur, "value", None)
+                    or getattr(erreur, "name", None)
+                    or u"erreur inconnue"
+                )
+                # Le rollback du savepoint ne vide pas le cache ORM : on
+                # invalide les champs que la soumission avortee a pu ecrire.
+                self.invalidate_cache(
+                    ["state", "signataire_demandeur_id", "date_soumission"]
+                )
+                # Le courriel du reliquat a ete mis en file AVANT ce bloc,
+                # donc hors du savepoint : il n'est pas annule.
+                self.message_post(
+                    body=(
+                        u"<b>Scission effectuée, demande non soumise.</b>"
+                        u"<br/>Les quantités ont été réduites au stock "
+                        u"disponible et le reliquat %s a été créé ; le Chef "
+                        u"DSS a reçu son courriel de soumission.<br/>"
+                        u"En revanche, cette DSS n'a pas pu être soumise "
+                        u"automatiquement : %s<br/>"
+                        u"Elle reste en <b>brouillon</b> : complétez-la puis "
+                        u"cliquez sur « Soumettre »."
+                    )
+                    % (lien_reliquat, html_escape(u"%s" % (motif,))),
+                    subtype="mail.mt_note",
+                )
+        # Les deux demandes sont recontrolees une seule fois, apres toutes
+        # les ecritures : a_scinder, manque_enreg, alerte_enreg et
+        # resume_alerte refletent l'etat reel.
+        self._rafraichir_alerte_stock()
+        reliquat._rafraichir_alerte_stock()
         # env.ref("module.identifiant") : retrouve un enregistrement XML
         # par son identifiant externe (ici la vue formulaire).
         view = self.env.ref("dss_v2.view_dss_request_form")

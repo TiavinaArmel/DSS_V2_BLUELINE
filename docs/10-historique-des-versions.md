@@ -4,6 +4,8 @@
 
 | Version ou repère | Information vérifiable |
 |---|---|
+| `2.30` | AM-04 — quantité manquante du reliquat : `dss.request._dss_qty_attendue_origine()` renvoie la quantité que les DSS d'origine doivent encore sortir, par article (toute la chaîne, arrêtée dès qu'un ancêtre a sorti son stock ou quitté le circuit). `_dss_qty_disponible()` la déduit sur un reliquat, donc `qty_dispo`, `qty_manquante`, `manque_enreg`, `stock_suffisant` et le plafond des sorties portent sur ce qui reste réellement au reliquat : après une scission, sa quantité manquante vaut le reste transféré au lieu de `0`, et sa validation Stock reste refusée tant que le réapprovisionnement ne couvre pas l'origine et le reliquat. `a_scinder` n'est vrai que si une ligne peut encore être servie (`dispo > 0`) : un reliquat en attente n'affiche plus un bouton de scission inutilisable. Le filtre `_search_stock_suffisant()` déduit la même réserve (CTE récursive `arbre` et `reserve`), donc filtre et champ calculé restent d'accord. |
+| `2.29` | AM-04 après sauvegarde : l'`@api.onchange` d'avertissement sur `qty_demandee` est supprimé. Le contrôle de stock n'est plus affiché en direct mais **écrit** à la sauvegarde par `dss.request._rafraichir_alerte_stock()`, en `sudo()` et sous la clé de contexte `dss_alerte_stock_refresh` : nouveaux champs stockés `manque_enreg`, `alerte_enreg`, `qty_demandee_origine` sur la ligne, `a_scinder` et `resume_alerte` sur la demande. Le déclenchement couvre `create()` / `write()` des deux modèles et `unlink()` d'une ligne, donc aussi un changement d'emplacement source ou un ajout de ligne. Le bandeau lit `resume_alerte` (plus `stock_alert`), les lignes sont rouges sur `manque_enreg > 0` et le bouton « Scinder la demande » n'apparaît que si `a_scinder`. `action_scinder()` relit le stock au clic, déplace une ligne dont le disponible est nul, refuse une scission qui laisserait l'origine vide, crée le reliquat en `valide_chef` au lieu de `brouillon`, avance l'origine par le chemin normal (`action_soumettre()` dans l'environnement du demandeur), envoie au Chef DSS le courriel de soumission du reliquat (`_dss_notify_submission()`) et rafraîchit les deux fiches. |
 | `2.28` | AM-04 — stock insuffisant : la saisie d'une quantité supérieure au stock n'est plus bloquée. `dss.request.line` gagne `qty_dispo`, `qty_manquante` et `stock_alert` (calculés, non stockés), plus un `@api.onchange('qty_demandee')` d'avertissement ; le formulaire affiche un bandeau `alert alert-danger` et signale en rouge les lignes en manque. `action_scinder()` crée un reliquat (`dss_origine_id`, `is_reliquat`) et ramène la demande d'origine au disponible. `stock_suffisant` (calculé, filtrable) permet de refuser la validation Stock d'un reliquat non réapprovisionné (« Stock insuffisant : en attente de réapprovisionnement. ») ; une demande ordinaire est plafonnée au disponible et aucun mouvement ne dépasse le stock. Tâche planifiée quotidienne « DSS - Notification des reliquats réapprovisionnés » (`notifie_stock`, événement `reliquat_stock_disponible`). Filtres « Reliquats en attente » et « Stock disponible », décorations verte/rouge dans la liste. |
 | `2.27` | Phase 4 câblée : le renvoi au demandeur passe par `_dss_role_actor("chef_service")` (Chef assigné ou suppléant actif, titulaire en délégation bloqué) et trace la suppléance dans le chatter ; l'assistant `dss.auto_validation.wizard` permet au Chef demandeur de valider sa propre demande (brouillon → `valide_magasin`, `auto_validee_chef`, courriel `chef_auto_validation` vers le Magasin) ; nouveau champ `validation_chef_pour_id` repris par le PDF (« Validé par X à la place de Y ») ; filtres « Retournées » et « Auto-validées » et décorations `warning`/`info` dans la liste. Le service d'une demande se résout aussi par `dss_chef_id` ; « Soumettre » enchaîne l'auto-validation du Chef demandeur (et rattache un brouillon hérité sans service) ; `action_valider_chef()` termine les demandes déjà bloquées en `valide_chef`. |
 | `2.26` | Rejet final et verrouillage des délégations : un rejet du magasinier à l'état `attente_validation_finale` renvoie directement la demande en brouillon (motif conservé, `double_validation_requise` remis à zéro, courriel au demandeur, alerte informative au Chef DSS) ; le circuit de rejet normal reste inchangé. La création d'une délégation est réservée aux groupes Chef DSS / Chef Magasin / administrateur, le titulaire et le rôle sont forcés côté serveur hors administration, le suppléant est limité par domaine et par contrainte au service du titulaire. Pendant sa délégation active, le titulaire ne peut plus valider ni rejeter lui-même (`AccessError`), et les boutons Chef sont masqués. |
@@ -36,7 +38,7 @@ Les fichiers présents ne fournissent pas un journal complet des changements pou
 | Clé | Valeur |
 |---|---|
 | Nom | DSS V2 - Demande de Sortie de Stock |
-| Version | `2.28` |
+| Version | `2.30` |
 | Auteur | Tiavina Armel |
 | Dépendances | `web`, `stock`, `mail` |
 | Installable | Oui (`installable=True`) |
@@ -150,6 +152,8 @@ Un champ stocké est ajouté (`validation_chef_pour_id`) : un `-u dss_v2` crée 
 
 ## 6 septies. Stock insuffisant, scission et reliquat (version 2.28)
 
+Remplacée en 2.29 pour l'affichage de l'alerte et le circuit du reliquat : l'`onchange` `warning` n'existe plus, et le reliquat naît désormais en Validation Chef (voir § 6 octies).
+
 | Référence | Contenu | Fichier |
 |---|---|---|
 | Alerte non bloquante | `qty_dispo` (quants relus à la lecture), `qty_manquante` (`max(0, demandée - dispo)`) et `stock_alert` sur la ligne; `stock_alert` agrégé sur la demande pour le bandeau. `_onchange_qty_demandee_stock_alert()` retourne un `warning`, sans refus. Aucune contrainte nouvelle sur `qty_demandee`. | `models/dss_request_line.py`, `models/dss_request.py` |
@@ -164,10 +168,22 @@ Aucun script de migration : `-u dss_v2` crée les colonnes (`dss_origine_id`, `i
 
 Choix de périmètre : le refus strict de validation ne vise que les reliquats. Une demande ordinaire non suffisante est plafonnée, car `stock_suffisant` se calcule sur `qty_demandee` : un refus général rendrait inutilisable l'ajustement « Modifier Qte » (AM-05), où le magasinier corrige `qty_sortie` sans changer la demande.
 
+## 6 octies. AM-04 après sauvegarde, scission relue et reliquat soumis (versions 2.29 et 2.30)
+
+| Référence | Contenu | Fichier |
+|---|---|---|
+| Alerte écrite | `_rafraichir_alerte_stock()` écrit `manque_enreg` et `alerte_enreg` sur chaque ligne, puis `a_scinder` et `resume_alerte` sur la demande. Disponibilité relue par `_dss_qty_disponible()` en `sudo()`, écritures en `sudo()`, clé `dss_alerte_stock_refresh` contre la récursion. Appelée après `super()` dans `create()` / `write()` de `dss.request`, dans `create()` / `write()` / `unlink()` de `dss.request.line`. | `models/dss_request.py`, `models/dss_request_line.py` |
+| Saisie | Plus aucun `@api.onchange` sur `qty_demandee` : aucune alerte, aucun popup, aucune couleur avant l'enregistrement. | `models/dss_request_line.py` |
+| Scission | Stock relu au clic; ligne partiellement servie ramenée à `servie` (`qty_demandee_origine` mémorisée), ligne au disponible nul déplacée (`unlink()`); refus si aucune ligne ne peut être servie. Écritures en `sudo()` avec `dss_alerte_stock_refresh`. | `models/dss_request_workflow.py` |
+| Reliquat | Créé en `valide_chef` avec `signataire_demandeur_id` et `date_soumission`, `dss_origine_id`, `is_reliquat`; `_dss_notify_submission()` lui envoie le courriel de soumission sans rejouer la transition. Sa validation Stock reste refusée tant que `stock_suffisant` est faux. | `models/dss_request_workflow.py`, `models/dss_notification.py` |
+| Origine | Un brouillon est soumis par `action_soumettre()` exécuté dans l'environnement du demandeur (`sudo(demandeur)`); `valide_chef` et `valide_magasin` sont conservés : la validation finale du Chef Magasin (AM-06) n'est pas contournée. | `models/dss_request_workflow.py` |
+| Vues | Bandeau `alert alert-danger` sur `a_scinder`, détail par `resume_alerte`, `decoration-danger="manque_enreg > 0"` sur les lignes, bouton « Scinder la demande » sur `a_scinder` + état modifiable. `qty_manquante` et `stock_alert` ne sont plus affichés. | `views/dss_request_views.xml` |
+| Migration | `-u dss_v2` crée `manque_enreg`, `alerte_enreg`, `qty_demandee_origine`, `a_scinder` et `resume_alerte`. Aucun script : les DSS existantes restent à `a_scinder = False` / `manque_enreg = 0` jusqu'à leur prochaine sauvegarde. | `__manifest__.py` |
+
 ## 7. Fiche de mémorisation
 
 | Repère | À retenir |
 |---|---|
-| Version actuelle | `2.28`, lue dans `__manifest__.py`. |
+| Version actuelle | `2.30`, lue dans `__manifest__.py`. |
 | Historique antérieur | Non reconstituable de manière fiable avec les seuls fichiers audités. |
-| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19 à 2.28. |
+| Migrations | Scripts conservés dans `migrations/2.2/`, `migrations/2.5/`, `migrations/2.6/` et `migrations/2.18/`. Aucun script spécifique en 2.19 à 2.30. |

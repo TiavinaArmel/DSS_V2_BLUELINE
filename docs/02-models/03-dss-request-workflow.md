@@ -15,7 +15,7 @@
 | `action_renvoyer_demandeur` | Exige l'état `rejete` et l'acteur reconnu par `_dss_role_actor("chef_service", check_separation=False)` : Chef assigné ou suppléant actif, titulaire en délégation refusé (2.27) | `brouillon` | Réinitialise écart, motif de rejet, signatures des étapes précédentes et `validation_chef_pour_id`, poste le nom du demandeur (et le titulaire remplacé en suppléance) et prépare un courriel de renvoi. |
 | `action_auto_valider_chef` | Exige `brouillon`, au moins une ligne, et (hors superutilisateur) utilisateur = demandeur = Chef du service, groupe Chef, hors délégation active (2.27) | `valide_magasin` | Chemin d'auto-validation (assistant) : contrôles d'identité puis `_dss_valider_par_chef_demandeur()`. |
 | `_dss_valider_par_chef_demandeur` | Appelée après contrôle d'identité par l'assistant, la soumission du Chef ou le filet de `action_valider_chef` | `valide_magasin` | Transition unique d'auto-validation : renseigne `signataire_chef_id`, `date_validation_chef`, `auto_validee_chef`, poste le message « a créé et validé sa propre demande » et émet le courriel `chef_auto_validation` vers le groupe Magasin. |
-| `action_scinder` | Exige `brouillon`, `valide_chef` ou `valide_magasin`; refuse `retour_materiel`; acteur = demandeur, groupe Chef ou groupe Magasin (hors superutilisateur) | Aucun changement d'état sur la demande d'origine | Depuis 2.28 : crée une DSS en brouillon pour les quantités manquantes (`dss_origine_id`, `is_reliquat`), ramène `qty_demandee` des lignes d'origine à `qty_dispo`, trace les deux chats et ouvre la nouvelle DSS. La scission n'est jamais bloquée par le stock. |
+| `action_scinder` | Exige `brouillon`, `valide_chef` ou `valide_magasin`; refuse `retour_materiel`; acteur = demandeur, groupe Chef ou groupe Magasin (hors superutilisateur) | `valide_chef` pour le reliquat; pour l'origine : `valide_chef` si elle était en `brouillon` (soumission normale), sinon inchangé | Depuis 2.29 : relit le stock en direct au clic, crée le reliquat en Validation Chef (`dss_origine_id`, `is_reliquat`), ramène ou déplace les lignes d'origine au disponible réel, avance l'origine par le chemin normal, envoie le courriel de soumission du reliquat, trace les deux chats et ouvre la nouvelle DSS. |
 
 Les actions métier et leur ordre réel sont implémentés dans [`dss_request_workflow.py`](../../models/dss_request_workflow.py). Les contrôles d'accès visuels et les contrôles serveur ne sont pas équivalents.
 
@@ -53,17 +53,23 @@ Les écritures légitimes du workflow passent par `_dss_write_workflow()` : la s
 
 Aucune logique de flux n'a été ajoutée à cette étape : ni bouton, ni transition, ni assistant de validation finale. L'état `attente_validation_finale` et les champs associés sont décrits dans [la fiche `dss.request`](01-dss-request.md).
 
-## 2 quater. Scission de la demande (version 2.28)
+## 2 quater. Scission de la demande (versions 2.28 et 2.29)
 
 `action_scinder()` reporte la quantité manquante sur une nouvelle DSS, sans jamais bloquer l'utilisateur.
 
 | Étape | Contenu |
 |---|---|
-| Contrôles | Type différent de `retour_materiel`; état `brouillon`, `valide_chef` ou `valide_magasin`; acteur demandeur, Chef DSS ou Magasin (le superutilisateur reste libre). Une demande sans quantité manquante est refusée. |
-| Données figées | La quantité manquante et `qty_dispo` de chaque ligne sont mémorisées **avant** toute écriture, car `qty_manquante` dépend de `qty_demandee`. |
-| Nouvelle DSS | Mêmes informations d'en-tête, état `brouillon`, `dss_origine_id` renseigné, `is_reliquat = True`, une ligne par article en manque avec `qty_demandee = qty_manquante`. Le BCI est dérivé de l'original (`_dss_prochain_bci_reliquat()`, suffixes `-R1`, `-R2`…) pour rester unique. |
-| Demande d'origine | `qty_demandee` est ramenée à `qty_dispo` par `_dss_write_workflow()` (contournement contrôlé du verrou de quantité, qui n'autorise que `brouillon` et `valide_magasin`). Les deux DSS ne peuvent donc jamais dépasser ensemble le stock. |
-| Traces | Message sur la DSS d'origine (numéro du reliquat et quantités) et message sur le reliquat (DSS d'origine). Retour : action `ir.actions.act_window` ouvrant la nouvelle DSS en édition. |
+| Contrôles | Type différent de `retour_materiel`; état `brouillon`, `valide_chef` ou `valide_magasin`; acteur demandeur, Chef DSS ou Magasin (le superutilisateur reste libre). |
+| Stock relu | La disponibilité est relue **au moment du clic** par `_dss_qty_disponible()` en `sudo()`, ligne par ligne : `a_scinder` n'est qu'un signal d'affichage. `reste = qty_demandee - disponible`, `servie = disponible`. |
+| Ligne partiellement servie | `qty_demandee_origine` reçoit la quantité demandée initiale, puis `qty_demandee` est ramenée à `servie`; la nouvelle DSS reçoit une ligne de `reste` avec la même `qty_demandee_origine`. |
+| Ligne non servie | Disponible nul : la ligne est supprimée de la demande d'origine (`unlink()`), la nouvelle DSS en reprend la ligne entière. |
+| Refus | Aucune quantité manquante, ou **toutes** les lignes au disponible nul (la DSS d'origine serait vide) : `ValidationError`, aucune écriture, rien n'est créé. |
+| Nouvelle DSS | Mêmes informations d'en-tête, `dss_origine_id`, `is_reliquat = True`, état `valide_chef` (Validation Chef) avec `signataire_demandeur_id` et `date_soumission` renseignés : le circuit reprend après la soumission. La validation Magasin reste refusée tant que `stock_suffisant` est faux. Le BCI est dérivé de l'original (`_dss_prochain_bci_reliquat()`, suffixes `-R1`, `-R2`…) pour rester unique. |
+| Demande d'origine | Écritures en `sudo()` avec le contexte `dss_alerte_stock_refresh` (un seul rafraîchissement final). Un brouillon est ensuite soumis par `action_soumettre()` dans l'environnement du demandeur (`sudo(demandeur)` : droits techniques, signature et trace à son nom) ; `valide_chef` et `valide_magasin` sont conservés tels quels : aucune validation, dont la validation finale réservée au Chef Magasin (AM-06), n'est contournée. Un échec de soumission (champ obligatoire manquant, service sans Chef…) n'annule pas la scission : il est isolé par un savepoint, expliqué dans le chatter et la demande reste en brouillon. |
+| Notification | Le reliquat n'étant pas créé par `action_soumettre()`, `_dss_notify_submission()` est appelé explicitement sur la nouvelle DSS : le Chef DSS reçoit le courriel de soumission, sans seconde transition d'état (la notification n'écrit que la file de courriels et `dss.notification.log`). |
+| Traces | Message dans le chatter de l'origine (« Cette DSS a été scindée faute de stock suffisant. Articles scindés : article, demandé X, servi Y, reste Z. Reste dans la DSS [lien]. ») et message symétrique dans le reliquat avec lien vers l'origine (`data-oe-model` / `data-oe-id`). Retour : action `ir.actions.act_window` ouvrant la nouvelle DSS en édition. |
+| Réserve de l'origine | Depuis 2.30, `_dss_qty_disponible()` déduit ce que la DSS d'origine doit encore sortir : le reliquat affiche comme manquant le reste qui lui a été transféré (`manque_enreg` = reste) et sa validation Stock attend un stock qui couvre l'origine et lui. |
+| Rafraîchissement | Après toutes les écritures, `_rafraichir_alerte_stock()` est relancé sur les deux DSS : `a_scinder`, `manque_enreg`, `alerte_enreg` et `resume_alerte` reflètent l'état réel. |
 
 Le demandeur et le service du reliquat restent ceux de la demande d'origine : `create()` est appelé en `sudo()` avec le contexte `dss_user_id`, sans ouvrir la modification du demandeur à un non-administrateur.
 
@@ -73,6 +79,7 @@ Le demandeur et le service du reliquat restent ceux de la demande d'origine : `c
 |---|---|---|
 | `signataire_demandeur_id` | `action_soumettre()` | Utilisateur courant à la soumission. |
 | `date_soumission` | `action_soumettre()` | `fields.Datetime.now()`. |
+| `signataire_demandeur_id` / `date_soumission` du reliquat | `action_scinder()` | Renseignés à la création, puisque le reliquat naît directement en `valide_chef`. |
 | `signataire_chef_id` / `date_validation_chef` | `action_valider_chef()`, `_dss_valider_par_chef_demandeur()` | Validation Chef, y compris auto-validation. |
 | `validation_chef_pour_id` | `action_valider_chef()` | Titulaire remplacé lorsque le suppléant valide (2.27) ; remis à zéro par le renvoi. |
 | `auto_validee_chef` | `_dss_valider_par_chef_demandeur()` | Vrai lorsque le Chef a validé sa propre demande (2.27), par l'assistant ou par `Soumettre`. |
@@ -105,5 +112,5 @@ Une septième méthode, `action_open_wizard_approuver()`, référençait `dss.va
 | Transitions | Chef puis Stock; l'approbation suit la réussite du routeur de mouvements. |
 | Rejet | Le wizard exige un motif; `action_rejeter()` contrôle l'état et le groupe via `_check_rejet_access()`. Depuis 2.26, un rejet à `attente_validation_finale` renvoie directement en `brouillon` (motif conservé, indicateur remis à zéro, alerte au Chef DSS) et le titulaire d'une délégation active est refusé. |
 | Renvoi | Depuis 2.27, acteur contrôlé par `_dss_role_actor("chef_service")` (Chef assigné ou suppléant actif, titulaire délégué refusé) et état `rejete` vérifié ; le renvoi n'applique pas la séparation des tâches. Depuis 2.20, le renvoi remet aussi à zéro `has_ecart`, `is_qty_modified`, `motif_rejet`, `signataire_chef_id`, `date_validation_chef`, `signataire_magasin_id` et `date_validation_magasin` : la demande corrigée repart d'un circuit vierge. |
-| Scission | Depuis 2.28, `action_scinder()` crée un reliquat et ramène l'origine au disponible; le contrôle du stock (`_dss_check_stock_suffisant()`) intervient à la validation Stock, avant le calcul de l'écart. |
+| Scission | Depuis 2.29, `action_scinder()` relit le stock, crée le reliquat en `valide_chef`, notifie le Chef DSS et rafraîchit les deux fiches; le contrôle du stock (`_dss_check_stock_suffisant()`) intervient à la validation Stock, avant le calcul de l'écart. |
 | Source | [`models/dss_request_workflow.py`](../../models/dss_request_workflow.py). |

@@ -44,7 +44,7 @@ La validation Stock ne rejette plus une quantité supérieure au stock : elle la
 | Méthode | Rôle |
 |---|---|
 | `_dss_sortie_consomme_stock()` | Vrai pour les sens `Sortie`, `Transfert` et `Sortie + Entree`, seuls parcours qui retirent du stock à la validation. |
-| `_dss_qty_disponible(product)` | Quantité agrégée de l'article dans `location_id`, lue en `sudo()` (read-only) pour ne pas dépendre des droits Inventory de l'acteur. |
+| `_dss_qty_disponible(product)` | Quantité agrégée de l'article dans `location_id`, lue en `sudo()` (read-only) pour ne pas dépendre des droits Inventory de l'acteur. Depuis 2.30, un reliquat en déduit la quantité que ses DSS d'origine doivent encore sortir (`_dss_qty_attendue_origine()`) : elle sert donc à la fois à l'affichage et au plafond des sorties. |
 | `_dss_plafonner_sorties()` | Ramène chaque `qty_sortie` au disponible par `_dss_write_workflow()` et poste une note de chatter (« sortie plafonnée à X au lieu de Y »). |
 | `_dss_check_stock_suffisant()` | Appelée par `_prepare_quantities_before_stock_validation()` : `stock_suffisant` vrai → rien à faire ; reliquat faux → `ValidationError("Stock insuffisant : en attente de réapprovisionnement.")` ; demande ordinaire fausse → plafonnement. |
 | `_dss_cron_notifier_reliquats()` | Tâche planifiée quotidienne : reliquats non clôturés et non notifiés, du plus ancien au plus récent; message de chatter, événement `reliquat_stock_disponible` et `notifie_stock = True`. |
