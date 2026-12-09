@@ -93,6 +93,8 @@ Le module ne contient pas les identifiants SMTP. Le serveur sortant et la tâche
 
 Le cron `dss.stock.alert.cron_check_stock` recalcule les niveaux et met en file au plus un courriel par niveau (`bas`, `rupture`). Ces courriels sont autonomes : ils ne sont ni rattachés au chatter DSS ni générés par le template workflow. Leurs corps sont rendus par les templates QWeb `stock_alert_mail_body_bas` et `stock_alert_mail_body_rupture`; le rendu UTF-8 est converti en Unicode avant création du `mail.mail`.
 
+Pour le détail des critères de surveillance, du déclenchement et de l'anti-répétition, voir le [fonctionnement des alertes de stock](fonctionnement_alerte_stock.md).
+
 L'expéditeur est résolu sans adresse codée en dur : adresse du contact ou du compte utilisateur, puis adresse de la société. Si aucune adresse n'est renseignée, le journal signale l'absence d'expéditeur; le mail n'est pas créé et `niveau_notifie` n'avance pas, afin que le cron puisse réessayer au passage suivant.
 
 Comme les autres courriels autonomes, les alertes sont seulement mises en file par le code métier. L'envoi effectif dépend du serveur SMTP configuré et du traitement Odoo de `mail.mail.process_email_queue`.

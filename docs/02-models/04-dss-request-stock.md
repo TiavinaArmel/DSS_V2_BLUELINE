@@ -53,6 +53,8 @@ Les deux générateurs de mouvements (`_generer_mouvement_sortie()`, `_generer_m
 
 Choix de périmètre : le refus strict ne vise que les reliquats (`is_reliquat = True`). Une demande ordinaire non suffisante est plafonnée, car `stock_suffisant` se calcule sur `qty_demandee` : un refus général rendrait inutilisable l'ajustement « Modifier Qte » de l'AM-05, où le magasinier corrige `qty_sortie` sans changer la demande.
 
+Le parcours utilisateur de l'alerte visuelle, de la scission et des notifications de réapprovisionnement est décrit dans le guide [AM-04 : stock insuffisant et reliquat](../04-workflow/fonctionnement_am04_stock_insuffisant.md).
+
 ## 4. Modèles Odoo utilisés
 
 | Modèle | Utilisation dans le traitement |

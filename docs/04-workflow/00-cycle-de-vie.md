@@ -80,6 +80,8 @@ Le stock insuffisant (`2.28`, révisé en `2.29`) ne crée pas d'état suppléme
 
 Depuis 2.31, une rupture propre à une demande engagée déclenche aussi `rupture_stock_<rang>_<empreinte>` vers Magasin et Chef Magasin, sans créer d'état de workflow. Cette notification liée à la DSS est distincte de la surveillance AM-12 (2.32) : son cron horaire suit les niveaux de stock par article et emplacement, indépendamment des transitions de demande. Voir [courriels et SMTP](../06-integrations/01-email-smtp.md) et [notifications du workflow](../02-models/06-dss-notifications.md).
 
+Le traitement AM-04 du stock insuffisant, les alertes sur les lignes et la création d'un reliquat lié à l'origine sont expliqués dans le guide [fonctionnement AM-04](fonctionnement_am04_stock_insuffisant.md).
+
 ## 5. Fiche de mémorisation
 
 | Repère | À retenir |

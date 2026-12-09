@@ -58,6 +58,9 @@ Le champ `stock.location.double_validation_requise`, configuré par un administr
 
 Le Chef Magasin (ou son suppléant pendant une délégation active) exécute `action_valider_validation_finale()`. Le contrôle serveur vérifie l'état, le rôle et la séparation des tâches; les mouvements et le BL ne sont créés qu'après ce contrôle. La demande passe à `approuve`, ou à `attente_retour` pour un Basculement. Le Chef Magasin peut plutôt la retourner au Magasin avec `action_retourner_magasin()` et un motif obligatoire; elle revient alors à `valide_magasin` pour correction et nouvelle validation. Voir aussi [délégations](../02-models/09-dss-delegation.md) et [cycle de vie](00-cycle-de-vie.md).
 
+Pour le parcours complet, les rôles et les délégations, voir le guide
+[illustré de double validation et délégations](double_validation_fonctionnement.md).
+
 ## 5. Fiche de mémorisation
 
 | Repère | À retenir |
