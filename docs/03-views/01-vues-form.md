@@ -43,9 +43,10 @@ Les actions Chef et Magasin sont des boutons directs du `<header>`; aucun `<span
 | Destination | Invisible hors `appro_distant`, marquée obligatoire pour `appro_distant`. |
 | Sens et écart | `sens_mouvement`, `has_ecart` et `motif_ecart` sont affichés sans modification depuis la fiche principale. |
 | Délégation Chef | Depuis 2.27, `validation_chef_pour_id` (« Validation Chef à la place de ») est affiché en lecture seule, uniquement s'il est renseigné, à côté des champs de validation finale. |
-| Articles | `line_ids` devient readonly hors brouillon; article reçoit `dss_location_id` depuis `parent.location_id`. |
+| Articles | `line_ids` devient readonly hors brouillon; article reçoit `dss_location_id` depuis `parent.location_id`. Après la validation Magasin, `qty_dispo` et `manque_enreg` sont masqués. |
+| Stock à la validation | Page en lecture seule (`line_stock_validation_ids`), visible seulement après la validation Magasin. Colonnes : article, quantité figée, quantité demandée, quantité sortie, quantité installée. Voir [le figeage du stock](../04-workflow/05-stock-fige-validation-magasin.md). |
 | Quantité demandée | Lecture seule selon `qty_demandee_readonly`. |
-| Quantité sortie | Deux vues héritées combinent leurs règles depuis 2.15 : le champ est en lecture seule si l'utilisateur n'est **pas** du Magasin **ou** si la ligne est un retour de matériel. Auparavant, la seconde vue écrasait purement et simplement la première condition. |
+| Quantité sortie et installée | Les colonnes `qty_sortie` et `qty_installee` sont retirées de l'onglet Articles. Les deux valeurs se consultent dans l'onglet « Stock à la validation ». La règle héritée de `dss_request_display_views.xml` qui limitait l'édition de `qty_sortie` au Magasin est supprimée avec la colonne. |
 | Alerte stock | Depuis 2.28, un bandeau `<div class="alert alert-danger">` affiche `stock_alert` (message « Seulement X dispo… ») et reste masqué quand le champ est vide. La liste des lignes porte `decoration-danger="qty_manquante > 0"` et une colonne `qty_manquante`; l'onglet « Reliquats » liste `reliquat_ids` et les champs `dss_origine_id` / `notifie_stock` n'apparaissent que renseignés. |
 | Chatter | Affiche `message_follower_ids` et `message_ids`. |
 | Rejet | Depuis 2.18, un bandeau rouge conditionnel (`state = rejete`) s'affiche en haut du formulaire. La barre d'état ne peut pas représenter un rejet : ce n'est pas une étape du parcours, et Odoo exclut de la même façon son propre état `cancel`. |

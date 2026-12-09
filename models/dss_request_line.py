@@ -89,6 +89,29 @@ class DssRequestLine(
         readonly=True,
         copy=False,
     )
+    # Stock disponible au moment exact de la validation Magasin, avant le
+    # mouvement de sortie. Vide sur une DSS jamais validee (et sur les DSS
+    # validees avant la 2.33 : aucun remplissage retroactif).
+    qty_dispo_figee = fields.Float(
+        string=u"Stock à la validation",
+        digits=(16, 2),
+        copy=False,
+    )
+    # Vrai des que la demande parente a fige son stock (date renseignee ou
+    # etat atteint apres la validation Magasin). Non stocke : recalcule a la
+    # lecture pour les DSS anciennes, sans migration de donnees.
+    stock_fige = fields.Boolean(
+        string=u"Stock figé",
+        compute="_compute_stock_fige",
+        store=False,
+    )
+    # Affichage de qty_dispo_figee : un tiret sur une DSS ancienne, ou la
+    # valeur formatee sur une DSS figee par cette version.
+    qty_dispo_figee_label = fields.Char(
+        string=u"Stock à la validation",
+        compute="_compute_qty_dispo_figee_label",
+        store=False,
+    )
     # Quantite demandee AVANT la scission : elle sert au message du
     # chatter (« demande X, servi Y, reste Z ») une fois la ligne ramenee
     # au stock disponible.
@@ -159,6 +182,28 @@ class DssRequestLine(
                 ]
             )
             line.qty_standard = sum(quant.qty for quant in quants)
+
+    @api.depends("request_id.state", "request_id.date_stock_fige")
+    def _compute_stock_fige(self):
+        """Vrai si la demande a deja fige son stock (validation Magasin)."""
+        for line in self:
+            request = line.request_id
+            line.stock_fige = bool(request and request._dss_stock_fige())
+
+    @api.depends("qty_dispo_figee", "request_id.state", "request_id.date_stock_fige")
+    def _compute_qty_dispo_figee_label(self):
+        """Affiche le stock fige, ou un tiret sur une DSS ancienne.
+
+        Une DSS figee par cette version porte date_stock_fige : un zero y est
+        une vraie valeur. Sans date, la ligne est ancienne et qty_dispo_figee
+        n'a jamais ete rempli : on affiche « - ».
+        """
+        formateur = self.env["dss.request"]._dss_format_quantite
+        for line in self:
+            if not line.request_id.date_stock_fige:
+                line.qty_dispo_figee_label = u"-"
+                continue
+            line.qty_dispo_figee_label = formateur(line.qty_dispo_figee)
 
     @api.depends(
         "product_id",

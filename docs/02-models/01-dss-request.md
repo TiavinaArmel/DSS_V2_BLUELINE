@@ -29,6 +29,7 @@
 | `is_qty_modified` | `Boolean` | Défaut `False`, `readonly=True`, `copy=False` | Indique que le wizard de modification des quantités a été confirmé. |
 | `motif_rejet` | `Text` | Aucun | Motif reporté depuis le wizard de rejet. |
 | `line_ids` | `One2many(dss.request.line)` | Relation inverse `request_id` | Lignes de la demande. |
+| `line_stock_validation_ids` | `One2many(dss.request.line)` | Inverse `request_id`, `readonly=True`, `copy=False` | Seconde vue en lecture seule des lignes, pour l'onglet « Stock à la validation ». |
 | `dss_origine_id` | `Many2one(dss.request)` | `readonly=True`, `copy=False`, `ondelete='set null'` | Depuis 2.28, DSS d'origine d'un reliquat créé par « Scinder la demande ». |
 | `reliquat_ids` | `One2many(dss.request)` | Inverse `dss_origine_id`, `readonly=True` | Depuis 2.28, reliquats issus de la demande, listés dans l'onglet « Reliquats » (masqué tant qu'il est vide). |
 | `is_reliquat` | `Boolean` | Défaut `False`, `readonly=True`, `copy=False` | Depuis 2.28, vrai sur la DSS créée pour la quantité qui manquait. Porte le refus de validation Stock tant que le stock est insuffisant. |
@@ -46,6 +47,7 @@
 | `auto_validee_chef` | `Boolean` | `readonly=True`, `copy=False`, protégé | Depuis 2.27, vrai lorsque le Chef a validé sa propre demande, par l'assistant d'auto-validation ou par « Soumettre » ; affiché dans la fiche et filtrable. |
 | `signataire_magasin_id` | `Many2one(res.users)` | `readonly=True` | Utilisateur ayant validé l'étape Stock. |
 | `date_validation_magasin` | `Datetime` | `readonly=True` | Horodatage de validation Stock. |
+| `date_stock_fige` | `Datetime` | `readonly=True`, `copy=False` | Date du figeage du stock à la validation Magasin. Marqueur technique ; les DSS validées avant le correctif n'en ont pas. Voir [le figeage du stock](../04-workflow/05-stock-fige-validation-magasin.md). |
 
 Les champs métiers de soumission ne portent pas `required=True` dans le modèle; l'action de soumission les vérifie au moment du changement d'état.
 

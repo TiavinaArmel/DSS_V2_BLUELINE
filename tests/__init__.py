@@ -11,3 +11,4 @@ from . import test_dss_basculement_retour
 from . import test_dss_security
 from . import test_dss_no_parallel_circuit
 from . import test_dss_double_validation
+from . import test_dss_stock_alert

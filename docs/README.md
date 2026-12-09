@@ -36,9 +36,9 @@ python odoo-bin -c odoo.conf -d NOM_DE_LA_BASE -u dss_v2
 |---|---|
 | Général | [Glossaire](00-glossaire.md), [architecture et sécurité](01-architecture-et-securite.md) |
 | Données XML | [Inventaire du dossier `data/`](01-architecture-et-securite.md#2-couches-du-module), [courriels et SMTP](06-integrations/01-email-smtp.md), [séquence](06-integrations/02-sequence.md) |
-| Modèles | [Vue d'ensemble](02-models/00-vue-ensemble.md), [`dss.request`](02-models/01-dss-request.md), [lignes](02-models/02-dss-request-line.md), [workflow](02-models/03-dss-request-workflow.md), [stock](02-models/04-dss-request-stock.md), [bon de livraison](02-models/05-dss-request-bon-de-livraison.md), [notifications](02-models/06-dss-notifications.md), [wizards](02-models/07-wizards.md), [héritages](02-models/08-heritages.md), [délégations](02-models/09-dss-delegation.md) |
+| Modèles | [Vue d'ensemble](02-models/00-vue-ensemble.md), [`dss.request`](02-models/01-dss-request.md), [lignes](02-models/02-dss-request-line.md), [workflow](02-models/03-dss-request-workflow.md), [stock](02-models/04-dss-request-stock.md), [bon de livraison](02-models/05-dss-request-bon-de-livraison.md), [notifications](02-models/06-dss-notifications.md), [wizards](02-models/07-wizards.md), [héritages](02-models/08-heritages.md), [délégations](02-models/09-dss-delegation.md), [alertes de stock](02-models/10-dss-stock-alert.md) |
 | Vues | [Vue d'ensemble](03-views/00-vue-ensemble.md), [formulaire](03-views/01-vues-form.md), [liste](03-views/02-vues-tree.md), [recherche](03-views/03-vues-search.md), [menus](03-views/04-menus.md) |
-| Workflow | [Cycle de vie](04-workflow/00-cycle-de-vie.md), [soumission](04-workflow/01-soumission.md), [validation Chef](04-workflow/02-validation-chef.md), [validation Stock](04-workflow/03-validation-magasin.md), [AM-04 : alertes et scission pour stock insuffisant](04-workflow/fonctionnement_am04_stock_insuffisant.md), [double validation et délégations](04-workflow/double_validation_fonctionnement.md), [rejet et clôture](04-workflow/04-rejet-et-cloture.md) |
+| Workflow | [Cycle de vie](04-workflow/00-cycle-de-vie.md), [soumission](04-workflow/01-soumission.md), [validation Chef](04-workflow/02-validation-chef.md), [validation Stock](04-workflow/03-validation-magasin.md), [figeage du stock](04-workflow/05-stock-fige-validation-magasin.md), [AM-04 : alertes et scission pour stock insuffisant](04-workflow/fonctionnement_am04_stock_insuffisant.md), [double validation et délégations](04-workflow/double_validation_fonctionnement.md), [rejet et clôture](04-workflow/04-rejet-et-cloture.md) |
 | Rapports | [Vue d'ensemble](05-rapports/00-vue-ensemble.md), [bon de livraison](05-rapports/01-bon-de-livraison.md), [bon de retour](05-rapports/02-bon-de-retour.md) |
 | Intégrations | [Stock](06-integrations/00-stock.md), [courriels et SMTP](06-integrations/01-email-smtp.md), [séquence](06-integrations/02-sequence.md), [fonctionnement des alertes de stock](06-integrations/fonctionnement_alerte_stock.md) |
 | Sécurité | [Groupes](07-securite/00-groupes.md), [droits CRUD](07-securite/01-droits-crud.md), [règles d'enregistrement](07-securite/02-regles-enregistrement.md) |
@@ -62,7 +62,7 @@ python odoo-bin -c odoo.conf -d NOM_DE_LA_BASE -u dss_v2
 |---|---|
 | Auteur du module | Tiavina Armel, selon `__manifest__.py`. |
 | Encadreur | Non indiqué dans les fichiers du module audités. |
-| Mise à jour de cet index | 2026-12-08. |
+| Mise à jour de cet index | 2026-12-09. |
 
 ## 7. Fiche de mémorisation
 

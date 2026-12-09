@@ -22,6 +22,9 @@ dss.request.line_ids (One2many) -> dss.request.line
 | `qty_standard` | `Float` | Oui, stocké | Somme des `stock.quant.qty` de l'article dans l'emplacement exact de la demande; vaut `0.0` sans article ou sans emplacement. |
 | `qty_dispo` | `Float` | Oui, non stocké | Depuis 2.28, somme des `stock.quant.qty` de l'article dans l'emplacement source, **relue à chaque calcul** (contrairement à `qty_standard`, mémorisé à la saisie). Lecture en `sudo()` : un demandeur sans droits Inventory n'obtient pas d'`AccessError`. Depuis 2.30, le calcul est délégué à `dss.request._dss_qty_disponible()`, qui déduit sur un reliquat le stock encore promis à la DSS d'origine. |
 | `qty_manquante` | `Float` | Oui, non stocké | Depuis 2.28, `max(0, qty_demandee - qty_dispo)`. Aucune contrainte n'interdit une quantité demandée supérieure au stock. Sur un reliquat, la valeur porte donc sur ce qui manque réellement à ce reliquat (stock diminué de la réserve de l'origine). |
+| `qty_dispo_figee` | `Float` | Non, stocké | Stock disponible de l'article dans l'emplacement source, au moment de la validation Magasin, avant la sortie. Rempli par `_dss_figer_stock_validation_magasin()`, avec la même règle que `qty_dispo` (emplacement exact, réserve du reliquat). `copy=False`. |
+| `stock_fige` | `Boolean` | Oui, non stocké | Vrai si la demande parente a figé son stock : `date_stock_fige` renseignée ou état après la validation Magasin. Pilote le masquage de `qty_dispo` et de `manque_enreg`. |
+| `qty_dispo_figee_label` | `Char` | Oui, non stocké | Affichage de `qty_dispo_figee` : quantité formatée, ou `-` quand la demande n'a pas de date de figeage. Alimente l'onglet « Stock à la validation ». |
 | `stock_alert` | `Char` | Oui, non stocké | Depuis 2.28, « Seulement X dispo. Veuillez créer une nouvelle DSS pour le reste (Y) » lorsque `qty_manquante > 0`, vide sinon. Calculé à la lecture, plus affiché par aucune vue depuis 2.29. |
 | `manque_enreg` | `Float` | Non, stocké | Depuis 2.29, quantité manquante **écrite à la sauvegarde** par `dss.request._rafraichir_alerte_stock()`; reste à `0.0` pendant la saisie. Porte `decoration-danger` de la liste des lignes. |
 | `alerte_enreg` | `Char` | Non, stocké | Depuis 2.29, message « Seulement X dispo… » écrit à la sauvegarde, vide sinon. Alimente `resume_alerte` du bandeau; masqué dans la liste. |
@@ -45,7 +48,9 @@ dss.request.line_ids (One2many) -> dss.request.line
 | `_compute_is_sortie_only` | `@api.depends('request_id.sens_mouvement', 'request_id.type_intervention')` | Active les règles de clôture calculée : sens `Sortie`, sens `Transfert` et `depannage`. La règle est centralisée dans `dss.request._closure_uses_complement_quantities()`. |
 | `_check_quantities_are_not_negative` | `@api.constrains('qty_demandee', 'qty_sortie', 'qty_installee', 'qty_retour')` | Refuse toute quantité négative, à la création comme à la modification, avec `float_compare(..., precision_digits=2)`. Le zéro reste autorisé pour permettre d'ajouter une ligne vide puis de la remplir. |
 | `_onchange_product_id_qty_demandee_readonly` | `@api.onchange('product_id')` | Si la ligne a une demande parente, reflète le type `retour_materiel` dans `qty_demandee_readonly`. |
-| `_compute_qty_dispo` | `@api.depends('product_id', 'request_id.location_id')` | Somme les quants de l'article dans l'emplacement source de la DSS, sans sous-emplacements; vaut `0.0` sans article, sans emplacement ou hors demande. |
+| `_compute_stock_fige` | `@api.depends('request_id.state', 'request_id.date_stock_fige')` | Vrai si la demande a figé son stock à la validation Magasin. |
+| `_compute_qty_dispo_figee_label` | `@api.depends('qty_dispo_figee', 'request_id.state', 'request_id.date_stock_fige')` | Formate `qty_dispo_figee`, ou renvoie `-` quand la demande n'a pas de date de figeage. |
+| `_compute_qty_dispo` | `@api.depends('product_id', 'request_id.location_id', 'request_id.is_reliquat', 'request_id.dss_origine_id')` | Somme les quants de l'article dans l'emplacement source de la DSS, sans sous-emplacements; vaut `0.0` sans article, sans emplacement ou hors demande. Depuis 2.30, déduit la réserve du reliquat via `_dss_qty_disponible()`. |
 | `_compute_qty_manquante` | `@api.depends('qty_demandee', 'qty_dispo')` | Calcule `max(0, qty_demandee - qty_dispo)` avec `float_compare(..., precision_digits=2)`. |
 | `_compute_stock_alert` | `@api.depends('qty_manquante', 'qty_dispo')` | Rédige le message d'alerte calculé, vide sans emplacement source ou sans article. Conservé pour `action_scinder()` et l'ancien bandeau 2.28; plus affiché depuis 2.29. |
 | `create` / `write` / `unlink` | `@api.model` / `@api.multi` | Après `super()`, appellent `dss.request._rafraichir_alerte_stock()` sur la demande parente, puis renvoient le résultat du `super()`. `unlink()` lit `request_id` avant la suppression, car les lignes n'existent plus ensuite. |
@@ -72,6 +77,10 @@ Une quantité demandée supérieure au stock disponible est **enregistrée norma
 | Calculs conservés | `qty_dispo`, `qty_manquante` et `stock_alert` restent calculés à la lecture; ils servent à `action_scinder()`, au plafond des sorties et au filtre `stock_suffisant`, mais ne pilotent plus aucune couleur ni aucun bandeau. |
 | Suite | La quantité manquante est reportée par `action_scinder()`, qui relit le stock au moment du clic (voir [le workflow](03-dss-request-workflow.md)). |
 | Validation Stock | Un reliquat dont le stock manque est refusé; une demande ordinaire est plafonnée au disponible (voir [le stock](04-dss-request-stock.md)). |
+
+## 4 ter. Figeage après validation Magasin
+
+À la validation Magasin, `dss.request._dss_figer_stock_validation_magasin()` écrit `qty_dispo_figee` sur chaque ligne, puis remet `manque_enreg` à `0` et vide `alerte_enreg`. La ligne n'est plus comparée au stock actuel : `qty_dispo` et `manque_enreg` sont masqués et la valeur figée est consultable dans l'onglet « Stock à la validation ». Le retour au magasin et le rejet final effacent ce figeage. Voir [le figeage du stock](../04-workflow/05-stock-fige-validation-magasin.md).
 
 ## 5. Fiche de mémorisation
 

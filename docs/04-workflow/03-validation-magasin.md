@@ -52,6 +52,8 @@ Pour un **Basculement sans double validation**, elle passe à `attente_retour` a
 
 Hors double validation, le message de validation Stock est une note interne (`subtype="mail.mt_note"`). La validation Stock et l'approbation finale sont regroupées en un seul message de chatter.
 
+La validation Magasin enregistre aussi le stock disponible d'avant la sortie. Ce figeage supprime les fausses alertes de manque et alimente l'onglet « Stock à la validation ». Voir [le figeage du stock](05-stock-fige-validation-magasin.md).
+
 ## 4 bis. Double validation finale (depuis la version 2.24)
 
 Le champ `stock.location.double_validation_requise`, configuré par un administrateur, détermine si la validation Stock est finale. Si le champ est actif, `action_valider_magasin()` prépare les quantités puis passe la demande à `attente_validation_finale`; aucun mouvement de stock ni BL n'est créé avant l'étape suivante.

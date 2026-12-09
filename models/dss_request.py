@@ -163,6 +163,16 @@ class DssRequest(models.Model):
         "request_id",
         string="Lignes",
     )
+    # Seconde vue, en lecture seule, des memes lignes : elle alimente
+    # l'onglet « Stock à la validation », affiche seulement apres la
+    # validation Magasin.
+    line_stock_validation_ids = fields.One2many(
+        "dss.request.line",
+        "request_id",
+        string=u"Stock à la validation",
+        readonly=True,
+        copy=False,
+    )
     # ------------------------------------------------------------------
     # AM-04 : STOCK INSUFFISANT, SCISSION ET RELIQUAT
     # ------------------------------------------------------------------
@@ -279,6 +289,14 @@ class DssRequest(models.Model):
     date_validation_magasin = fields.Datetime(
         string="Date validation Stock",
         readonly=True,
+    )
+    # Instantane du stock pris au moment de la validation Magasin, AVANT le
+    # mouvement de sortie. Renseigne une seule fois : a partir de cet instant,
+    # la fiche n'est plus comparee au stock actuel (deja consomme par elle).
+    date_stock_fige = fields.Datetime(
+        string=u"Date de figeage du stock",
+        readonly=True,
+        copy=False,
     )
 
     # ------------------------------------------------------------------
@@ -540,6 +558,30 @@ class DssRequest(models.Model):
     # plus de sortie a preparer. Ailleurs, le manque est signale par courriel
     # (voir _dss_notify_rupture_stock()).
     _DSS_STATES_SANS_ALERTE_RUPTURE = ("brouillon", "cloture", "rejete")
+    # Etats atteints a partir de la validation Magasin : le stock a deja ete
+    # fige par action_valider_magasin(). Une demande dans ces etats ne doit
+    # plus etre comparee au stock actuel.
+    _DSS_STATES_APRES_VALIDATION_MAGASIN = (
+        "attente_validation_finale",
+        "attente_retour",
+        "saisie_retour",
+        "retour_effectue",
+        "approuve",
+        "cloture",
+    )
+
+    def _dss_stock_fige(self):
+        """Vrai si le stock de cette demande est fige par la validation Magasin.
+
+        La date couvre l'instant entre le figeage et le changement d'etat :
+        les ecritures de cette courte periode ne doivent pas recalculer les
+        alertes. L'etat couvre les DSS validees avant l'ajout de la date.
+        """
+        self.ensure_one()
+        return bool(
+            self.date_stock_fige
+            or self.state in self._DSS_STATES_APRES_VALIDATION_MAGASIN
+        )
 
     def _dss_qty_attendue_origine(self):
         """Quantite que les DSS d'origine doivent encore sortir, par article.
@@ -598,6 +640,8 @@ class DssRequest(models.Model):
         "line_ids.qty_demandee",
         "line_ids.product_id",
         "location_id",
+        "state",
+        "date_stock_fige",
     )
     def _compute_stock_suffisant(self):
         """Vrai si chaque ligne dispose de sa quantité demandée.
@@ -643,6 +687,13 @@ class DssRequest(models.Model):
                     (groupe["location_id"][0], groupe["product_id"][0])
                 ] = groupe["qty"]
         for rec in self:
+            # Stock fige : aucune comparaison au stock actuel. La demande a
+            # deja servi (ou attend la validation finale) : elle n'est plus
+            # « en manque » et la decoration verte de la liste est limitee
+            # aux etats d'attente dans la vue.
+            if rec._dss_stock_fige():
+                rec.stock_suffisant = True
+                continue
             # Une DSS sans ligne n'a rien a servir : elle est consideree
             # comme « stock insuffisant » (False). Cela evite aussi le piege
             # de all([]) qui vaut True sur une liste vide.
@@ -735,6 +786,12 @@ class DssRequest(models.Model):
         etats_sql = ", ".join(
             "'%s'" % valeur for valeur in self._DSS_STATES_SANS_SORTIE
         )
+        # Demandes dont le stock est fige : hors du filtre, qui ne concerne
+        # que les demandes encore en attente de stock.
+        non_fige = "r.state NOT IN (%s)" % ", ".join(
+            "'%s'" % valeur
+            for valeur in self._DSS_STATES_APRES_VALIDATION_MAGASIN
+        )
         manque = """
                    SELECT 1
                      FROM {line} l
@@ -755,18 +812,22 @@ class DssRequest(models.Model):
         # l'autre, comme dans _compute_stock_suffisant.
         if suffisant:
             filtre = (
-                "EXISTS (SELECT 1 FROM {line} lx WHERE lx.request_id = r.id)"
+                "{non_fige}"
+                " AND EXISTS (SELECT 1 FROM {line} lx WHERE lx.request_id = r.id)"
                 " AND NOT EXISTS ({manque})"
             )
         else:
             filtre = (
-                "NOT EXISTS (SELECT 1 FROM {line} lx"
+                "{non_fige}"
+                " AND (NOT EXISTS (SELECT 1 FROM {line} lx"
                 " WHERE lx.request_id = r.id)"
-                " OR EXISTS ({manque})"
+                " OR EXISTS ({manque}))"
             )
-        # Les deux placeholders de la condition sont remplaces maintenant :
+        # Les placeholders de la condition sont remplaces maintenant :
         # la sous-requete « manque » est deja formatee juste au-dessus.
-        filtre = filtre.format(line=line_table, manque=manque)
+        filtre = filtre.format(
+            non_fige=non_fige, line=line_table, manque=manque
+        )
         # Cr.execute : execute du SQL brut. Les {noms} sont remplaces par
         # .format(...) avec des NOMS DE TABLES, jamais des valeurs saisies
         # par l'utilisateur : aucun risque d'injection ici.
@@ -877,6 +938,10 @@ class DssRequest(models.Model):
                 .search([("id", "=", record.id)], limit=1)
             )
             if not request:
+                continue
+            # Stock fige par la validation Magasin : ne rien recalculer ni
+            # ecrire. Les champs d'alerte ont ete remis a zero a cet instant.
+            if request._dss_stock_fige():
                 continue
             lines = (
                 self.env["dss.request.line"]

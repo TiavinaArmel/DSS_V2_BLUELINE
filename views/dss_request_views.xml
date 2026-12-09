@@ -187,9 +187,14 @@
                     <!-- div : simple bloc HTML, sans effet sur les données.      -->
                     <!-- class="alert alert-danger" : style Bootstrap rouge.      -->
                     <!-- attrs : le bloc est caché quand a_scinder vaut False     -->
-                    <!-- (c'est-à-dire quand aucune ligne enregistrée ne manque). -->
+                    <!-- (c'est-à-dire quand aucune ligne enregistrée ne manque)  -->
+                    <!-- ou quand la validation Magasin est déjà passée.          -->
                     <div class="alert alert-danger"
-                        attrs="{'invisible': [('a_scinder', '=', False)]}">
+                        attrs="{'invisible': ['|',
+                            ('a_scinder', '=', False),
+                            ('state', 'in', ['attente_validation_finale', 'attente_retour',
+                                             'saisie_retour', 'retour_effectue',
+                                             'approuve', 'cloture'])]}">
                         <!-- strong : texte en gras. br : retour à la ligne. -->
                         <strong>Stock insuffisant</strong><br />
                         <!-- Détail par ligne : resume_alerte rassemble les
@@ -290,36 +295,18 @@
                     <!-- notebook crée des onglets ; cette page contient les articles de la demande. -->
                     <notebook>
                         <page string="Articles">
-                            <!-- line_ids relie plusieurs lignes d'articles à cette demande
-                            (relation One2many). -->
                             <field name="line_ids"
                                 attrs="{'readonly': [('state', '!=', 'brouillon')]}">
-                                <!-- editable="bottom" : on peut ajouter une ligne en bas.  -->
-                                <!-- decoration-danger : Odoo évalue l'expression pour     -->
-                                <!-- chaque ligne ; si elle est vraie, la ligne est rouge. -->
-                                <!-- La condition porte sur manque_enreg, écrit à la       -->
-                                <!-- sauvegarde : la saisie en cours ne rougit donc pas.   -->
-                                <!-- Ce champ doit être présent dans l'arbre, sinon Odoo   -->
-                                <!-- ne sait pas l'évaluer dans la liste.                  -->
-                                <tree editable="bottom" decoration-danger="manque_enreg > 0">
-                                    <!-- parent.location_id transmet l'emplacement du formulaire à
-                                    la sélection d'article. -->
+                                <tree editable="bottom"
+                                    decoration-danger="manque_enreg > 0 and not stock_fige">
                                     <field name="product_id"
                                         context="{'dss_location_id': parent.location_id}" />
-                                    <!-- qty_dispo et non qty_standard : la colonne doit
-                                    afficher la même disponibilité que manque_enreg
-                                    (sur un reliquat, elle est nette du stock promis
-                                    à la DSS d'origine). -->
-                                    <field name="qty_dispo" readonly="1" />
-                                    <!-- Quantité qui manquait à la dernière           -->
-                                    <!-- sauvegarde (demandée moins disponible), en    -->
-                                    <!-- lecture seule : écrit par le serveur.          -->
-                                    <field name="manque_enreg" readonly="1" />
-                                    <!-- Message d'alerte mémorisé à la sauvegarde ;    -->
-                                    <!-- masqué, il sert au détail du bandeau.          -->
+                                    <field name="stock_fige" invisible="1" />
+                                    <field name="qty_dispo" readonly="1"
+                                        attrs="{'invisible': [('stock_fige', '=', True)]}" />
+                                    <field name="manque_enreg" readonly="1"
+                                        attrs="{'invisible': [('stock_fige', '=', True)]}" />
                                     <field name="alerte_enreg" readonly="1" invisible="1" />
-                                    <!-- Champ technique caché utilisé par attrs pour décider si la
-                                    quantité est modifiable. -->
                                     <field name="qty_demandee_readonly" invisible="1" />
                                     <field name="is_sortie_only" invisible="1" />
                                     <field name="is_retour_materiel" invisible="1" />
@@ -327,21 +314,22 @@
                                         attrs="{'readonly': ['|',
                                             ('qty_demandee_readonly', '=', True),
                                             ('is_retour_materiel', '=', True)]}" />
-                                    <!-- Qté sortie : jamais modifiable sur un retour de matériel.
-                                         Cette condition sert de valeur par défaut. La vue héritée
-                                         dss_request_display_views.xml la remplace par une condition
-                                         plus restrictive qui l'inclut explicitement (Magasin ET pas
-                                         un retour de matériel) : aucune règle n'est donc perdue. -->
-                                    <field name="qty_sortie"
-                                        attrs="{'readonly': [('is_retour_materiel', '=', True)]}" />
-                                    <field name="qty_installee"
-                                        attrs="{'readonly': ['|',
-                                            ('is_sortie_only', '=', True),
-                                            ('is_retour_materiel', '=', True)]}" />
                                     <field name="qty_retour"
                                         attrs="{'readonly': [('is_sortie_only', '=', True)]}" />
                                     <field name="motif_ecart" readonly="1" />
                                     <field name="observation" />
+                                </tree>
+                            </field>
+                        </page>
+                        <page string="Stock à la validation"
+                            attrs="{'invisible': [('state', 'not in', ['attente_validation_finale', 'attente_retour', 'saisie_retour', 'retour_effectue', 'approuve', 'cloture'])]}">
+                            <field name="line_stock_validation_ids" readonly="1">
+                                <tree>
+                                    <field name="product_id" />
+                                    <field name="qty_dispo_figee_label" />
+                                    <field name="qty_demandee" />
+                                    <field name="qty_sortie" />
+                                    <field name="qty_installee" />
                                 </tree>
                             </field>
                         </page>
@@ -479,7 +467,7 @@
             <tree default_order="id desc"
                 decoration-warning="retourne_par_validation_finale"
                 decoration-info="auto_validee_chef"
-                decoration-success="stock_suffisant"
+                decoration-success="stock_suffisant and state in ['brouillon', 'valide_chef', 'valide_magasin']"
                 decoration-danger="is_reliquat and not stock_suffisant">
                 <field name="name" />
                 <field name="partner_id" />

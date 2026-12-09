@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 
-from odoo import api, models
+from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 from odoo.tools import html_escape
 from odoo.tools.float_utils import float_compare
@@ -57,6 +57,54 @@ class DssRequestStock(models.Model):
         # reliquat augmente donc bien de ce que l'origine va consommer.
         reserve = self._dss_qty_attendue_origine().get(product.id, 0.0)
         return max(qty - reserve, 0.0)
+
+    def _dss_figer_stock_validation_magasin(self):
+        """Fige le stock disponible AVANT le mouvement de la validation Magasin.
+
+        Chaque ligne recoit la disponibilite calculee par la meme methode que
+        qty_dispo (_dss_qty_disponible), puis ses champs d'alerte sont remis a
+        zero. La demande porte la date du figeage : a partir de la, plus aucun
+        recalcul ne compare la DSS au stock deja consomme.
+        """
+        self.ensure_one()
+        for line in self.line_ids:
+            # Le contexte evite que l'ecriture technique ne rappelle
+            # _rafraichir_alerte_stock() ligne par ligne.
+            line.sudo().with_context(dss_alerte_stock_refresh=True).write(
+                {
+                    "qty_dispo_figee": self._dss_qty_disponible(
+                        line.product_id
+                    ),
+                    "manque_enreg": 0.0,
+                    "alerte_enreg": False,
+                }
+            )
+        self.sudo().with_context(dss_alerte_stock_refresh=True).write(
+            {
+                "date_stock_fige": fields.Datetime.now(),
+                "a_scinder": False,
+                # Le bandeau est deja masque par a_scinder ; on vide aussi son
+                # texte pour ne laisser aucune alerte perimee en base.
+                "resume_alerte": False,
+            }
+        )
+
+    def _dss_defiger_stock_validation_magasin(self):
+        """Retire le figeage quand la demande revient avant le Magasin.
+
+        Appelee par le retour du Chef Magasin et par le rejet de la
+        validation finale : la demande redevient une DSS en attente, donc
+        comparable au stock actuel.
+        """
+        self.ensure_one()
+        self.sudo().with_context(dss_alerte_stock_refresh=True).write(
+            {
+                "date_stock_fige": False,
+                "a_scinder": False,
+                "resume_alerte": False,
+            }
+        )
+        self._rafraichir_alerte_stock()
 
     def _dss_plafonner_sorties(self):
         """Ramène chaque quantité sortie au stock réellement disponible.

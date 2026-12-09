@@ -295,7 +295,7 @@ Le manque de stock n'est plus seulement visible dans le bandeau : le magasin re�
 | Mise à jour et cron | `-u dss_v2` a terminé avec `Modules loaded.`. Exécution manuelle sous le super-utilisateur : `{'bas': 5, 'rupture': 8, 'mails': 2}`. Les deux mails AM-12 ont été envoyés (`sent`); la file traitée est vide et aucune exception mail n’est restée. | `__manifest__.py`, `data/dss_stock_alert_cron.xml` |
 | Vérifications | Vues chargées par l’ORM; un utilisateur hors groupes n’a ni menu ni ACL de lecture; rendu Unicode vérifié avec un article et un emplacement accentués. La suite lancée a exécuté 29 tests, dont 7 échecs et 6 erreurs : elle n’est donc pas verte. | `views/dss_stock_alert_views.xml`, `models/dss_stock_alert.py` |
 
-Le manifeste est en version `2.32`. Les notifications AM-04 restent en place; la suite de régression des courriels doit être réexaminée avant de la déclarer validée.
+Le manifeste est en version `2.32`. Les notifications AM-04 restent en place; la suite de régression des courriels doit être réexaminée avant de la déclarer validée. La fiche du modèle est dans [10-dss-stock-alert.md](02-models/10-dss-stock-alert.md).
 
 ## 10. Points ouverts après la 2.29
 - Mesurer le filtre `stock_suffisant` par `EXPLAIN` sur une base de production (usage attendu de l'index de `stock_quant.location_id`).

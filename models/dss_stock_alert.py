@@ -259,6 +259,11 @@ class DssStockAlert(models.Model):
         articles = sorted(set(couple[1] for couple in couples))
         request_model = self.env["dss.request"]
         etats_exclus = list(request_model._DSS_STATES_SANS_ALERTE_RUPTURE)
+        # Les DSS deja validees par le Magasin n'attendent plus de stock :
+        # leur sortie est faite (ou attend la validation finale).
+        for etat in request_model._DSS_STATES_APRES_VALIDATION_MAGASIN:
+            if etat not in etats_exclus:
+                etats_exclus.append(etat)
         sens = list(request_model._DSS_SENS_QUI_CONSOMMENT)
         self.env.cr.execute(
             """

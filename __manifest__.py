@@ -86,5 +86,6 @@
         "tests/test_dss_no_parallel_circuit.py",
         "tests/test_dss_basculement_retour.py",
         "tests/test_dss_double_validation.py",
+        "tests/test_dss_stock_alert.py",
     ],
 }

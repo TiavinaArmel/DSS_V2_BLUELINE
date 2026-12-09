@@ -31,6 +31,8 @@ Lorsque la demande est à l'état `attente_validation_finale` et que `double_val
 
 Hors double validation, le rejet conserve exactement son comportement antérieur : passage à `rejete`, puis renvoi éventuel au brouillon par un Chef.
 
+Le rejet final efface le figeage du stock : la date est retirée et les alertes sont recalculées sur le stock actuel. Un rejet depuis `valide_magasin` n'a rien à effacer, car le figeage n'a pas encore eu lieu. Voir [le figeage du stock](05-stock-fige-validation-magasin.md).
+
 ## 2. Renvoi au demandeur (2.27)
 
 Le renvoi est affiché au Chef quand l'état vaut `rejete`. Le contrôle serveur ne se limite plus à l'appartenance au groupe Chef : `action_renvoyer_demandeur()` appelle `_dss_check_titulaire_delegue()` puis `_dss_role_actor("chef_service", check_separation=False)`.

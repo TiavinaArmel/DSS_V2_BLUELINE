@@ -6,13 +6,14 @@
 |---|---|---|
 | `dss_request_views.xml` | Formulaire, liste, action fenêtre et vue héritée | `dss.request` |
 | `dss_request_search_views.xml` | Recherche, filtres et regroupements | `dss.request` |
-| `dss_request_display_views.xml` | Vue formulaire héritée pour l'affichage des lignes | `dss.request` / `dss.request.line` |
+| `dss_request_display_views.xml` | Vue formulaire héritée : indicateur `is_magasin_user` masqué | `dss.request` / `dss.request.line` |
 | `dss_qty_sortie_wizard_views.xml` | Formulaire modal | `dss.qty.sortie.wizard` |
 | `dss_cloture_wizard_views.xml` | Formulaire modal | `dss.cloture.wizard` |
 | `dss_rejet_wizard_views.xml` | Formulaire modal | `dss.rejet.wizard` |
 | `dss_validation_wizard_views.xml` | Deux formulaires modaux | Wizards de validation Chef et Stock |
 | `dss_service_views.xml` | Formulaires et liste de configuration | `dss.service` |
 | `dss_stock_location_views.xml` | Vue héritée de l'emplacement | `stock.location` |
+| `dss_stock_alert_views.xml` | Liste, formulaire, recherche, action et menu (lecture seule) | `dss.stock.alert` |
 | `dss_delegation_views.xml` | Formulaires, liste et action de délégation | `dss.delegation` |
 | `dss_menu.xml` | Menu DSS et action générique | Application DSS |
 | `dss_group_menus.xml` | Actions et menus conditionnés par groupe | `dss.request` |
@@ -22,7 +23,7 @@ Le module utilise des vues Form, Tree et Search ainsi que des formulaires de wiz
 
 ## 2. Formulaire principal
 
-La vue de demande comprend l'en-tête d'actions, les informations administratives, l'onglet Articles et le chatter. Les boutons sont documentés dans [la fiche formulaire](01-vues-form.md); les champs des lignes utilisent le modèle [`dss.request.line`](../02-models/02-dss-request-line.md).
+La vue de demande comprend l'en-tête d'actions, les informations administratives, l'onglet Articles et le chatter. Les boutons sont documentés dans [la fiche formulaire](01-vues-form.md); les champs des lignes utilisent le modèle [`dss.request.line`](../02-models/02-dss-request-line.md). Depuis le correctif de figeage, l'onglet « Stock à la validation » apparaît après la validation Magasin ; voir [le figeage du stock](../04-workflow/05-stock-fige-validation-magasin.md).
 
 ## 3. Assets
 

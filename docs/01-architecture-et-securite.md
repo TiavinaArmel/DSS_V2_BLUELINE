@@ -24,7 +24,7 @@ Les fichiers compilés Python (`.pyc`) présents localement ne sont pas des sour
 | Couche | Dossier ou fichier | Rôle vérifié |
 |---|---|---|
 | Métadonnées | `__manifest__.py` | Déclare la version `2.32`, les dépendances et les fichiers de données chargés. |
-| Modèles | `models/` | Définit la demande, ses lignes, les extensions Odoo et les traitements métier. |
+| Modèles | `models/` | Définit la demande, ses lignes, les extensions Odoo et les traitements métier. La surveillance du stock est décrite dans [la fiche `dss.stock.alert`](02-models/10-dss-stock-alert.md). |
 | Interface | `views/` | Déclare les vues, filtres, menus et fenêtres modales. |
 | Sécurité | `security/` | Crée cinq groupes, déclare les ACL CSV par rôle et **seize règles d'enregistrement** : dix depuis la version `2.14`, six ajoutées en `2.23`. |
 | Données | `data/` | Déclare la [séquence DSS](../data/dss_sequence.xml), les [paramètres AM-12](../data/dss_stock_alert_data.xml), les [templates workflow](../data/dss_mail_templates.xml) et [AM-12](../data/dss_stock_alert_mail.xml), ainsi que les [crons de maintenance](../data/dss_cron.xml) et le [cron horaire AM-12](../data/dss_stock_alert_cron.xml). Les réglages initiaux préservés à la mise à jour sont déclarés avec `noupdate="1"`. |

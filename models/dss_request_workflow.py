@@ -339,6 +339,10 @@ class DssRequestWorkflow(models.Model):
             if rec.state != "valide_magasin":
                 raise ValidationError("La demande doit etre en Validation Stock.")
 
+            # Stock fige AVANT tout mouvement et dans la meme transaction :
+            # la fiche gardera le stock d'avant la sortie, sans alerte.
+            rec._dss_figer_stock_validation_magasin()
+
             # Même règle qu'à la soumission : la signature du magasinier est
             # un champ de validation, donc écrite via le contexte du workflow.
             rec._dss_write_workflow({
@@ -862,6 +866,9 @@ class DssRequestWorkflow(models.Model):
         })
         # Retour à l'étape Stock : le magasinier corrige puis revalide.
         self._dss_set_state("valide_magasin")
+        # La demande est de nouveau AVANT la validation Magasin : le stock
+        # fige n'a plus de sens, on le retire et on recalcule les alertes.
+        self._dss_defiger_stock_validation_magasin()
         self.message_post(
             body=(
                 u"<b>%s</b> a retourné la demande au magasin.<br/>"
@@ -1114,6 +1121,9 @@ class DssRequestWorkflow(models.Model):
                 # pour qu'une nouvelle soumission reparte d'un circuit propre.
                 rec._dss_write_workflow({"double_validation_requise": False})
                 rec._dss_set_state("brouillon")
+                # Retour au brouillon : la demande redevient une DSS en
+                # attente. Le figeage est efface et les alertes recalculees.
+                rec._dss_defiger_stock_validation_magasin()
             else:
                 # Passage obligé par _dss_set_state() : write() refuse
                 # l'écriture directe du champ state.

@@ -208,3 +208,5 @@ Contrôle 6 : quantité 0   -> RUPTURE, nouveau courriel de rupture
   file d'envoi.
 - [Notifications du workflow](../02-models/06-dss-notifications.md) : alertes
   de rupture liées à une demande DSS, distinctes d'AM-12.
+- [Modèle `dss.stock.alert`](../02-models/10-dss-stock-alert.md) : champs,
+  niveaux, moteur `run_check()` et cron.
