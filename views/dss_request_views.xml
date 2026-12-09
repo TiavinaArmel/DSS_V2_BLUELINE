@@ -301,6 +301,9 @@
                                     decoration-danger="manque_enreg > 0 and not stock_fige">
                                     <field name="product_id"
                                         context="{'dss_location_id': parent.location_id}" />
+                                    <field name="tracking" invisible="1" />
+                                    <field name="lot_id"
+                                        attrs="{'invisible': ['|', ('tracking', '!=', 'serial'), ('is_retour_materiel', '=', True)]}" />
                                     <field name="stock_fige" invisible="1" />
                                     <field name="qty_dispo" readonly="1"
                                         attrs="{'invisible': [('stock_fige', '=', True)]}" />

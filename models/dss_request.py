@@ -521,6 +521,13 @@ class DssRequest(models.Model):
         for line in self.line_ids:
             line._compute_qty_standard()
 
+    @api.onchange("location_id")
+    def _onchange_location_id_lot_id(self):
+        """Vide les lots absents du nouvel emplacement source."""
+        for line in self.line_ids:
+            if line.lot_id and not line._dss_lot_est_disponible(line.lot_id):
+                line.lot_id = False
+
     # ------------------------------------------------------------------
     # AM-04 : ALERTE STOCK INSUFFISANT ET SUIVI DU RELIQUAT
     # ------------------------------------------------------------------

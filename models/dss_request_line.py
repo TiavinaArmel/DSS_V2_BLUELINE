@@ -39,6 +39,19 @@ class DssRequestLine(
     # champ de relation product_id qui se réfère à un article, dans le modèle
     # standard d'Odoo pour les articles/produits
     product_id = fields.Many2one("product.product", string="Article", required=True)
+    # Suivi de l'article : pilote l'affichage du numero de serie.
+    tracking = fields.Selection(
+        related="product_id.tracking",
+        string="Suivi",
+        readonly=True,
+    )
+    # Numero de serie exact a sortir. Une ligne = une unite.
+    lot_id = fields.Many2one(
+        "stock.production.lot",
+        string=u"Numéro de série",
+        copy=False,
+        ondelete="restrict",
+    )
 
     # champ de type décimal CALCULÉ (compute=...) : sa valeur n'est pas saisie
     # à la main par l'utilisateur mais calculée automatiquement par la méthode
@@ -310,6 +323,54 @@ class DssRequestLine(
                 self.request_id.type_intervention == "retour_materiel"
             )
 
+    def _dss_lots_disponibles(self):
+        """Lots du produit presents dans l'emplacement source, non reserves."""
+        self.ensure_one()
+        if (
+            not self.product_id
+            or self.product_id.tracking != "serial"
+            or not self.request_id.location_id
+        ):
+            return self.env["stock.production.lot"]
+        quants = self.env["stock.quant"].sudo().search(
+            [
+                ("product_id", "=", self.product_id.id),
+                ("location_id", "=", self.request_id.location_id.id),
+                ("lot_id", "!=", False),
+                ("qty", ">", 0),
+                ("reservation_id", "=", False),
+            ]
+        )
+        return quants.mapped("lot_id")
+
+    def _dss_lot_est_disponible(self, lot):
+        """Vrai si le lot est encore disponible dans l'emplacement source."""
+        self.ensure_one()
+        if not lot:
+            return False
+        return lot.id in self._dss_lots_disponibles().ids
+
+    @api.onchange("product_id")
+    def _onchange_product_id_lot_id(self):
+        """Vide un lot incompatible et force une unite pour un serial."""
+        if self.lot_id and (
+            not self.product_id or self.lot_id.product_id != self.product_id
+        ):
+            self.lot_id = False
+        if not self.product_id or self.product_id.tracking != "serial":
+            self.lot_id = False
+            return {"domain": {"lot_id": [("id", "in", [])]}}
+        if (
+            not self.is_retour_complement
+            and self.request_id
+            and self.request_id._dss_sortie_consomme_stock()
+        ):
+            self.qty_demandee = 1.0
+        lots = self._dss_lots_disponibles()
+        if self.lot_id and self.lot_id.id not in lots.ids:
+            self.lot_id = False
+        return {"domain": {"lot_id": [("id", "in", lots.ids)]}}
+
     # ------------------------------------------------------------------
     # PROTECTION DU RETOUR BASCULEMENT
     # Les attrs des vues rendent les champs lisibles ou modifiables, mais un
@@ -552,3 +613,88 @@ class DssRequestLine(
                             value,
                         )
                     )
+
+    @api.constrains("product_id", "qty_demandee")
+    def _check_serial_quantity_is_one(self):
+        """Un article suivi par numero de serie se sort par unite."""
+        for line in self:
+            if (
+                not line.product_id
+                or line.product_id.tracking != "serial"
+                or line.is_retour_complement
+                or not line.request_id
+                or not line.request_id._dss_sortie_consomme_stock()
+            ):
+                continue
+            if float_compare(line.qty_demandee, 1.0, precision_digits=2) != 0:
+                raise ValidationError(
+                    u"L'article %s est suivi par numéro de série : la ligne "
+                    u"doit demander exactement 1 unité (numéro %s, DSS %s)."
+                    % (
+                        line.product_id.name,
+                        line.lot_id.name or u"sans numéro",
+                        line.request_id.name or u"sans référence",
+                    )
+                )
+
+    @api.constrains("product_id", "lot_id")
+    def _check_lot_matches_product(self):
+        """Le numero de serie doit appartenir a l'article de la ligne."""
+        for line in self:
+            if line.lot_id and line.lot_id.product_id != line.product_id:
+                raise ValidationError(
+                    u"Le numéro de série %s appartient à l'article %s, "
+                    u"pas à l'article %s (DSS %s)."
+                    % (
+                        line.lot_id.name,
+                        line.lot_id.product_id.name or u"sans article",
+                        line.product_id.name or u"sans article",
+                        line.request_id.name or u"sans référence",
+                    )
+                )
+
+    @api.constrains("product_id", "lot_id")
+    def _check_lot_requires_serial_tracking(self):
+        """Un numero de serie est interdit sur un article non suivi."""
+        for line in self:
+            if line.lot_id and (
+                not line.product_id or line.product_id.tracking != "serial"
+            ):
+                raise ValidationError(
+                    u"Le numéro de série %s ne peut pas être renseigné pour "
+                    u"l'article %s, qui n'est pas suivi par numéro de série "
+                    u"(DSS %s)."
+                    % (
+                        line.lot_id.name,
+                        line.product_id.name or u"sans article",
+                        line.request_id.name or u"sans référence",
+                    )
+                )
+
+    @api.constrains("lot_id", "request_id")
+    def _check_lot_is_unique_on_open_request(self):
+        """Un numero ne peut figurer que sur une seule DSS ouverte."""
+        for line in self:
+            if not line.lot_id or not line.request_id:
+                continue
+            if line.request_id.state in ("rejete", "cloture"):
+                continue
+            autre = self.sudo().search(
+                [
+                    ("lot_id", "=", line.lot_id.id),
+                    ("id", "!=", line.id),
+                    ("request_id.state", "not in", ("rejete", "cloture")),
+                ],
+                limit=1,
+            )
+            if autre:
+                raise ValidationError(
+                    u"Le numéro de série %s est déjà utilisé sur la DSS %s "
+                    u"(article %s). Un numéro ne peut figurer que sur une "
+                    u"seule DSS ouverte."
+                    % (
+                        line.lot_id.name,
+                        autre.request_id.name or u"sans référence",
+                        line.product_id.name or u"sans article",
+                    )
+                )
