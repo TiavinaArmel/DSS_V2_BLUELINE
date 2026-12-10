@@ -295,7 +295,7 @@ Le manque de stock n'est plus seulement visible dans le bandeau : le magasin re�
 | Mise à jour et cron | `-u dss_v2` a terminé avec `Modules loaded.`. Exécution manuelle sous le super-utilisateur : `{'bas': 5, 'rupture': 8, 'mails': 2}`. Les deux mails AM-12 ont été envoyés (`sent`); la file traitée est vide et aucune exception mail n’est restée. | `__manifest__.py`, `data/dss_stock_alert_cron.xml` |
 | Vérifications | Vues chargées par l’ORM; un utilisateur hors groupes n’a ni menu ni ACL de lecture; rendu Unicode vérifié avec un article et un emplacement accentués. La suite lancée a exécuté 29 tests, dont 7 échecs et 6 erreurs : elle n’est donc pas verte. | `views/dss_stock_alert_views.xml`, `models/dss_stock_alert.py` |
 
-Le manifeste est en version `2.32`. Les notifications AM-04 restent en place; la suite de régression des courriels doit être réexaminée avant de la déclarer validée. La fiche du modèle est dans [10-dss-stock-alert.md](02-models/10-dss-stock-alert.md).
+Le manifeste est en version `2.33` depuis AM-03. Les notifications AM-04 restent en place; la suite de régression des courriels doit être réexaminée avant de la déclarer validée. La fiche du modèle est dans [10-dss-stock-alert.md](02-models/10-dss-stock-alert.md).
 
 ## 10. Points ouverts après la 2.29
 - Mesurer le filtre `stock_suffisant` par `EXPLAIN` sur une base de production (usage attendu de l'index de `stock_quant.location_id`).
@@ -303,5 +303,27 @@ Le manifeste est en version `2.32`. Les notifications AM-04 restent en place; la
 - La tâche planifiée n'alerte qu'une fois par reliquat (`notifie_stock`) : un second réapprovisionnement partiel n'émet pas de nouvelle alerte.
 - Confirmer dans une instance réelle que `_rafraichir_alerte_stock()` ne se rappelle pas (clé `dss_alerte_stock_refresh`) et que le formulaire s'ouvre : le bandeau ne réutilise plus `line_ids`.
 - Confirmer la réception du courriel de soumission du reliquat par le Chef DSS, y compris lorsque le service a été rattaché après la création.
+
+## 11. AM-03 — numéros de série (version 2.33)
+
+AM-03 est terminé et commité (`54c6cd6`, `c8a5e25`, puis le bloc 3). Le
+manifeste est passé en `2.33` avec ce lot.
+
+| Point | État |
+|---|---|
+| Champs `tracking` et `lot_id` sur `dss.request.line` | Terminé |
+| Filtrage des numéros par emplacement source | Terminé |
+| Quatre contraintes serveur | Terminé |
+| Contrôle des numéros à la validation Magasin et à la validation finale | Terminé |
+| `restrict_lot_id` et `pack_lot_ids` sur les mouvements | Terminé |
+| Disponibilité par numéro dans `qty_dispo`, `stock_suffisant` et le filtre SQL | Terminé |
+| Scission d'une ligne à numéro indisponible | Terminé |
+| Cinq ACL de lecture sur `stock.production.lot` | Terminé |
+| Tests déplacés en post-installation | Terminé ; suite exécutable, pas verte (24 erreurs, 14 échecs hors AM-03) |
+
+Non vérifié : validations simultanées sur le même numéro (verrou lu, pas
+testé à deux transactions), rendu navigateur de la liste et de la colonne,
+PDF/BL avec un numéro, absence de test automatique dédié. Documentation :
+[le guide AM-03](04-workflow/fonctionnement_am03_numeros_de_serie.md).
 
 <!-- dispatché vers : 09-maintenance/00-depannage.md, 04-workflow/00-cycle-de-vie.md, 26/11/2026 -->

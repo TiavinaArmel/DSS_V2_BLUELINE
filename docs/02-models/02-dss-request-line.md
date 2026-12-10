@@ -19,10 +19,12 @@ dss.request.line_ids (One2many) -> dss.request.line
 |---|---|---|---|
 | `request_id` | `Many2one` | Non | Demande parente; suppression en cascade. |
 | `product_id` | `Many2one(product.product)` | Non | Article; `required=True`. |
+| `tracking` | `Selection` | Non (lié) | Depuis 2.33, suivi de l'article, lié à `product_id.tracking`, lecture seule. Masqué dans la vue; pilote l'affichage de `lot_id`. |
+| `lot_id` | `Many2one(stock.production.lot)` | Non | Depuis 2.33, numéro de série exact à sortir. `copy=False`, `ondelete='restrict'`. Visible seulement pour un article `serial`, hors retour matériel. Voir [le guide AM-03](../04-workflow/fonctionnement_am03_numeros_de_serie.md). |
 | `qty_standard` | `Float` | Oui, stocké | Somme des `stock.quant.qty` de l'article dans l'emplacement exact de la demande; vaut `0.0` sans article ou sans emplacement. |
-| `qty_dispo` | `Float` | Oui, non stocké | Depuis 2.28, somme des `stock.quant.qty` de l'article dans l'emplacement source, **relue à chaque calcul** (contrairement à `qty_standard`, mémorisé à la saisie). Lecture en `sudo()` : un demandeur sans droits Inventory n'obtient pas d'`AccessError`. Depuis 2.30, le calcul est délégué à `dss.request._dss_qty_disponible()`, qui déduit sur un reliquat le stock encore promis à la DSS d'origine. |
+| `qty_dispo` | `Float` | Oui, non stocké | Depuis 2.28, somme des `stock.quant.qty` de l'article dans l'emplacement source, **relue à chaque calcul** (contrairement à `qty_standard`, mémorisé à la saisie). Lecture en `sudo()` : un demandeur sans droits Inventory n'obtient pas d'`AccessError`. Depuis 2.30, le calcul est délégué à `dss.request._dss_qty_disponible()`, qui déduit sur un reliquat le stock encore promis à la DSS d'origine. Depuis 2.33, une ligne à numéro de série vaut `1` si ce numéro est libre à l'emplacement source, sinon `0`, via `dss.request._dss_disponibilites_lignes()`. |
 | `qty_manquante` | `Float` | Oui, non stocké | Depuis 2.28, `max(0, qty_demandee - qty_dispo)`. Aucune contrainte n'interdit une quantité demandée supérieure au stock. Sur un reliquat, la valeur porte donc sur ce qui manque réellement à ce reliquat (stock diminué de la réserve de l'origine). |
-| `qty_dispo_figee` | `Float` | Non, stocké | Stock disponible de l'article dans l'emplacement source, au moment de la validation Magasin, avant la sortie. Rempli par `_dss_figer_stock_validation_magasin()`, avec la même règle que `qty_dispo` (emplacement exact, réserve du reliquat). `copy=False`. |
+| `qty_dispo_figee` | `Float` | Non, stocké | Stock disponible de l'article dans l'emplacement source, au moment de la validation Magasin, avant la sortie. Rempli par `_dss_figer_stock_validation_magasin()`, avec la même règle que `qty_dispo` (emplacement exact, réserve du reliquat). Depuis 2.33, une ligne à numéro de série fige `1` ou `0` selon la disponibilité de ce seul numéro. `copy=False`. |
 | `stock_fige` | `Boolean` | Oui, non stocké | Vrai si la demande parente a figé son stock : `date_stock_fige` renseignée ou état après la validation Magasin. Pilote le masquage de `qty_dispo` et de `manque_enreg`. |
 | `qty_dispo_figee_label` | `Char` | Oui, non stocké | Affichage de `qty_dispo_figee` : quantité formatée, ou `-` quand la demande n'a pas de date de figeage. Alimente l'onglet « Stock à la validation ». |
 | `stock_alert` | `Char` | Oui, non stocké | Depuis 2.28, « Seulement X dispo. Veuillez créer une nouvelle DSS pour le reste (Y) » lorsque `qty_manquante > 0`, vide sinon. Calculé à la lecture, plus affiché par aucune vue depuis 2.29. |
@@ -48,9 +50,12 @@ dss.request.line_ids (One2many) -> dss.request.line
 | `_compute_is_sortie_only` | `@api.depends('request_id.sens_mouvement', 'request_id.type_intervention')` | Active les règles de clôture calculée : sens `Sortie`, sens `Transfert` et `depannage`. La règle est centralisée dans `dss.request._closure_uses_complement_quantities()`. |
 | `_check_quantities_are_not_negative` | `@api.constrains('qty_demandee', 'qty_sortie', 'qty_installee', 'qty_retour')` | Refuse toute quantité négative, à la création comme à la modification, avec `float_compare(..., precision_digits=2)`. Le zéro reste autorisé pour permettre d'ajouter une ligne vide puis de la remplir. |
 | `_onchange_product_id_qty_demandee_readonly` | `@api.onchange('product_id')` | Si la ligne a une demande parente, reflète le type `retour_materiel` dans `qty_demandee_readonly`. |
+| `_onchange_product_id_lot_id` | `@api.onchange('product_id')` | Depuis 2.33, vide un numéro incompatible, force `qty_demandee = 1.0` pour une ligne qui consomme du stock, et renvoie le domaine des numéros libres. |
+| `_dss_lots_disponibles` | `@api.multi` | Numéros présents dans l'emplacement source (`qty > 0`, `reservation_id = False`), moins ceux déjà posés sur une autre DSS ni rejetée ni clôturée. |
+| `_dss_lot_est_disponible` | `@api.multi` | Vrai si le numéro figure dans `_dss_lots_disponibles()`. |
 | `_compute_stock_fige` | `@api.depends('request_id.state', 'request_id.date_stock_fige')` | Vrai si la demande a figé son stock à la validation Magasin. |
 | `_compute_qty_dispo_figee_label` | `@api.depends('qty_dispo_figee', 'request_id.state', 'request_id.date_stock_fige')` | Formate `qty_dispo_figee`, ou renvoie `-` quand la demande n'a pas de date de figeage. |
-| `_compute_qty_dispo` | `@api.depends('product_id', 'request_id.location_id', 'request_id.is_reliquat', 'request_id.dss_origine_id')` | Somme les quants de l'article dans l'emplacement source de la DSS, sans sous-emplacements; vaut `0.0` sans article, sans emplacement ou hors demande. Depuis 2.30, déduit la réserve du reliquat via `_dss_qty_disponible()`. |
+| `_compute_qty_dispo` | `@api.depends('product_id', 'request_id.location_id', 'request_id.is_reliquat', 'request_id.dss_origine_id')` | Somme les quants de l'article dans l'emplacement source de la DSS, sans sous-emplacements; vaut `0.0` sans article, sans emplacement ou hors demande. Depuis 2.30, déduit la réserve du reliquat via `_dss_qty_disponible()`. Depuis 2.33, délègue à `dss.request._dss_disponibilites_lignes()` et applique la règle du numéro (1 ou 0). |
 | `_compute_qty_manquante` | `@api.depends('qty_demandee', 'qty_dispo')` | Calcule `max(0, qty_demandee - qty_dispo)` avec `float_compare(..., precision_digits=2)`. |
 | `_compute_stock_alert` | `@api.depends('qty_manquante', 'qty_dispo')` | Rédige le message d'alerte calculé, vide sans emplacement source ou sans article. Conservé pour `action_scinder()` et l'ancien bandeau 2.28; plus affiché depuis 2.29. |
 | `create` / `write` / `unlink` | `@api.model` / `@api.multi` | Après `super()`, appellent `dss.request._rafraichir_alerte_stock()` sur la demande parente, puis renvoient le résultat du `super()`. `unlink()` lit `request_id` avant la suppression, car les lignes n'existent plus ensuite. |
@@ -82,6 +87,23 @@ Une quantité demandée supérieure au stock disponible est **enregistrée norma
 
 À la validation Magasin, `dss.request._dss_figer_stock_validation_magasin()` écrit `qty_dispo_figee` sur chaque ligne, puis remet `manque_enreg` à `0` et vide `alerte_enreg`. La ligne n'est plus comparée au stock actuel : `qty_dispo` et `manque_enreg` sont masqués et la valeur figée est consultable dans l'onglet « Stock à la validation ». Le retour au magasin et le rejet final effacent ce figeage. Voir [le figeage du stock](../04-workflow/05-stock-fige-validation-magasin.md).
 
+## 4 quater. Numéros de série (2.33)
+
+Une ligne d'article `serial` peut porter un numéro de série. Quatre contraintes
+serveur s'exécutent à chaque `create()` et `write()` :
+
+| Contrainte | Règle et message |
+|---|---|
+| `_check_serial_quantity_is_one` | Une ligne qui consomme du stock doit demander exactement `1`. |
+| `_check_lot_matches_product` | Le numéro doit appartenir à l'article de la ligne. |
+| `_check_lot_requires_serial_tracking` | Un numéro est interdit sur un article non `serial`. |
+| `_check_lot_is_unique_on_open_request` | Un numéro ne peut figurer que sur une seule DSS dont l'état n'est ni `rejete` ni `cloture`. |
+
+Aucune contrainte ne vérifie la présence du numéro en stock : ce contrôle a
+lieu à la validation Magasin. Le parcours complet, la disponibilité par
+numéro et la scission sont décrits dans
+[le guide AM-03](../04-workflow/fonctionnement_am03_numeros_de_serie.md).
+
 ## 5. Fiche de mémorisation
 
 | Repère | À retenir |
@@ -92,4 +114,5 @@ Une quantité demandée supérieure au stock disponible est **enregistrée norma
 | Signe des quantités | Aucune quantité ne peut être négative (contrainte serveur depuis 2.15). Une quantité sortie négative rendait la clôture impossible, le contrôle imposant `0 ≤ saisie ≤ quantité sortie`. |
 | Retour de matériel | `qty_retour` est la seule quantité métier; les quantités demandée, sortie et installée sont normalisées à zéro à la soumission et à la validation Stock. |
 | Stock insuffisant | `qty_dispo`, `qty_manquante` et `stock_alert` sont calculés à la lecture. Depuis 2.28, demander plus que le stock est autorisé; depuis 2.29, `manque_enreg` et `alerte_enreg` sont écrits à la sauvegarde et portent seuls la couleur et l'alerte. La quantité manquante peut être scindée en reliquat, et aucun mouvement ne dépasse le stock. |
+| Numéro de série | Depuis 2.33, `lot_id` porte le numéro exact ; une ligne vaut une unité, le numéro doit être libre à l'emplacement source et unique sur les DSS ouvertes. Le disponible d'une telle ligne vaut `1` ou `0`. |
 | Source | [`models/dss_request_line.py`](../../models/dss_request_line.py). |

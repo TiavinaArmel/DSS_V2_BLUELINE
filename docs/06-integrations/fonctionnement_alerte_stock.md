@@ -15,6 +15,10 @@ nouveau niveau d'alerte doit être signalé.
 La seconde alerte n'attend pas le cron AM-12. Elle concerne une demande
 précise; la suite de ce document explique la surveillance AM-12.
 
+AM-12 ne connaît pas les numéros de série : elle mesure la quantité de
+l'article par emplacement, tous lots confondus. AM-03 ne change ni son
+périmètre, ni son seuil, ni ses courriels.
+
 ## 2. Quand le stock est-il vérifié ?
 
 Le cron **« DSS : alertes de stock »** est activé pour s'exécuter chaque heure,

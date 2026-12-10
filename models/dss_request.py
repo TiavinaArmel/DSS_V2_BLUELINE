@@ -693,6 +693,32 @@ class DssRequest(models.Model):
                 disponible[
                     (groupe["location_id"][0], groupe["product_id"][0])
                 ] = groupe["qty"]
+        # Lignes a numero de serie : le stock total de l'article ne prouve
+        # rien. On relit en UNE requete les quants LIBRES de ces lots ; une
+        # ligne vaut alors 1 si son numero est present, sinon 0. Un numero
+        # reserve par un autre mouvement est donc traite comme absent,
+        # exactement comme a la validation Stock.
+        lots = lignes.mapped("lot_id").ids
+        disponible_lots = set()
+        if locations and lots:
+            groupes_lots = Quant.read_group(
+                [
+                    ("location_id", "in", locations),
+                    ("lot_id", "in", lots),
+                    ("qty", ">", 0),
+                    ("reservation_id", "=", False),
+                ],
+                ["qty", "location_id", "lot_id"],
+                ["location_id", "lot_id"],
+                lazy=False,
+            )
+            disponible_lots = set(
+                (groupe["location_id"][0], groupe["lot_id"][0])
+                for groupe in groupes_lots
+                if float_compare(
+                    groupe.get("qty") or 0.0, 0.0, precision_digits=2
+                ) > 0
+            )
         for rec in self:
             # Stock fige : aucune comparaison au stock actuel. La demande a
             # deja servi (ou attend la validation finale) : elle n'est plus
@@ -714,14 +740,24 @@ class DssRequest(models.Model):
             # all(...) : vrai seulement si la condition est vraie pour
             # toutes les lignes. .get(cle, 0.0) : 0.0 par defaut si
             # l'article n'a aucun quant.
+            # Meme regle que qty_dispo : le numero de serie s'il est
+            # renseigne (1 ou 0, sans reserve de reliquat), sinon le stock
+            # total de l'article diminue de la reserve du reliquat.
+            def dispo_ligne(line):
+                if line.lot_id:
+                    return (
+                        1.0
+                        if (rec.location_id.id, line.lot_id.id)
+                        in disponible_lots
+                        else 0.0
+                    )
+                return disponible.get(
+                    (rec.location_id.id, line.product_id.id), 0.0
+                ) - reserve.get(line.product_id.id, 0.0)
+
             rec.stock_suffisant = all(
                 float_compare(
-                    disponible.get(
-                        (rec.location_id.id, line.product_id.id), 0.0
-                    )
-                    - reserve.get(line.product_id.id, 0.0),
-                    line.qty_demandee,
-                    precision_digits=2,
+                    dispo_ligne(line), line.qty_demandee, precision_digits=2
                 )
                 >= 0
                 for line in rec.line_ids
@@ -799,6 +835,11 @@ class DssRequest(models.Model):
             "'%s'" % valeur
             for valeur in self._DSS_STATES_APRES_VALIDATION_MAGASIN
         )
+        # Une ligne a numero de serie manque quand son quant libre n'existe
+        # pas (ou quand elle demande plus d'une unite). Le stock total de
+        # l'article et la reserve du reliquat ne la concernent pas : c'est
+        # la meme regle que _dss_disponibilites_lignes() et que le champ
+        # calcule. Les autres lignes gardent la comparaison au stock total.
         manque = """
                    SELECT 1
                      FROM {line} l
@@ -809,10 +850,23 @@ class DssRequest(models.Model):
                        ON rs.reliquat_id = r.id
                       AND rs.product_id = l.product_id
                     WHERE l.request_id = r.id
-                      AND ROUND(COALESCE(qd.qty, 0)::numeric, 2)
-                        - ROUND(COALESCE(rs.qty, 0)::numeric, 2)
-                        < ROUND(COALESCE(l.qty_demandee, 0)::numeric, 2)""".format(
-            line=line_table
+                      AND (
+                           (l.lot_id IS NOT NULL
+                            AND (ROUND(COALESCE(l.qty_demandee, 0)::numeric, 2) > 1
+                                 OR NOT EXISTS (
+                                     SELECT 1
+                                       FROM {quant} ql
+                                      WHERE ql.location_id = r.location_id
+                                        AND ql.lot_id = l.lot_id
+                                        AND ql.qty > 0
+                                        AND ql.reservation_id IS NULL)))
+                           OR
+                           (l.lot_id IS NULL
+                            AND ROUND(COALESCE(qd.qty, 0)::numeric, 2)
+                              - ROUND(COALESCE(rs.qty, 0)::numeric, 2)
+                              < ROUND(COALESCE(l.qty_demandee, 0)::numeric, 2))
+                      )""".format(
+            line=line_table, quant=quant_table
         )
         # EXISTS sur les lignes : une DSS sans aucune ligne n'est PAS
         # « suffisante ». Les deux branches sont l'exacte negation l'une de
@@ -960,11 +1014,13 @@ class DssRequest(models.Model):
             # Articles dont le stock manque : envoyes au magasin dans le
             # courriel de rupture, apres les ecritures ci-dessous.
             ruptures = []
+            # Une seule lecture groupee pour toutes les lignes, meme regle
+            # que qty_dispo : numero de serie present et libre (1 ou 0), ou
+            # stock total de l'article. Le calcul est relu en direct : il
+            # couvre aussi le changement d'emplacement de la DSS.
+            disponibles = request._dss_disponibilites_lignes(lines)
             for line in lines:
-                # Meme calcul que qty_dispo (quants relus en sudo(),
-                # emplacement exact), mais relu en direct : l'appel couvre
-                # aussi le changement d'emplacement de la DSS.
-                dispo = request._dss_qty_disponible(line.product_id)
+                dispo = disponibles.get(line.id, 0.0)
                 manque = line.qty_demandee - dispo
                 # Meme tolerance d'arrondi que _compute_qty_manquante. Sans
                 # emplacement source ou sans article, aucune disponibilite
@@ -986,8 +1042,13 @@ class DssRequest(models.Model):
                     # etre servi tout de suite. A disponible nul, l'origine
                     # serait vide : action_scinder() refuse, et un reliquat
                     # qui attend son reapprovisionnement ne doit pas afficher
-                    # un bouton inutilisable.
-                    if float_compare(dispo, 0.0, precision_digits=2) > 0:
+                    # un bouton inutilisable. Exception : une ligne a numero
+                    # de serie disparu part EN ENTIER dans le reliquat, meme
+                    # a disponible nul, pour liberer son numero.
+                    if (
+                        float_compare(dispo, 0.0, precision_digits=2) > 0
+                        or line.lot_id
+                    ):
                         a_scinder = True
                     resumes.append(
                         u"%s : %s"

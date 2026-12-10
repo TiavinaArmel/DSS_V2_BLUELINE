@@ -10,7 +10,7 @@
 | `stock.location` (double validation) | Indicateur `double_validation_requise`, modifiable par l'administrateur seulement ; aucun effet sur les mouvements à ce stade. |
 | `stock.picking.type` | Type de picking recherché par code. |
 | `stock.picking` | En-tête du transfert créé. |
-| `stock.move` | Mouvement associé à chaque ligne traitée. |
+| `stock.move` | Mouvement associé à chaque ligne traitée. Depuis 2.33, une ligne d'article `serial` porte `restrict_lot_id` (hors complément de retour) ; les lots sont reportés sur `pack_operation_ids` avant `action_done()`. |
 
 ## 2. Types de picking dans le workflow principal
 

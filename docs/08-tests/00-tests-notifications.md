@@ -143,9 +143,30 @@ Le test de validation Stock neutralise uniquement la génération PDF, car `wkht
 |---|---|
 | `-u dss_v2 --stop-after-init` | Code retour 0, aucune `ERROR`/`CRITICAL` au journal, 37 modules chargés. |
 | Vérification à comptes réels (aucun superutilisateur), script hors dépôt, transaction annulée | 43 contrôles, 43 réussis, 0 échec. |
-| Suite `--test-enable` | **Bloquée** : tous les `setUp` échouent sur `IntegrityError: null value in column "purchase_warn"` (`res.partner`) / `"purchase_line_warn"` (`product.template`). |
-| Cause | `dss_v2` est chargé en 33/37 et exécute ses tests avant `purchase` (37/37) : les colonnes NOT NULL laissées par `purchase` n'ont pas de champ ORM correspondant. |
-| À faire | Migration de schéma de la base (non appliquée), puis rejouer la suite dans une base où `purchase` est chargé avant `dss_v2`. |
+| Suite `--test-enable` | **Exécutable depuis 2.33** : les effets de bord ne viennent pas de la suite mais de son horaire. Les classes de test portent `at_install = False` et `post_install = True`; elles s'exécutent une seule fois, après le chargement de tous les modules. |
+| Cause de l'ancien blocage | `dss_v2` était chargé en 33/37 et exécutait ses tests avant `purchase` (37/37) : les colonnes NOT NULL `purchase_warn` (`res.partner`) et `purchase_line_warn` (`product.template`) n'avaient pas de champ ORM correspondant. Aucune migration de schéma n'a été nécessaire. |
+| Résultat courant | 155 tests, 0 erreur `purchase_warn`, mais 24 erreurs et 14 échecs sur d'autres sujets (service, délégation, clôture, courriels). La suite n'est pas verte. |
+
+## 2 septies. Numéros de série (version 2.33)
+
+Aucun test automatique ne couvre AM-03. Les scénarios ci-dessous ont été
+vérifiés en shell Odoo, dans une transaction annulée à la fin :
+
+| Scénario | Résultat |
+|---|---|
+| Numéro libre dans l'emplacement source | `qty_dispo = 1.0`, `stock_suffisant = True`, aucune alerte, filtre SQL identique. |
+| Numéro retiré du stock, puis sauvegarde | `stock_suffisant = False`, `manque_enreg = 1.0`, alerte écrite, `a_scinder = True`. |
+| Numéro seulement réservé (`reservation_id` renseigné) | Même résultat que le retrait. |
+| Scission avec un numéro absent | Reliquat d'une ligne, `lot_id` vide, quantité `1` ; origine vide ; message citant le numéro et l'article. |
+| Reliquat avec un numéro, validation Stock | Quant `1.0 → 0.0`, `restrict_lot_id` renseigné, `qty_dispo_figee = 1.0`, état `approuve`. |
+| Article sans numéro | Disponibilité `3.0`, aucune alerte, comportement inchangé. |
+| DSS déjà validée | Aucune alerte réécrite (figement). |
+| Figeage groupé | Numéro libre : `1.0` ; article simple : `3.0`. |
+| ACL par groupe | Les cinq groupes DSS lisent un numéro sans `stock.group_stock_user`. |
+
+Non vérifié : validations simultanées sur le même numéro (le verrou `FOR
+UPDATE` est lu dans le code, pas testé à deux transactions), rendu navigateur
+du menu déroulant et de la colonne, PDF/BL avec un numéro.
 
 ## 3. Mode opératoire d'exécution
 

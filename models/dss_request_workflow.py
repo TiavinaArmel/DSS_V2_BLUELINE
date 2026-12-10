@@ -517,7 +517,14 @@ class DssRequestWorkflow(models.Model):
         for line in self.line_ids:
             if not line.product_id:
                 continue
-            disponible = self.sudo()._dss_qty_disponible(line.product_id)
+            if line.lot_id and line.product_id.tracking == "serial":
+                # Numero de serie : seule compte la presence de CE numero,
+                # libre, dans l'emplacement source. Un numero retire ou
+                # reserve par un autre mouvement laisse donc la ligne non
+                # servie, meme si l'article a du stock par ailleurs.
+                disponible = self.sudo()._dss_qty_disponible_lot(line)
+            else:
+                disponible = self.sudo()._dss_qty_disponible(line.product_id)
             demandee = line.qty_demandee
             # reste = ce qui ne peut pas etre servi maintenant : c'est la
             # quantite qui part dans la nouvelle DSS.
@@ -541,6 +548,10 @@ class DssRequestWorkflow(models.Model):
                     "demandee": demandee,
                     "servie": servie,
                     "reste": reste,
+                    # Numero et article fixes ici : la ligne peut etre
+                    # supprimee plus bas (disponible nul).
+                    "lot": line.lot_id.name or u"",
+                    "serie": bool(line.lot_id),
                 }
             )
         if not details:
@@ -550,10 +561,14 @@ class DssRequestWorkflow(models.Model):
             )
         # Toutes les lignes au disponible nul : la DSS d'origine serait
         # vide. On refuse AVANT toute ecriture, donc rien n'est cree.
+        # Exception : une ligne a numero de serie dont le numero n'est plus
+        # libre part en entier dans le reliquat, meme si l'origine devient
+        # vide, sinon le demandeur ne peut pas choisir un autre numero.
         if not any(
             float_compare(item["servie"], 0.0, precision_digits=2) > 0
             for item in details
-        ):
+            if not item["serie"]
+        ) and not any(item["serie"] for item in details):
             raise ValidationError(
                 u"Aucun stock disponible pour les lignes en manque : la DSS "
                 u"d'origine serait vide. Réapprovisionnez le stock, puis "
@@ -586,6 +601,10 @@ class DssRequestWorkflow(models.Model):
                     {
                         "product_id": item["product_id"],
                         "qty_demandee": item["reste"],
+                        # Le numero de serie n'est PAS recopie : il n'est
+                        # plus disponible. Le demandeur en choisit un autre
+                        # sur le reliquat, parmi ceux encore presents.
+                        "lot_id": False,
                         # Quantite initialement demandee, conservee pour le
                         # message du chatter.
                         "qty_demandee_origine": item["demandee"],
@@ -665,13 +684,28 @@ class DssRequestWorkflow(models.Model):
             )
             for item in details
         )
+        # Numeros retires : cites separement, avec leur article, pour que
+        # l'historique de la DSS d'origine montre quel numero a ete perdu.
+        numeros_retires = [
+            u"%s (article %s)"
+            % (html_escape(item["lot"]), html_escape(item["nom"]))
+            for item in details
+            if item["lot"]
+        ]
+        texte_numeros = (
+            u"<br/><b>Numéros de série retirés :</b> %s. "
+            u"Ils sont à choisir à nouveau sur le reliquat."
+            % u", ".join(numeros_retires)
+            if numeros_retires
+            else u""
+        )
         self.message_post(
             body=(
                 u"<b>Cette DSS a été scindée faute de stock suffisant.</b>"
-                u"<br/>Articles scindés :<br/>%s<br/>"
+                u"<br/>Articles scindés :<br/>%s%s<br/>"
                 u"Reste dans la DSS %s."
             )
-            % (detail, lien_reliquat),
+            % (detail, texte_numeros, lien_reliquat),
             subtype="mail.mt_note",
         )
         reliquat.message_post(

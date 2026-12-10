@@ -6,7 +6,7 @@
 |---|---|---|---|
 | `action_soumettre` | Aucun contrôle d'état explicite | `valide_chef`, ou `valide_magasin` pour le Chef demandeur | Valide les champs requis et les lignes, rattache le service d'un brouillon hérité (`_dss_service_for_user()`), renseigne demandeur/date, poste un message et prépare une notification. Si `can_auto_valider_chef` est vrai, enchaîne `_dss_valider_par_chef_demandeur()` : signature Chef, date, `auto_validee_chef` et courriel `chef_auto_validation` vers le groupe Magasin. |
 | `action_valider_chef` | Exige `valide_chef` et l'utilisateur doit être le Chef DSS configuré sur le service (ou son suppléant actif), sans délégation active dont il est le titulaire ; filet : si `can_auto_valider_chef` est vrai, bascule directement sur `_dss_valider_par_chef_demandeur()` | `valide_magasin` | Enregistre signataire/date Chef, poste un message et prépare une notification. Le filet termine une demande du Chef restée bloquée en `valide_chef` avant les contrôles de séparation des tâches. |
-| `action_valider_magasin` | Exige `valide_magasin` et le groupe Magasin | `approuve`, ou `attente_retour` pour un Basculement | Autres types : routeur stock inchangé. Basculement : remet le retour anticipé à zéro, crée uniquement la sortie et génère le BL initial sans notification de clôture immédiate. |
+| `action_valider_magasin` | Exige `valide_magasin` et le groupe Magasin | `approuve`, ou `attente_retour` pour un Basculement | Autres types : routeur stock inchangé. Basculement : remet le retour anticipé à zéro, crée uniquement la sortie et génère le BL initial sans notification de clôture immédiate. Depuis 2.33, contrôle les numéros de série avant le figeage puis après la préparation des quantités (voir § 2 quinquies). |
 | `action_initier_retour` | Basculement à `attente_retour` ou `saisie_retour`, groupe Magasin | `saisie_retour` à la première initiation | Ouvre la vue dédiée; un nouvel appel rouvre la saisie sans transition ni message supplémentaire. |
 | `action_confirmer_retour` | Basculement à `saisie_retour`, groupe Magasin | `retour_effectue` | Exige un retour positif, plafonne les lignes initiales à `qty_sortie`, autorise les suppléments sans plafond, crée le picking entrant et enregistre son lien, l'acteur et la date. |
 | `action_cloturer_basculement` | Basculement à `retour_effectue`, groupe Magasin et picking `done` | `cloture` | Clôture sans wizard du demandeur ou du Chef, puis réutilise la notification de clôture. |
@@ -15,7 +15,7 @@
 | `action_renvoyer_demandeur` | Exige l'état `rejete` et l'acteur reconnu par `_dss_role_actor("chef_service", check_separation=False)` : Chef assigné ou suppléant actif, titulaire en délégation refusé (2.27) | `brouillon` | Réinitialise écart, motif de rejet, signatures des étapes précédentes et `validation_chef_pour_id`, poste le nom du demandeur (et le titulaire remplacé en suppléance) et prépare un courriel de renvoi. |
 | `action_auto_valider_chef` | Exige `brouillon`, au moins une ligne, et (hors superutilisateur) utilisateur = demandeur = Chef du service, groupe Chef, hors délégation active (2.27) | `valide_magasin` | Chemin d'auto-validation (assistant) : contrôles d'identité puis `_dss_valider_par_chef_demandeur()`. |
 | `_dss_valider_par_chef_demandeur` | Appelée après contrôle d'identité par l'assistant, la soumission du Chef ou le filet de `action_valider_chef` | `valide_magasin` | Transition unique d'auto-validation : renseigne `signataire_chef_id`, `date_validation_chef`, `auto_validee_chef`, poste le message « a créé et validé sa propre demande » et émet le courriel `chef_auto_validation` vers le groupe Magasin. |
-| `action_scinder` | Exige `brouillon`, `valide_chef` ou `valide_magasin`; refuse `retour_materiel`; acteur = demandeur, groupe Chef ou groupe Magasin (hors superutilisateur) | `valide_chef` pour le reliquat; pour l'origine : `valide_chef` si elle était en `brouillon` (soumission normale), sinon inchangé | Depuis 2.29 : relit le stock en direct au clic, crée le reliquat en Validation Chef (`dss_origine_id`, `is_reliquat`), ramène ou déplace les lignes d'origine au disponible réel, avance l'origine par le chemin normal, envoie le courriel de soumission du reliquat, trace les deux chats et ouvre la nouvelle DSS. |
+| `action_scinder` | Exige `brouillon`, `valide_chef` ou `valide_magasin`; refuse `retour_materiel`; acteur = demandeur, groupe Chef ou groupe Magasin (hors superutilisateur) | `valide_chef` pour le reliquat; pour l'origine : `valide_chef` si elle était en `brouillon` (soumission normale), sinon inchangé | Depuis 2.29 : relit le stock en direct au clic, crée le reliquat en Validation Chef (`dss_origine_id`, `is_reliquat`), ramène ou déplace les lignes d'origine au disponible réel, avance l'origine par le chemin normal, envoie le courriel de soumission du reliquat, trace les deux chats et ouvre la nouvelle DSS. Depuis 2.33, une ligne à numéro de série indisponible part en entier dans le reliquat avec `lot_id` vidé. |
 
 Les actions métier et leur ordre réel sont implémentés dans [`dss_request_workflow.py`](../../models/dss_request_workflow.py). Les contrôles d'accès visuels et les contrôles serveur ne sont pas équivalents.
 
@@ -72,6 +72,17 @@ Aucune logique de flux n'a été ajoutée à cette étape : ni bouton, ni transi
 | Rafraîchissement | Après toutes les écritures, `_rafraichir_alerte_stock()` est relancé sur les deux DSS : `a_scinder`, `manque_enreg`, `alerte_enreg` et `resume_alerte` reflètent l'état réel. |
 
 Le demandeur et le service du reliquat restent ceux de la demande d'origine : `create()` est appelé en `sudo()` avec le contexte `dss_user_id`, sans ouvrir la modification du demandeur à un non-administrateur.
+
+## 2 quinquies. Numéros de série (version 2.33)
+
+`action_valider_magasin()` appelle `_dss_verifier_series_avant_validation()`
+avant `_dss_figer_stock_validation_magasin()`, puis de nouveau avec
+`verifier_sortie=True` après `_prepare_quantities_before_stock_validation()`.
+`action_valider_validation_finale()` refait ce contrôle avant le mouvement.
+`action_scinder()` relit un numéro avec `_dss_qty_disponible_lot()` : une ligne
+dont le numéro n'est plus libre part en entier dans le reliquat avec
+`lot_id = False`, et le message de l'origine cite le numéro retiré. Voir
+[le guide AM-03](../04-workflow/fonctionnement_am03_numeros_de_serie.md).
 
 ## 3. Traçabilité
 

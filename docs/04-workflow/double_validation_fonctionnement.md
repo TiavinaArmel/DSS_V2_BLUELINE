@@ -105,6 +105,11 @@ Dans `attente_validation_finale`, le Chef Magasin dispose de deux actions :
 | **Validation Finale** | Le serveur vérifie l'état, le marqueur, le rôle et la séparation des tâches. Il enregistre l'acteur, génère les mouvements et le bon de livraison, puis passe à `approuve` (ou `attente_retour` pour un Basculement). |
 | **Retourner au Magasin** | Un assistant demande un motif obligatoire. Le motif et le nombre de retours sont conservés; l'état revient à `valide_magasin` pour correction et nouvelle validation. |
 
+Depuis 2.33, **Validation Finale** appelle d'abord
+`_dss_verifier_series_avant_validation(verifier_sortie=True)` : un numéro de
+série devenu absent ou réservé entre-temps bloque la validation avant tout
+mouvement, et le Chef Magasin laisse la demande en attente.
+
 Le Chef Magasin ne choisit pas les quantités à la place du Magasinier. Les
 quantités préparées sont verrouillées durant l'attente de validation finale.
 Après le retour, le Magasinier les corrige si nécessaire.

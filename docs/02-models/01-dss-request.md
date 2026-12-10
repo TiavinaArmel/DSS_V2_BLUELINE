@@ -62,15 +62,19 @@ Les champs métiers de soumission ne portent pas `required=True` dans le modèle
 | `_default_service_demandeur` | `@api.model` | Préremplit le service de l'utilisateur courant via `_dss_service_for_user()`, s'il en a un. |
 | `write` | `@api.multi` | Réserve la modification du service au superuser/administrateur, trace les changements après soumission et refuse toute écriture hors brouillon (verrou d'état, voir § 5 ter). |
 | `_onchange_location_id_qty_standard` | `@api.onchange('location_id')` | Recalcule la disponibilité des articles pour l'emplacement sélectionné. |
+| `_onchange_location_id_lot_id` | `@api.onchange('location_id')` | Depuis 2.33, vide les numéros de série absents du nouvel emplacement source. |
 | `_dss_format_quantite` | `@api.model` | Formate une quantité sans décimale inutile (`64.0` devient `64`) pour les messages d'alerte et la scission. |
 | `_dss_lignes_en_manque` | `@api.multi` | Retourne les lignes dont `qty_manquante > 0` (calculée à la lecture). Utilisée par la tâche planifiée; `action_scinder()` relit désormais le stock ligne par ligne. |
 | `_dss_qty_attendue_origine` | `@api.multi` | Depuis 2.30, quantité que la DSS d'origine (et toute sa chaîne) doit encore sortir, par article, tant qu'elle n'a pas validé sa sortie (`brouillon`, `valide_chef`, `valide_magasin`), qu'elle consomme du stock et qu'elle porte sur le même emplacement. Sert de réserve à `_dss_qty_disponible()`, `_compute_stock_suffisant()` et au filtre `_search_stock_suffisant()`. |
-| `_compute_stock_suffisant` | `@api.depends('line_ids.qty_dispo', 'line_ids.qty_demandee', ...)` | Agrège les quants en **une** requête `read_group` pour tout le recordset, puis compare chaque ligne. Aucune requête par ligne dans la liste. |
-| `_search_stock_suffisant` | `@api.model` | Rend `stock_suffisant` filtrable par une requête SQL unique (voir § 5 quinquies). |
+| `_compute_stock_suffisant` | `@api.depends('line_ids.qty_dispo', 'line_ids.qty_demandee', ...)` | Agrège les quants en **une** requête `read_group` pour tout le recordset, puis compare chaque ligne. Aucune requête par ligne dans la liste. Depuis 2.33, une ligne à `lot_id` compare `1` ou `0` (quant libre par lot) au lieu du stock total. |
+| `_search_stock_suffisant` | `@api.model` | Rend `stock_suffisant` filtrable par une requête SQL unique (voir § 5 quinquies). Depuis 2.33, la branche des lignes à `lot_id` teste l'existence d'un quant libre par lot. |
 | `_compute_stock_alert` | `@api.depends('line_ids.stock_alert', ...)` | Concatène les alertes calculées de lignes; plus utilisé par aucune vue depuis 2.29. |
 | `_rafraichir_alerte_stock` | `@api.multi` | Écrit `manque_enreg` et `alerte_enreg` des lignes, puis `a_scinder` et `resume_alerte` de la demande, en `sudo()` et sous la clé de contexte `dss_alerte_stock_refresh`. Appelée à la fin de `create()` et `write()` de `dss.request`, à la fin de `create()`, `write()` et `unlink()` de `dss.request.line`, et par `action_scinder()`. Depuis 2.31, elle appelle aussi `_dss_notify_rupture_stock()` quand une demande engagée manque de stock. |
 
 Les méthodes de transition sont documentées dans [le workflow](03-dss-request-workflow.md).
+Le circuit des numéros de série (champs de ligne, contrôles, mouvement et
+scission) est décrit dans
+[le guide AM-03](../04-workflow/fonctionnement_am03_numeros_de_serie.md).
 
 La validation Stock utilise `is_qty_modified` pour distinguer une validation directe d'une validation confirmée par le wizard de quantités. En validation directe, `qty_sortie` reprend `qty_demandee` et `qty_retour` est remis à zéro.
 

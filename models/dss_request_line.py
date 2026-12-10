@@ -220,27 +220,28 @@ class DssRequestLine(
 
     @api.depends(
         "product_id",
+        "lot_id",
         "request_id.location_id",
         "request_id.is_reliquat",
         "request_id.dss_origine_id",
     )
     def _compute_qty_dispo(self):
-        """Somme des quants du produit dans l'emplacement source de la DSS.
+        """Disponibilité réelle de la ligne dans l'emplacement source.
 
-        Le calcul est delegue a dss.request._dss_qty_disponible() : meme regle
-        que l'alerte ecrite et que le plafond des sorties. Sur un reliquat,
-        cette methode deduit le stock deja promis a la DSS d'origine, si bien
-        que qty_manquante (et donc l'alerte) porte sur ce qui manque VRAIMENT
-        au reliquat.
+        Le calcul est delegue a dss.request._dss_disponibilites_lignes() :
+        une ligne a numero de serie vaut 1 si CE numero est present et libre
+        a la source, sinon 0 (jamais le stock total de l'article) ; une ligne
+        sans numero garde le stock total de l'article, moins la reserve d'un
+        reliquat. Les quants sont lus une seule fois, par groupes.
         """
-        for line in self:
-            # Sans emplacement source ni article, il n'y a rien a compter.
-            if not line.request_id or not line.product_id:
-                line.qty_dispo = 0.0
-                continue
-            line.qty_dispo = line.request_id._dss_qty_disponible(
-                line.product_id
-            )
+        for request in self.mapped("request_id"):
+            lignes = self.filtered(lambda l: l.request_id == request)
+            dispos = request._dss_disponibilites_lignes(lignes)
+            for line in lignes:
+                line.qty_dispo = dispos.get(line.id, 0.0)
+        # Ligne non rattachee (saisie en cours) : rien a compter.
+        for line in self.filtered(lambda l: not l.request_id or not l.product_id):
+            line.qty_dispo = 0.0
 
     @api.depends("qty_demandee", "qty_dispo")
     def _compute_qty_manquante(self):

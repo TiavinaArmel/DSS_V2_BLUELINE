@@ -34,10 +34,13 @@ Sources : [`models/dss_request.py`](../../models/dss_request.py),
 l'état, **avant** `_prepare_quantities_before_stock_validation()` et avant
 tout `stock.move`.
 
-La méthode fige chaque ligne avec `_dss_qty_disponible(product_id)` :
+La méthode fige chaque ligne avec `_dss_disponibilites_lignes(self.line_ids)` :
+une seule lecture groupée pour toutes les lignes, avec la même règle que
+`qty_dispo` et que le filtre de recherche.
 
 - elle lit l'emplacement source **exact**, sans les sous-emplacements ;
 - elle déduit, sur un reliquat, le stock encore promis à la DSS d'origine ;
+- une ligne à numéro de série vaut `1` si son numéro est présent et libre, sinon `0` ;
 - elle écrit `qty_dispo_figee` ;
 - elle remet `manque_enreg` à `0` et `alerte_enreg` à vide.
 
@@ -174,7 +177,7 @@ seulement les niveaux, le regroupement et le réessai de AM-12.
 | Repère | À retenir |
 |---|---|
 | Moment | `action_valider_magasin()`, avant la préparation des quantités et avant tout mouvement. |
-| Photo | `qty_dispo_figee` par ligne, avec l'emplacement exact et la réserve du reliquat. |
+| Photo | `qty_dispo_figee` par ligne, avec l'emplacement exact et la réserve du reliquat ; `1` ou `0` pour une ligne à numéro de série. |
 | Marqueur | `date_stock_fige` sur la demande, `copy=False`. |
 | Calcul | `_dss_stock_fige()` est vrai par la date ou par l'état après validation. |
 | Alertes | Recalcul bloqué, filtre `stock_suffisant` exclu, AM-12 exclu, rouge et « Scinder » masqués. |

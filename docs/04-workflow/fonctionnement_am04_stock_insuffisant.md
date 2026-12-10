@@ -135,6 +135,27 @@ La scission est refusée si aucune quantité ne manque finalement, si le type
 est `retour_materiel`, si l'état a déjà dépassé les étapes autorisées, ou si
 toutes les lignes en manque ont zéro stock disponible.
 
+## 4 bis. Ligne à numéro de série (2.33)
+
+Une ligne dont l'article est suivi par numéro de série n'utilise pas le stock
+total de l'article pour sa disponibilité. `_dss_disponibilites_lignes()`
+renvoie `1` si le numéro de `lot_id` est présent dans l'emplacement source et
+libre (`qty > 0`, `reservation_id = False`), sinon `0`. Cette valeur alimente
+`qty_dispo`, `manque_enreg`, `stock_suffisant` et le filtre SQL.
+
+Conséquences sur la scission :
+
+- un numéro libre n'est jamais scindé (la ligne vaut une unité) ;
+- un numéro absent ou réservé fait partir la ligne **en entier** dans le
+  reliquat, avec `lot_id = False` et une quantité de `1` ;
+- `a_scinder` est vrai même à disponible nul pour une ligne à numéro ;
+- si toutes les lignes en manque sont des numéros indisponibles, la scission
+  continue malgré une origine vide, pour laisser choisir un autre numéro.
+
+Le message de la DSS d'origine ajoute la ligne « Numéros de série retirés :
+SN-001 (article X). Ils sont à choisir à nouveau sur le reliquat. ». Voir
+[le guide AM-03](fonctionnement_am03_numeros_de_serie.md).
+
 ## 5. Comment les deux DSS restent liées ?
 
 La nouvelle demande est créée avec :

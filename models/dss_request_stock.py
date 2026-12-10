@@ -185,7 +185,12 @@ class DssRequestStock(models.Model):
                 )
 
     def _dss_qty_disponible_lot(self, line):
-        """Quantité du seul numéro de série de la ligne à la source."""
+        """1 si CE numéro est libre à la source, sinon 0.
+
+        Même règle que la vérification de la validation Stock : un quant
+        réservé par un autre mouvement ne rend pas le numéro disponible. Un
+        numéro réservé et un numéro absent donnent donc le même résultat.
+        """
         self.ensure_one()
         if not self.location_id or not line.product_id or not line.lot_id:
             return 0.0
@@ -194,6 +199,8 @@ class DssRequestStock(models.Model):
                 ("location_id", "=", self.location_id.id),
                 ("product_id", "=", line.product_id.id),
                 ("lot_id", "=", line.lot_id.id),
+                ("qty", ">", 0),
+                ("reservation_id", "=", False),
             ],
             ["qty"],
             [],
@@ -202,6 +209,78 @@ class DssRequestStock(models.Model):
         return 1.0 if float_compare(
             quantity, 0.0, precision_digits=2
         ) > 0 else 0.0
+
+    def _dss_disponibilites_lignes(self, lines):
+        """Disponibilité de chaque ligne, en deux lectures groupées au plus.
+
+        Renvoie un dictionnaire {id ligne: quantité disponible} :
+          - ligne à numéro de série : 1 si ce numéro est présent dans
+            l'emplacement source et libre, sinon 0. Le stock total de
+            l'article n'est jamais utilisé ;
+          - ligne sans numéro : stock total de l'article, moins ce qui est
+            déjà promis à la DSS d'origine d'un reliquat (règle AM-04).
+
+        Même résultat que qty_dispo, le manque enregistré, le champ
+        stock_suffisant et le filtre SQL : une seule règle, une seule
+        lecture par groupe, aucun appel par ligne.
+        """
+        self.ensure_one()
+        if not self.location_id:
+            return dict((line.id, 0.0) for line in lines)
+        Quant = self.env["stock.quant"].sudo()
+        resultat = {}
+        lignes_lot = lines.filtered(
+            lambda line: line.product_id and line.lot_id
+        )
+        lignes_article = lines.filtered(
+            lambda line: line.product_id and not line.lot_id
+        )
+        lots = lignes_lot.mapped("lot_id").ids
+        if lots:
+            groupes = Quant.read_group(
+                [
+                    ("location_id", "=", self.location_id.id),
+                    ("lot_id", "in", lots),
+                    ("qty", ">", 0),
+                    ("reservation_id", "=", False),
+                ],
+                ["qty", "lot_id"],
+                ["lot_id"],
+                lazy=False,
+            )
+            libres = set(
+                groupe["lot_id"][0]
+                for groupe in groupes
+                if float_compare(
+                    groupe.get("qty") or 0.0, 0.0, precision_digits=2
+                ) > 0
+            )
+            for line in lignes_lot:
+                resultat[line.id] = (
+                    1.0 if line.lot_id.id in libres else 0.0
+                )
+        produits = lignes_article.mapped("product_id").ids
+        if produits:
+            groupes = Quant.read_group(
+                [
+                    ("location_id", "=", self.location_id.id),
+                    ("product_id", "in", produits),
+                ],
+                ["qty", "product_id"],
+                ["product_id"],
+                lazy=False,
+            )
+            stocks = {}
+            for groupe in groupes:
+                stocks[groupe["product_id"][0]] = groupe.get("qty") or 0.0
+            reserve = self._dss_qty_attendue_origine()
+            for line in lignes_article:
+                resultat[line.id] = max(
+                    stocks.get(line.product_id.id, 0.0)
+                    - reserve.get(line.product_id.id, 0.0),
+                    0.0,
+                )
+        return resultat
 
     def _dss_figer_stock_validation_magasin(self):
         """Fige le stock disponible AVANT le mouvement de la validation Magasin.
@@ -212,12 +291,12 @@ class DssRequestStock(models.Model):
         recalcul ne compare la DSS au stock deja consomme.
         """
         self.ensure_one()
-        lignes_series_ids = set(self._dss_lignes_series_sortie().ids)
+        # Une seule lecture groupee pour toutes les lignes, avec la meme
+        # regle que qty_dispo et que le filtre de recherche : numero de
+        # serie present et libre (1 ou 0), ou stock total de l'article.
+        disponibles = self._dss_disponibilites_lignes(self.line_ids)
         for line in self.line_ids:
-            if line.id in lignes_series_ids and line.lot_id:
-                quantite_figee = self._dss_qty_disponible_lot(line)
-            else:
-                quantite_figee = self._dss_qty_disponible(line.product_id)
+            quantite_figee = disponibles.get(line.id, 0.0)
             # Le contexte evite que l'ecriture technique ne rappelle
             # _rafraichir_alerte_stock() ligne par ligne.
             line.sudo().with_context(dss_alerte_stock_refresh=True).write(

@@ -45,6 +45,25 @@ La ligne ACL `access_dss_service_chef` accorde `perm_unlink=1` à tout le groupe
 
 Aucune ACL d'assistant n'est déclarée à ce stade : aucun assistant de validation finale n'existe avant l'étape 3, et une ligne ACL ne peut pas référencer un modèle inexistant.
 
+### Numéros de série (version 2.33)
+
+Le modèle standard `stock.production.lot` est normalement réservé aux groupes
+Inventory (`stock.group_stock_user` et `stock.group_stock_manager`). Un
+demandeur DSS n'y a pas accès. Cinq lignes ACL donnent donc la **lecture
+seule** aux groupes DSS :
+
+| Modèle | Groupe | Lire | Écrire | Créer | Supprimer |
+|---|---|---:|---:|---:|---:|
+| `stock.production.lot` | DSS / Demandeur (`access_stock_production_lot_demandeur`) | 1 | 0 | 0 | 0 |
+| `stock.production.lot` | DSS / Chef (`access_stock_production_lot_chef`) | 1 | 0 | 0 | 0 |
+| `stock.production.lot` | DSS / Magasin (`access_stock_production_lot_magasin`) | 1 | 0 | 0 | 0 |
+| `stock.production.lot` | DSS / Chef Magasin (`access_stock_production_lot_chef_magasin`) | 1 | 0 | 0 | 0 |
+| `stock.production.lot` | DSS / Securite (`access_stock_production_lot_securite`) | 1 | 0 | 0 | 0 |
+
+Les groupes DSS n'ont pas d'`implied_ids` entre eux : chaque groupe a besoin de
+sa propre ligne. Aucun droit d'écriture, de création ou de suppression n'est
+accordé. Les autres modèles standards ne sont pas modifiés.
+
 ### Configuration et assistants
 
 | Modèle | Groupe | Lire | Écrire | Créer | Supprimer |

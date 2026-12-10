@@ -44,6 +44,24 @@ Les contrôles de stock, les emplacements et le cycle des pickings sont décrits
 
 La scission en amont reste la voie normale : `action_scinder()` crée le reliquat et ramène la demande d'origine à la quantité disponible (voir [le workflow du modèle](../02-models/03-dss-request-workflow.md)). Aucun mouvement de stock ne dépasse le disponible, y compris en cas d'appel direct : les générateurs rejouent le plafond avant de créer le picking.
 
+## 3 ter. Numéros de série (2.33)
+
+`action_valider_magasin()` ajoute deux contrôles de numéro dans l'ordre
+suivant :
+
+| Ordre | Appel | Contenu |
+|---|---|---|
+| 1 | `_dss_verifier_series_avant_validation()` | Emplacement source, numéro renseigné, quantité demandée à `1`, article du numéro, unicité sur les autres DSS ouvertes, quant libre verrouillé par `FOR UPDATE`. |
+| 2 | `_dss_figer_stock_validation_magasin()` | `qty_dispo_figee` par ligne : `1` ou `0` pour une ligne à numéro. |
+| 3 | `_prepare_quantities_before_stock_validation()` | Reprise des quantités, contrôle de stock AM-04, calcul de l'écart : inchangé. |
+| 4 | `_dss_verifier_series_avant_validation(verifier_sortie=True)` | Mêmes contrôles, plus `qty_sortie == 1`. |
+
+Un refus à l'une de ces étapes annule la validation : aucun picking, aucune
+signature conservée. Pour un emplacement à double validation, le Chef Magasin
+refait le contrôle avec `verifier_sortie=True` dans
+`action_valider_validation_finale()`, avant la création des mouvements. Voir
+[le guide AM-03](fonctionnement_am03_numeros_de_serie.md).
+
 ## 4. Effets après le routeur
 
 Pour un emplacement sans double validation, si la génération des mouvements ne lève pas d'exception, l'action passe normalement l'état à `approuve`, poste **un seul** message de chatter, génère ou met à jour le PDF du BL, puis prépare `stock_approval` pour le demandeur.
@@ -72,3 +90,4 @@ Pour le parcours complet, les rôles et les délégations, voir le guide
 | PDF | Généré automatiquement après l'approbation. |
 | Sécurité | Aucune transition DSS vers un groupe Sécurité n'est exécutée par cette action. |
 | Stock insuffisant | Depuis 2.28 : reliquat refusé tant que le stock manque, demande ordinaire plafonnée au disponible, aucun mouvement au-delà. |
+| Numéros de série | Depuis 2.33 : contrôle avant et après la préparation des quantités, puis à la validation finale. Un numéro absent ou réservé bloque la validation. |
