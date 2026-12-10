@@ -106,6 +106,7 @@
                             <thead>
                                 <tr>
                                     <th class="dss-col-designation">DESIGNATION</th>
+                                    <th class="dss-col-serie">N° SÉRIE</th>
                                     <th class="dss-col-demandee">QUANTITÉ<br />DEMANDÉE</th>
                                     <th class="dss-col-sortie">QUANTITÉ<br />SORTIE</th>
                                     <th class="dss-col-installee">QUANTITÉ<br />INSTALLÉE</th>
@@ -114,9 +115,16 @@
                                 </tr>
                             </thead>
                             <tbody>
-                                <tr t-foreach="o.line_ids" t-as="line">
+                                <!-- Les lignes à numéro de série passent en premier ;
+                                     la cellule N° SÉRIE reste vide pour les autres. -->
+                                <tr t-foreach="o._get_lines_bon_livraison()" t-as="line">
                                     <td class="dss-product-name">
                                         <span t-field="line.product_id.name" />
+                                    </td>
+                                    <td class="dss-product-serie">
+                                        <t t-if="line.tracking == 'serial' and line.lot_id">
+                                            <span t-field="line.lot_id.name" />
+                                        </t>
                                     </td>
                                     <td class="dss-cell-center">
                                         <span t-field="line.qty_demandee" />
@@ -135,6 +143,7 @@
                                     </td>
                                 </tr>
                                 <tr class="dss-empty-row">
+                                    <td>&#160;</td>
                                     <td>&#160;</td>
                                     <td>&#160;</td>
                                     <td>&#160;</td>
@@ -271,7 +280,7 @@
 
         <!-- La première partie ne contient jamais les articles supplémentaires
              ajoutés après la sortie. -->
-        <xpath expr="//table[@class='dss-products']//tr[@t-foreach='o.line_ids']"
+        <xpath expr="//table[@class='dss-products']//tr[@t-foreach='o._get_lines_bon_livraison()']"
             position="attributes">
             <attribute name="t-foreach">o._get_lines_sortie_basculement()</attribute>
         </xpath>

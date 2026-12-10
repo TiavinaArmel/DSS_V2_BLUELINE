@@ -318,6 +318,7 @@ manifeste est passé en `2.33` avec ce lot.
 | `restrict_lot_id` et `pack_lot_ids` sur les mouvements | Terminé |
 | Disponibilité par numéro dans `qty_dispo`, `stock_suffisant` et le filtre SQL | Terminé |
 | Scission d'une ligne à numéro indisponible | Terminé |
+| Colonne « N° SÉRIE » sur le bon de livraison et tri des lignes | Terminé |
 | Cinq ACL de lecture sur `stock.production.lot` | Terminé |
 | Tests déplacés en post-installation | Terminé ; suite exécutable, pas verte (24 erreurs, 14 échecs hors AM-03) |
 

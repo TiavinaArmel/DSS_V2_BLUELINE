@@ -114,21 +114,26 @@
 }
 
 .dss-bl .dss-col-designation {
-    width: 35%;
+    width: 28%;
+}
+
+.dss-bl .dss-col-serie {
+    width: 14%;
 }
 
 .dss-bl .dss-col-demandee,
 .dss-bl .dss-col-sortie,
 .dss-bl .dss-col-installee,
 .dss-bl .dss-col-retour {
-    width: 10%;
+    width: 9%;
 }
 
 .dss-bl .dss-col-observation {
-    width: 25%;
+    width: 22%;
 }
 
 .dss-bl .dss-product-name,
+.dss-bl .dss-product-serie,
 .dss-bl .dss-product-observation {
     overflow-wrap: break-word;
     word-wrap: break-word;

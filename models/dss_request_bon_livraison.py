@@ -86,12 +86,22 @@ class DssRequestBonLivraison(models.Model):
     # ------------------------------------------------------------------
     # BON COMBINÉ SORTIE INITIALE + RETOUR DU BASCULEMENT
     # ------------------------------------------------------------------
+    def _dss_cle_tri_serie(self, line):
+        """Place les lignes à numéro de série avant les autres."""
+        return 0 if (line.tracking == "serial" and line.lot_id) else 1
+
+    def _get_lines_bon_livraison(self):
+        """Lignes du bon : numéros de série d'abord, ordre d'origine ensuite."""
+        self.ensure_one()
+        # sorted() est stable : l'ordre existant est conservé dans chaque groupe.
+        return self.line_ids.sorted(key=self._dss_cle_tri_serie)
+
     def _get_lines_sortie_basculement(self):
         """Retourne uniquement les lignes présentes lors de la sortie."""
         self.ensure_one()
         return self.line_ids.filtered(
             lambda line: not line.is_retour_complement
-        )
+        ).sorted(key=self._dss_cle_tri_serie)
 
     def _get_lines_retour_basculement(self):
         """Retourne toutes les lignes ayant une quantité réellement retournée."""

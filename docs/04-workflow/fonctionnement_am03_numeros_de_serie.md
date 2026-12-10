@@ -316,7 +316,7 @@ Vérifications en shell Odoo, transaction annulée à la fin, sur la base
 - **Rendu navigateur** : le menu déroulant `lot_id`, la colonne dans la liste
   éditable et l'ouverture de la fiche par un demandeur sans droits Inventory
   n'ont pas été contrôlés dans un navigateur.
-- **PDF et bon de livraison** avec un numéro de série : non vérifiés.
+- **PDF et bon de livraison** avec un numéro de série : non vérifiés. Le template porte une colonne « N° SÉRIE » et trie les lignes à numéro en premier (`_get_lines_bon_livraison()`), mais aucun PDF avec numéro n'a été rendu pendant la rédaction.
 - **Tests automatiques** : aucun fichier de test ne couvre les numéros de
   série. La suite du module s'exécute désormais en post-installation, mais
   reste rouge sur des cas sans rapport avec AM-03 (voir

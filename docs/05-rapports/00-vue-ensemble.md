@@ -19,7 +19,7 @@ Les marges déclarées sont 15 mm en haut et 5 mm en bas et sur les côtés; `he
 
 ## 3. Génération PDF
 
-Le rapport utilise `report.html_container` et le layout QWeb dédié `report_bon_livraison_layout`, sans pied de page standard. L'en-tête affiche le logo, le titre et les références DSS/BCI sans cadres. Le bloc d'informations est une grille sans bordure à deux colonnes; les articles et les signatures conservent leurs bordures. Ses styles ciblés sont chargés depuis `static/src/css/report_bl_server.css`. La méthode Python de génération place explicitement l'ID du format papier dans le contexte lorsque le format existe.
+Le rapport utilise `report.html_container` et le layout QWeb dédié `report_bon_livraison_layout`, sans pied de page standard. L'en-tête affiche le logo, le titre et les références DSS/BCI sans cadres. Le bloc d'informations est une grille sans bordure à deux colonnes; les articles et les signatures conservent leurs bordures. Le tableau des articles commence par une colonne « N° SÉRIE », vide pour un article sans numéro de série, et les lignes à numéro passent en premier. Ses styles ciblés sont chargés depuis `static/src/css/report_bl_server.css`. La méthode Python de génération place explicitement l'ID du format papier dans le contexte lorsque le format existe.
 
 ## 4. État de validation et déploiement
 
