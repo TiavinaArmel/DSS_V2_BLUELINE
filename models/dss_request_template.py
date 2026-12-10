@@ -189,21 +189,3 @@ class DssRequestTemplate(models.Model):
             "fusionnees": fusionnees,
             "ignores": ignores,
         }
-
-    @api.multi
-    def action_nouveau_template(self):
-        """Ouvre un formulaire de template prerempli (service et emplacement)."""
-        self.ensure_one()
-        service = self._dss_service_for_user(self.env.user)
-        return {
-            "type": "ir.actions.act_window",
-            "name": u"Nouveau template",
-            "res_model": "dss.template",
-            "view_mode": "form",
-            "target": "new",
-            "context": {
-                "default_service_id": service.id or False,
-                "default_location_id": self.location_id.id or False,
-                "dss_id": self.id or False,
-            },
-        }

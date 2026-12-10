@@ -71,7 +71,7 @@ Le panneau de droite affiche les templates du service de l'utilisateur.
 | Contexte | `context="{'dss_id': active_id}"` : Odoo 10 transmet le contexte du champ au bouton de card. |
 | Card | `name`, `resume_articles` (rendu par `t-raw`), `location_id`. |
 | Boutons | « Utiliser » (`action_utiliser`, `fa-play`), « Modifier » (`type="open"`, `fa-pencil`), « Supprimer » (`action_demander_suppression`, `fa-trash`). |
-| Création | Bouton `action_nouveau_template` sous les cards, avec service et emplacement préremplis. Attribut `special="1"` : il empêche l'enregistrement de la DSS avant l'ouverture de la fenêtre. |
+| Création | Aucun bouton de création dans le panneau : un texte renvoie au menu DSS › Templates. |
 | Masquage | Panneau invisible si `state != brouillon` ou `type_intervention = retour_materiel`. |
 | Sans service | Message « Aucun service n'est rattaché à votre compte », affiché quand `dss_a_un_service` est faux. |
 | Panneau vide | Message « Aucun template pour votre service. », affiché quand `dss_a_un_service` est vrai et `dss_a_des_templates` est faux. |
@@ -87,13 +87,17 @@ JavaScript n'est ajouté. « Utiliser » et la suppression renvoient l'action de
 la DSS pour recharger lignes et panneau ; « Modifier » recharge les cards par
 `type="open"`.
 
-Le bouton « + Nouveau Template » ne crée plus de DSS. Odoo 10 enregistre le
-formulaire avant tout bouton `type="object"` (`form_widgets.js`,
-`execute_action` appelle `recursive_save()`), sauf si le bouton porte
-`special`. Les boutons de card, eux, passent par `kanban_do_action` et
-n'enregistrent pas le parent. Après la fermeture de la fenêtre de création, le
-panneau se met à jour au prochain chargement de la DSS (F5) : le formulaire
-Odoo 10 n'a pas de hook de rechargement.
+Le panneau n'a plus de bouton « + Nouveau Template ». Il fallait deux
+conditions que Odoo 10 ne donne pas ensemble : ne pas enregistrer la DSS, et
+rafraîchir les cards. Odoo 10 enregistre le formulaire avant un bouton
+`type="object"` (`form_widgets.js`, `execute_action` appelle
+`recursive_save()`), sauf si le bouton porte `special`. Et il ne recharge pas
+le formulaire à la fermeture d'une fenêtre : `on_confirmed` appelle
+`recursive_reload()` seulement quand l'action ne renvoie pas d'objet. Le champ
+`template_ids` étant calculé non stocké, la nouvelle card ne peut donc
+apparaître qu'après un chargement de la DSS. Repli appliqué : la création
+passe par le menu DSS › Templates, et les cards gardent « Utiliser »,
+« Modifier » et « Supprimer ».
 
 Voir [la fiche des templates](../02-models/11-dss-template.md).
 
@@ -108,6 +112,6 @@ Voir [la fiche des templates](../02-models/11-dss-template.md).
 | Auto-validation | Bouton Chef demandeur uniquement, assistant de confirmation, `auto_validee_chef` posé côté serveur. |
 | Stock insuffisant | Bandeau non bloquant, bouton « Scinder la demande » et onglet « Reliquats » depuis 2.28; aucune règle `attrs` ne rend le formulaire en lecture seule pour ce motif. |
 | Templates | Panneau kanban à 40 % de l'onglet Articles (tableau à 60 %), masqué hors brouillon et pour un retour de matériel. |
-| Enregistrement | Un bouton de formulaire enregistre le parent ; `special="1"` l'empêche. Un bouton de card kanban ne l'enregistre pas. |
+| Enregistrement | Un bouton de formulaire enregistre le parent ; `special="1"` l'empêche. Un bouton de card kanban ne l'enregistre pas. Un panneau calculé non stocké ne se rafraîchit pas après une fenêtre. |
 | Colonnes | Odoo 10 n'a pas `column_invisible` : masquage seulement par `invisible="1"`, fixe pour tous les états. |
 | Source | [`views/dss_request_views.xml`](../../views/dss_request_views.xml), [`views/dss_request_display_views.xml`](../../views/dss_request_display_views.xml). |

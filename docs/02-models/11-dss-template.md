@@ -132,7 +132,7 @@ utilisation, même si le template a déjà servi.
 | Liste des cards | Champ calculé `dss.request.template_ids` (Many2many non stocké), trié par `sequence, name, id`, filtré par les règles d'accès. |
 | Card | Titre, `resume_articles`, emplacement. |
 | Boutons | « Utiliser » (`fa-play`), « Modifier » (`fa-pencil`), « Supprimer » (`fa-trash`). |
-| Création | Bouton « + Nouveau Template » sous les cards : formulaire vide avec service et emplacement préremplis, attribut `special="1"`. |
+| Création | Aucun bouton de création dans le panneau. Un texte renvoie au menu DSS › Templates (voir § 5.1). |
 | Masquage | Panneau invisible hors `brouillon` et pour `retour_materiel`. |
 | Sans service | Message « Aucun service n'est rattaché à votre compte » à la place des cards. |
 | Panneau vide | Message « Aucun template pour votre service. » quand `dss_a_des_templates` est faux. |
@@ -145,12 +145,17 @@ utilisation, même si le template a déjà servi.
 | Contexte de la DSS | Le contexte du champ est transmis ; `active_id` y vaut l'id de la DSS | Le champ porte `context="{'dss_id': active_id}"`. |
 | Attribut `confirm` | Non copié en `data-confirm` sur les cards | Suppression via l'assistant `dss.template.supprimer.wizard`. |
 | DSS non enregistrée | `active_id` vaut `false` | « Utiliser » répond « Enregistrez d'abord la DSS, puis utilisez le template. » ; les cards n'apparaissent qu'après le premier enregistrement (champ calculé). |
-| Bouton de formulaire | `form_widgets.js`, `WidgetButton.execute_action` : `if (!attrs.special) { return this.view.recursive_save(); }` | Avant ce correctif, « + Nouveau Template » créait une DSS vide. `special="1"` saute l'enregistrement. |
+| Bouton de formulaire | `form_widgets.js`, `WidgetButton.execute_action` : `if (!attrs.special) { return this.view.recursive_save(); }` | Un bouton de formulaire enregistre la DSS avant d'agir ; `special="1"` l'en empêche. Ce constat explique la DSS vide créée par l'ancien bouton « + Nouveau Template ». |
+| Rechargement du panneau | `on_confirmed` recharge le formulaire seulement si l'action ne renvoie pas d'objet ; une fenêtre (`target: 'new'`) renvoie un objet | Aucun bouton ne peut donc rafraîchir les cards après la fermeture d'une fenêtre. Le panneau n'a plus de bouton de création. |
 | Bouton de card | `kanban_view.js`, `open_action` appelle `do_execute_action` sans `recursive_save` | Les trois boutons de card n'enregistrent pas la DSS. |
 | Colonne masquée par état | `column_invisible` absent du code web Odoo 10 ; `Column.format` vide seulement la cellule | `manque_enreg` et `motif_ecart` sont masqués par `invisible="1"`, pour tous les états. |
-| Rafraîchissement | Pas de hook de rechargement à la fermeture d'une fenêtre en Odoo 10 | « Utiliser » et la suppression renvoient l'action de la DSS ; « Modifier » utilise `type="open"`, qui recharge les cards. Après « + Nouveau Template », il faut rouvrir la DSS ou faire F5. |
+| Rafraîchissement | Pas de hook de rechargement à la fermeture d'une fenêtre en Odoo 10 | « Utiliser » et la suppression renvoient l'action de la DSS, donc la DSS est rechargée ; « Modifier » utilise `type="open"`, qui recharge les cards. La création passe par le menu, et la carte apparaît à l'ouverture suivante de la DSS. |
 
-Aucun JavaScript propre au module n'est ajouté.
+Repli retenu : le panneau ne propose plus la création. Afficher la nouvelle
+carte sans enregistrer la DSS exigerait un contrôle JavaScript qui relise un
+champ calculé non stocké. Odoo 10 ne recharge pas le formulaire à la fermeture
+d'une fenêtre, et un rechargement de la DSS en cours d'édition la sauverait
+(ou perdrait la saisie). Aucun JavaScript propre au module n'est ajouté.
 
 ### 5.2 Actions
 
@@ -163,7 +168,6 @@ Aucun JavaScript propre au module n'est ajouté.
 | `dss.template.action_supprimer()` | Suppression contrôlée | `True` ; refuse un autre service (`AccessError`). |
 | `dss.template.supprimer.wizard.action_confirmer()` | Confirmation | Supprime, puis recharge la DSS si `dss_id` est connu. |
 | `dss.request._compute_dss_a_des_templates()` | Message « panneau vide » | `dss_a_des_templates` vrai si `template_ids` n'est pas vide ; un `default` couvre la DSS non enregistrée. |
-| `dss.request.action_nouveau_template()` | « + Nouveau Template » | Formulaire de template en fenêtre modale, service et emplacement préremplis. |
 
 ## 6. Menu
 
@@ -180,8 +184,9 @@ templates. Il est visible des groupes Demandeur, Chef et Magasin. Voir
   `type="open"`) est déduit du code Odoo 10, pas observé.
 - Aucun test automatique n'est livré pour AM-02.
 - Les cards n'apparaissent pas sur une DSS jamais enregistrée.
-- Après la fermeture du formulaire « + Nouveau Template », le panneau ne se
-  rafraîchit pas sans recharger la DSS.
+- La création d'un template ne se fait pas depuis le panneau : elle passe
+  par le menu DSS › Templates, et la carte apparaît à l'ouverture suivante de
+  la DSS. Aucun mécanisme ne rafraîchit un panneau déjà affiché.
 - Les colonnes ne se masquent pas **par état** : `column_invisible` n'existe
   pas en Odoo 10. « Qte manquante » et « Motif de l'écart » sont masquées dans
   tous les états de l'onglet Articles ; le motif se saisit dans l'assistant
@@ -198,5 +203,5 @@ templates. Il est visible des groupes Demandeur, Chef et Magasin. Voir
 | Contraintes | Titre unique par service, article unique par template, quantité > 0, entier si `serial`. |
 | Application | `appliquer_template()` : brouillon + sens qui consomme du stock seulement ; addition des quantités, N lignes de 1 pour les séries. |
 | Message | « Template X utilisé : N ligne(s) ajoutée(s) » et « Articles ignorés : … ». |
-| Interface | 60 % / 40 % en flexbox, cards kanban, `confirm` remplacé par un assistant, `special="1"` pour ne pas enregistrer la DSS. |
+| Interface | 60 % / 40 % en flexbox, cards kanban (« Utiliser », « Modifier », « Supprimer »), `confirm` remplacé par un assistant, création par le menu DSS › Templates. |
 | Source | [`dss_template.py`](../../models/dss_template.py), [`dss_request_template.py`](../../models/dss_request_template.py), [`dss_template_supprimer_wizard.py`](../../models/dss_template_supprimer_wizard.py). |

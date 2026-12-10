@@ -24,7 +24,7 @@
 | `dss.template` | [`dss_template.py`](../../models/dss_template.py) | Modèle persistant | Kit d'articles propre à un service (AM-02). Voir [la fiche dédiée](11-dss-template.md). |
 | `dss.template.line` | [`dss_template.py`](../../models/dss_template.py) | Modèle persistant | Article et quantité d'un template. |
 | `dss.template.supprimer.wizard` | [`dss_template_supprimer_wizard.py`](../../models/dss_template_supprimer_wizard.py) | `TransientModel` | Confirmation avant suppression d'un template. |
-| `dss.request` (extension templates) | [`dss_request_template.py`](../../models/dss_request_template.py) | `_inherit` | Champs `template_ids`, `dss_a_un_service` et `dss_a_des_templates`, application d'un template et ouverture du formulaire de création. |
+| `dss.request` (extension templates) | [`dss_request_template.py`](../../models/dss_request_template.py) | `_inherit` | Champs `template_ids`, `dss_a_un_service` et `dss_a_des_templates`, application d'un template et panneau de cards. |
 
 > Depuis la version `2.16`, le module n'étend plus `product.template`, `stock.picking` ni `stock.immediate.transfer` : le circuit DSS parallèle qu'ils portaient n'a jamais été utilisé et a été retiré. Voir [les extensions](08-heritages.md).
 

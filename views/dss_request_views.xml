@@ -401,17 +401,17 @@
                                         </templates>
                                     </kanban>
                                 </field>
-                                <!-- special="1" : Odoo 10 enregistre la DSS
-                                     avant tout bouton de formulaire
-                                     (form_widgets.js, execute_action appelle
-                                     recursive_save). Avec special, l'appel
-                                     part directement, sans creer de DSS. -->
-                                <button name="action_nouveau_template" type="object"
-                                    special="1"
-                                    class="btn btn-default btn-block"
+                                <!-- Creation depuis le panneau retiree : en
+                                     Odoo 10, aucune fenetre ne recharge le
+                                     formulaire a sa fermeture, et le champ
+                                     template_ids est calcule non stocke. La
+                                     creation passe par le menu DSS >
+                                     Templates. -->
+                                <p class="text-muted small"
                                     attrs="{'invisible': [('dss_a_un_service', '=', False)]}">
-                                    + Nouveau Template
-                                </button>
+                                    Pour créer un template, ouvrez le menu
+                                    DSS › Templates, puis revenez à cette DSS.
+                                </p>
                             </div>
                             </div>
                         </page>

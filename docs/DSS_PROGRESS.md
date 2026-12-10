@@ -348,22 +348,26 @@ pour ce lot.
 | Menu « Templates » | Terminé |
 | Colonnes de l'onglet Articles : 6 visibles, `manque_enreg` et `motif_ecart` masqués | Terminé |
 | Message « Aucun template pour votre service. » (`dss_a_des_templates`) | Terminé |
-| « + Nouveau Template » sans création de DSS (`special="1"`) | Terminé |
+| Panneau sans bouton de création : renvoi au menu DSS › Templates (repli) | Terminé |
 
 Contrôles exécutés : `-u dss_v2` sans erreur, `fields_view_get` du formulaire,
 sous-vue kanban chargée (3 champs, 3 boutons), visibilité et actions testées
 en shell avec de vrais utilisateurs de deux services, puis rollback.
 
 Deuxième passe (disposition et boutons) : `fields_view_get` contient
-`dss_articles_split`, `dss_a_des_templates` et `special="1"`, plus aucun
-`col-md-8`. Création, modification et suppression d'un template laissent
+`dss_articles_split` et `dss_a_des_templates`, plus aucun `col-md-8`.
+Troisième passe (rafraîchissement du panneau) : le bouton « + Nouveau
+Template » et la méthode `action_nouveau_template()` sont retirés ; la vue
+contient le renvoi au menu DSS › Templates et plus aucun `special`.
+`fields_view_get` ne contient ni `action_nouveau_template` ni `special`,
+le panneau garde ses trois boutons de card. Création, modification et suppression d'un template laissent
 `dss.request` à 94 enregistrements. `default_get` de `dss_a_des_templates`
 vaut `False` sans template et `True` avec. Deux services et deux utilisateurs
 ne voient que leurs templates ; un template d'un autre service est refusé par
 `AccessError`. La base a été laissée propre (94 DSS, 0 template).
 
 Non vérifié : rendu navigateur du panneau et des cards, disposition 60/40 sans
-défilement horizontal, absence de création de DSS au clic, clic réel sur un
-bouton de card, rechargement automatique du panneau après création d'un
-template, tests automatiques (aucun test livré pour AM-02). Documentation :
+défilement horizontal, clic réel sur un bouton de card, apparition de la card
+après création par le menu (elle dépend d'un chargement de la DSS), tests
+automatiques (aucun test livré pour AM-02). Documentation :
 [la fiche des templates](02-models/11-dss-template.md).
