@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_dss_template_tree" model="ir.ui.view">
+        <field name="name">dss.template.tree</field>
+        <field name="model">dss.template</field>
+        <field name="arch" type="xml">
+            <tree string="Templates">
+                <field name="sequence"/>
+                <field name="name"/>
+                <field name="service_id"/>
+                <field name="location_id"/>
+            </tree>
+        </field>
+    </record>
+
+    <record id="view_dss_template_form" model="ir.ui.view">
+        <field name="name">dss.template.form</field>
+        <field name="model">dss.template</field>
+        <field name="arch" type="xml">
+            <form string="Template de matériel">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="sequence"/>
+                        </group>
+                        <group>
+                            <field name="service_id" readonly="1"/>
+                            <field name="location_id"/>
+                        </group>
+                    </group>
+                    <field name="line_ids">
+                        <tree editable="bottom">
+                            <field name="product_id"/>
+                            <field name="tracking" invisible="1"/>
+                            <field name="quantity"/>
+                        </tree>
+                    </field>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_dss_template" model="ir.actions.act_window">
+        <field name="name">Templates</field>
+        <field name="res_model">dss.template</field>
+        <field name="view_mode">tree,form</field>
+    </record>
+
+    <menuitem id="menu_dss_templates"
+        name="Templates"
+        parent="menu_dss_root"
+        action="action_dss_template"
+        groups="dss_v2.group_dss_demandeur,dss_v2.group_dss_chef,dss_v2.group_dss_magasin"
+        sequence="80"/>
+
+</odoo>

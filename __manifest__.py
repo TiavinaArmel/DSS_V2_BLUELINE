@@ -29,6 +29,8 @@
         # Règles d'enregistrement : périmètre de visibilité par rôle.
         # Chargées après les ACL et les groupes, dont elles dépendent.
         "security/dss_record_rules.xml",
+        # Règles d'enregistrement des templates de matériel (AM-02).
+        "security/dss_template_rules.xml",
 
         # Données techniques : séquence de numérotation DSS 
         #Format DSS/XX/XX/XXXX
@@ -59,6 +61,9 @@
 
         # Menus et actions
         "views/dss_menu.xml",
+        # Templates de matériel par service (AM-02).
+        "views/dss_template_views.xml",
+        "views/dss_template_supprimer_wizard_views.xml",
         "views/dss_stock_alert_views.xml",
         "views/dss_group_menus.xml",
         # Délégations (suppléance) : après dss_menu.xml, dont elles utilisent le menu racine.

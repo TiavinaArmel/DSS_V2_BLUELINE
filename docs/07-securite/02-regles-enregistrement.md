@@ -13,8 +13,9 @@ Sans règle, un utilisateur qui possède le droit de lecture peut ouvrir n'impor
 | [`security/dss_security.xml`](../../security/dss_security.xml) | Catégorie DSS et **cinq groupes** `res.groups`. |
 | [`security/ir.model.access.csv`](../../security/ir.model.access.csv) | ACL par modèle et par rôle. |
 | [`security/dss_record_rules.xml`](../../security/dss_record_rules.xml) | **Seize règles d'enregistrement** : dix depuis la version `2.14` (cinq sur `dss.request`, cinq sur `dss.request.line`), et six ajoutées en `2.23` (deux pour le groupe Chef Magasin, deux pour la suppléance, deux sur `dss.delegation`). |
+| [`security/dss_template_rules.xml`](../../security/dss_template_rules.xml) | **Quatre règles** pour les templates (AM-02) : deux sur `dss.template`, deux sur `dss.template.line`. |
 
-Le fichier de règles est déclaré dans le manifeste **après** les ACL, car il référence les groupes créés par `dss_security.xml`.
+Les deux fichiers de règles sont déclarés dans le manifeste **après** les ACL, car ils référencent les groupes créés par `dss_security.xml`. Au total, le module déclare **20 règles d'enregistrement**.
 
 ## 3. Périmètre par rôle
 
@@ -43,6 +44,22 @@ Les mêmes règles existent sur `dss.request.line`, avec le préfixe `request_id
 | Contrôle dans une méthode Python | Cette action précise est-elle autorisée pour cet utilisateur et cet état ? |
 
 Les quatre premiers mécanismes ne remplacent pas le cinquième : un appel RPC contourne l'interface, donc les méthodes sensibles revérifient le rôle et l'état côté serveur.
+
+## 4 quater. Templates de matériel (AM-02, version 2.33)
+
+| Règle | Modèle | Groupes | Domaine |
+|---|---|---|---|
+| `rule_dss_template_service` | `dss.template` | Demandeur, Chef, Magasin | `['&', ('service_id', '!=', False), '|', ('service_id.dss_demandeurs_ids', 'in', [user.id]), ('service_id.dss_chef_id', '=', user.id)]` |
+| `rule_dss_template_system` | `dss.template` | Administrateur système | `[(1, '=', 1)]` |
+| `rule_dss_template_line_service` | `dss.template.line` | Demandeur, Chef, Magasin | Même domaine, via `template_id.service_id` |
+| `rule_dss_template_line_system` | `dss.template.line` | Administrateur système | `[(1, '=', 1)]` |
+
+Le domaine ne peut pas appeler `_dss_service_for_user()` : le service est
+traduit en SQL (affiliation `dss_demandeurs_ids` ou rôle `dss_chef_id`). La
+condition `service_id != False` évite toute comparaison avec un service vide.
+Un utilisateur sans service, et un utilisateur Magasin qui n'est ni demandeur
+ni chef, ne voient aucun template. Le groupe Sécurité n'a aucune ACL sur ces
+modèles : il ne peut rien lire.
 
 ## 4 bis. Verrou d'état serveur (depuis 2.20)
 
@@ -80,7 +97,7 @@ Ces tests se trouvent dans [`tests/test_dss_security.py`](../../tests/test_dss_s
 
 | Repère | À retenir |
 |---|---|
-| État du module | Seize règles déclarées dans `security/dss_record_rules.xml` : dix depuis 2.14, six ajoutées en 2.23. |
+| État du module | 20 règles : 16 dans `security/dss_record_rules.xml`, 4 dans `security/dss_template_rules.xml`. |
 | Principe | Un demandeur voit ses demandes, un Chef son service, le Magasin tout. |
 | Combinaison | OU entre les groupes d'un même utilisateur. |
 | Limite | Une règle ne remplace pas un contrôle dans la méthode pour une action précise. |

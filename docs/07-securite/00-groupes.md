@@ -18,6 +18,8 @@ Le groupe Sécurité n'a pas de transition dans le workflow principal `dss.reque
 
 Depuis la version 2.24, le Chef Magasin valide définitivement ou retourne au Magasin les demandes entrées en `attente_validation_finale`. Il ne prépare pas les quantités et ne remplace pas l'étape du magasinier. Les règles de séparation des tâches et les délégations actives sont contrôlées côté serveur; voir le [cycle de vie](../04-workflow/00-cycle-de-vie.md) et le [modèle de délégation](../02-models/09-dss-delegation.md).
 
+Depuis la version 2.33, les groupes Demandeur, Chef et Magasin gèrent les templates de matériel de leur service (AM-02). Le groupe Chef Magasin et le groupe Sécurité n'ont aucune ACL sur ces modèles. Le périmètre par service est filtré par les règles d'enregistrement, pas par le groupe ; voir [les règles d'enregistrement](02-regles-enregistrement.md).
+
 La clôture normale est réservée au demandeur d'origine de la DSS. Le groupe Chef conserve l'action de clôture exceptionnelle, qui exige un motif obligatoire et fait l'objet d'un contrôle serveur.
 
 ## 3. Attribution des groupes

@@ -231,3 +231,46 @@
 .dss_chatter.o_chatter .o_thread_show_more .btn {
     color: #5f6f7f;
 }
+
+/*
+ * Onglet Articles de la DSS : tableau des lignes a 60 %, panneau des
+ * templates a 40 %, cote a cote. min-width: 0 est indispensable : sans lui,
+ * le tableau garde sa largeur mini et pousse une barre horizontale.
+ * Sous 992 px, les deux blocs s'empilent.
+ */
+.dss_articles_split {
+    display: -webkit-box;
+    display: -webkit-flex;
+    display: flex;
+    -webkit-flex-wrap: wrap;
+    flex-wrap: wrap;
+}
+
+.dss_articles_split > .dss_articles_table {
+    -webkit-flex: 1 1 60%;
+    flex: 1 1 60%;
+    max-width: 60%;
+    min-width: 0;
+    padding-right: 10px;
+    box-sizing: border-box;
+}
+
+.dss_articles_split > .dss_articles_panel {
+    -webkit-flex: 1 1 40%;
+    flex: 1 1 40%;
+    max-width: 40%;
+    min-width: 0;
+    padding-left: 10px;
+    box-sizing: border-box;
+}
+
+@media (max-width: 991px) {
+    .dss_articles_split > .dss_articles_table,
+    .dss_articles_split > .dss_articles_panel {
+        -webkit-flex: 1 1 100%;
+        flex: 1 1 100%;
+        max-width: 100%;
+        padding-right: 0;
+        padding-left: 0;
+    }
+}

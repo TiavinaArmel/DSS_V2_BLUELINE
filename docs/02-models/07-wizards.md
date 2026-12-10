@@ -10,6 +10,8 @@
 | Confirmation Chef | `dss.validation.chef.wizard` | Confirme puis délègue à `action_valider_chef()`. | Bouton « Valider Chef ». |
 | Confirmation Stock | `dss.validation.stock.wizard` | Confirme puis délègue à `action_valider_magasin()`. | Bouton « Valider Stock ». |
 | Auto-validation Chef | `dss.auto_validation.wizard` | Confirme puis délègue à `action_auto_valider_chef()` (2.27). | Bouton « Valider ma propre demande ». |
+| Retour de validation finale | `dss.validation.finale.retour.wizard` | Confirme la validation finale ou le retour au Magasin, avec motif (2.24). | Boutons de l'étape `attente_validation_finale`. |
+| Suppression de template | `dss.template.supprimer.wizard` | Confirme la suppression d'un template puis recharge la DSS si son identifiant est dans le contexte (2.33, AM-02). | Bouton « Supprimer » d'une card de template. |
 
 ## 2. `Model` et `TransientModel`
 

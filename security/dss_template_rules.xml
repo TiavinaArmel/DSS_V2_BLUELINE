@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Règles d'enregistrement propres aux templates de matériel (AM-02). -->
+<odoo>
+
+    <!-- Le service de l'utilisateur est traduit en SQL : affiliation
+         explicite (demandeurs) ou rôle Chef. Un service vide ne correspond
+         jamais à l'utilisateur, donc il ne voit aucun template. -->
+    <record id="rule_dss_template_service" model="ir.rule">
+        <field name="name">DSS - Template : templates de son service</field>
+        <field name="model_id" ref="model_dss_template"/>
+        <field name="groups" eval="[(4, ref('group_dss_demandeur')), (4, ref('group_dss_chef')), (4, ref('group_dss_magasin'))]"/>
+        <field name="domain_force">['&amp;', ('service_id', '!=', False), '|', ('service_id.dss_demandeurs_ids', 'in', [user.id]), ('service_id.dss_chef_id', '=', user.id)]</field>
+    </record>
+
+    <record id="rule_dss_template_system" model="ir.rule">
+        <field name="name">DSS - Template : acces administrateur</field>
+        <field name="model_id" ref="model_dss_template"/>
+        <field name="groups" eval="[(4, ref('base.group_system'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+
+    <record id="rule_dss_template_line_service" model="ir.rule">
+        <field name="name">DSS - Ligne template : lignes de son service</field>
+        <field name="model_id" ref="model_dss_template_line"/>
+        <field name="groups" eval="[(4, ref('group_dss_demandeur')), (4, ref('group_dss_chef')), (4, ref('group_dss_magasin'))]"/>
+        <field name="domain_force">['&amp;', ('template_id.service_id', '!=', False), '|', ('template_id.service_id.dss_demandeurs_ids', 'in', [user.id]), ('template_id.service_id.dss_chef_id', '=', user.id)]</field>
+    </record>
+
+    <record id="rule_dss_template_line_system" model="ir.rule">
+        <field name="name">DSS - Ligne template : acces administrateur</field>
+        <field name="model_id" ref="model_dss_template_line"/>
+        <field name="groups" eval="[(4, ref('base.group_system'))]"/>
+        <field name="domain_force">[(1, '=', 1)]</field>
+    </record>
+
+</odoo>

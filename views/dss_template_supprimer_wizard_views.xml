@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <record id="view_dss_template_supprimer_wizard_form" model="ir.ui.view">
+        <field name="name">dss.template.supprimer.wizard.form</field>
+        <field name="model">dss.template.supprimer.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Supprimer le template">
+                <field name="template_id" invisible="1"/>
+                <p>
+                    Supprimer le template
+                    <strong><field name="template_name"/></strong> ?
+                </p>
+                <p class="text-muted">
+                    Les DSS existantes ne changent pas : elles gardent leurs
+                    lignes.
+                </p>
+                <footer>
+                    <button name="action_confirmer" type="object"
+                        string="Supprimer" class="btn btn-danger"/>
+                    <button special="cancel" string="Annuler"
+                        class="btn btn-default"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+</odoo>

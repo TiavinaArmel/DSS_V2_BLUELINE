@@ -43,7 +43,8 @@ Les actions Chef et Magasin sont des boutons directs du `<header>`; aucun `<span
 | Destination | Invisible hors `appro_distant`, marquée obligatoire pour `appro_distant`. |
 | Sens et écart | `sens_mouvement`, `has_ecart` et `motif_ecart` sont affichés sans modification depuis la fiche principale. |
 | Délégation Chef | Depuis 2.27, `validation_chef_pour_id` (« Validation Chef à la place de ») est affiché en lecture seule, uniquement s'il est renseigné, à côté des champs de validation finale. |
-| Articles | `line_ids` devient readonly hors brouillon; article reçoit `dss_location_id` depuis `parent.location_id`. Après la validation Magasin, `qty_dispo` et `manque_enreg` sont masqués. Depuis 2.33, la colonne `tracking` est présente mais invisible (`invisible="1"`) et pilote `lot_id` : le numéro de série est visible si `tracking == 'serial'` et hors retour matériel. |
+| Articles | Depuis 2.33, l'onglet est une **flexbox** 60 % / 40 % (`div.dss_articles_split` > `.dss_articles_table` + `.dss_articles_panel`, styles dans `static/src/css/dss_chatter.css`). Sous 992 px, les deux blocs s'empilent. `line_ids` devient readonly hors brouillon; article reçoit `dss_location_id` depuis `parent.location_id`. Après la validation Magasin, `qty_dispo` et `manque_enreg` sont masqués. Depuis 2.33, la colonne `tracking` est présente mais invisible (`invisible="1"`) et pilote `lot_id` : le numéro de série est visible si `tracking == 'serial'` et hors retour matériel. |
+| Colonnes du tableau des lignes | Six colonnes visibles : Article, N° de série, Qté dispo, Qté demandée, Qté retour, Observation. `manque_enreg` (« Qte manquante ») et `motif_ecart` (« Motif de l'écart ») restent déclarés mais en `invisible="1"` : la décoration rouge lit `manque_enreg`, et le motif se saisit dans l'assistant « Modifier Qte ». Odoo 10 n'a **pas** `column_invisible` : un `attrs` sur une colonne vide la cellule et laisse l'en-tête. `qty_retour` et `observation` restent visibles car modifiables dans cet onglet. |
 | Stock à la validation | Page en lecture seule (`line_stock_validation_ids`), visible seulement après la validation Magasin. Colonnes : article, quantité figée, quantité demandée, quantité sortie, quantité installée. Voir [le figeage du stock](../04-workflow/05-stock-fige-validation-magasin.md). |
 | Quantité demandée | Lecture seule selon `qty_demandee_readonly`. |
 | Quantité sortie et installée | Les colonnes `qty_sortie` et `qty_installee` sont retirées de l'onglet Articles. Les deux valeurs se consultent dans l'onglet « Stock à la validation ». La règle héritée de `dss_request_display_views.xml` qui limitait l'édition de `qty_sortie` au Magasin est supprimée avec la colonne. |
@@ -59,6 +60,43 @@ Depuis 2.19, `view_dss_request_return_form` est une vue autonome réservée au M
 
 L'état `attente_validation_finale` est présent dans les **deux** barres d'état et dans la fiche, aux côtés de `valide_magasin`. Les champs de double validation de la demande y sont également affichés. Aucun bouton ni transition ne l'accompagne à ce stade.
 
+## 3 ter. Panneau des templates (AM-02, version 2.33)
+
+Le panneau de droite affiche les templates du service de l'utilisateur.
+
+| Élément | Déclaration constatée |
+|---|---|
+| Liste | Champ `template_ids`, Many2many calculé non stocké, trié par `sequence, name, id`. |
+| Mode | `mode="kanban"` avec `<kanban create="false" delete="false" quick_create="false">`. |
+| Contexte | `context="{'dss_id': active_id}"` : Odoo 10 transmet le contexte du champ au bouton de card. |
+| Card | `name`, `resume_articles` (rendu par `t-raw`), `location_id`. |
+| Boutons | « Utiliser » (`action_utiliser`, `fa-play`), « Modifier » (`type="open"`, `fa-pencil`), « Supprimer » (`action_demander_suppression`, `fa-trash`). |
+| Création | Bouton `action_nouveau_template` sous les cards, avec service et emplacement préremplis. Attribut `special="1"` : il empêche l'enregistrement de la DSS avant l'ouverture de la fenêtre. |
+| Masquage | Panneau invisible si `state != brouillon` ou `type_intervention = retour_materiel`. |
+| Sans service | Message « Aucun service n'est rattaché à votre compte », affiché quand `dss_a_un_service` est faux. |
+| Panneau vide | Message « Aucun template pour votre service. », affiché quand `dss_a_un_service` est vrai et `dss_a_des_templates` est faux. |
+| Largeur | Colonne de 40 % à droite du tableau (60 %) ; empilement sous 992 px. |
+
+Quatre champs pilotent ces règles et sont présents dans la vue : `state`,
+`type_intervention`, `dss_a_un_service` et `dss_a_des_templates` (tous deux
+déclarés `invisible="1"`).
+
+Odoo 10 n'honore pas l'attribut `confirm` sur un bouton de card : la
+suppression passe par l'assistant `dss.template.supprimer.wizard`. Aucun
+JavaScript n'est ajouté. « Utiliser » et la suppression renvoient l'action de
+la DSS pour recharger lignes et panneau ; « Modifier » recharge les cards par
+`type="open"`.
+
+Le bouton « + Nouveau Template » ne crée plus de DSS. Odoo 10 enregistre le
+formulaire avant tout bouton `type="object"` (`form_widgets.js`,
+`execute_action` appelle `recursive_save()`), sauf si le bouton porte
+`special`. Les boutons de card, eux, passent par `kanban_do_action` et
+n'enregistrent pas le parent. Après la fermeture de la fenêtre de création, le
+panneau se met à jour au prochain chargement de la DSS (F5) : le formulaire
+Odoo 10 n'a pas de hook de rechargement.
+
+Voir [la fiche des templates](../02-models/11-dss-template.md).
+
 ## 4. Fiche de mémorisation
 
 | Repère | À retenir |
@@ -69,4 +107,7 @@ L'état `attente_validation_finale` est présent dans les **deux** barres d'éta
 | Attributs de vue | Un `position="attributes"` **remplace** l'attribut : la dernière vue appliquée gagne. Toute règle à conserver doit être répétée dans cette vue. |
 | Auto-validation | Bouton Chef demandeur uniquement, assistant de confirmation, `auto_validee_chef` posé côté serveur. |
 | Stock insuffisant | Bandeau non bloquant, bouton « Scinder la demande » et onglet « Reliquats » depuis 2.28; aucune règle `attrs` ne rend le formulaire en lecture seule pour ce motif. |
+| Templates | Panneau kanban à 40 % de l'onglet Articles (tableau à 60 %), masqué hors brouillon et pour un retour de matériel. |
+| Enregistrement | Un bouton de formulaire enregistre le parent ; `special="1"` l'empêche. Un bouton de card kanban ne l'enregistre pas. |
+| Colonnes | Odoo 10 n'a pas `column_invisible` : masquage seulement par `invisible="1"`, fixe pour tous les états. |
 | Source | [`views/dss_request_views.xml`](../../views/dss_request_views.xml), [`views/dss_request_display_views.xml`](../../views/dss_request_display_views.xml). |

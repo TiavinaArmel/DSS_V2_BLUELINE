@@ -26,7 +26,7 @@ Les fichiers compilés Python (`.pyc`) présents localement ne sont pas des sour
 | Métadonnées | `__manifest__.py` | Déclare la version `2.33`, les dépendances et les fichiers de données chargés. |
 | Modèles | `models/` | Définit la demande, ses lignes, les extensions Odoo et les traitements métier. La surveillance du stock est décrite dans [la fiche `dss.stock.alert`](02-models/10-dss-stock-alert.md). |
 | Interface | `views/` | Déclare les vues, filtres, menus et fenêtres modales. |
-| Sécurité | `security/` | Crée cinq groupes, déclare les ACL CSV par rôle et **seize règles d'enregistrement** : dix depuis la version `2.14`, six ajoutées en `2.23`. |
+| Sécurité | `security/` | Crée cinq groupes, déclare les ACL CSV par rôle et **20 règles d'enregistrement** : 16 dans `dss_record_rules.xml` et 4 pour les templates dans `dss_template_rules.xml`. |
 | Données | `data/` | Déclare la [séquence DSS](../data/dss_sequence.xml), les [paramètres AM-12](../data/dss_stock_alert_data.xml), les [templates workflow](../data/dss_mail_templates.xml) et [AM-12](../data/dss_stock_alert_mail.xml), ainsi que les [crons de maintenance](../data/dss_cron.xml) et le [cron horaire AM-12](../data/dss_stock_alert_cron.xml). Les réglages initiaux préservés à la mise à jour sont déclarés avec `noupdate="1"`. |
 | Rapport | `report/` | Déclare les rapports QWeb du bon de livraison et du bon de retour, et le format A5 paysage. |
 | Assets | `static/`, `views/assets_backend.xml` | Fournit les CSS du chatter et du rapport. |
@@ -74,22 +74,29 @@ Les fondations de 2.23 (groupe, champs, ACL, règles et verrous) sont complété
 
 ## 5. Droits CRUD
 
-Toutes les lignes de `security/ir.model.access.csv` portent un groupe depuis la version `2.14`. Le tableau donne les droits déclarés par rôle, en 2.23 ; `L` = lire, `É` = écrire, `C` = créer, `S` = supprimer.
+Toutes les lignes de `security/ir.model.access.csv` portent un groupe depuis la version `2.14`. Le tableau donne les droits déclarés par rôle, en 2.33 ; `L` = lire, `É` = écrire, `C` = créer, `S` = supprimer. Le détail ligne par ligne des 54 lignes ACL est dans [les droits CRUD](07-securite/01-droits-crud.md).
 
 | Modèle | Demandeur | Chef | Magasin | Sécurité | Chef Magasin | Administrateur |
 |---|---|---|---|---|---|---|
 | `dss.request` | L É C | L É | L É | L | L É | L É C S |
 | `dss.request.line` | L É C | L É | L É C | L | L | L É C S |
 | `dss.service` | L | L É C S | L | L | — | L É C S |
+| `dss.template` | L É C S | L É C S | L É C S | — | — | L É C S |
+| `dss.template.line` | L É C S | L É C S | L É C S | — | — | L É C S |
+| `dss.template.supprimer.wizard` | L É C S | L É C S | L É C S | — | — | L É C S |
+| `stock.production.lot` | L | L | L | L | L | — |
 | `dss.delegation` | — | L É C | — | — | L É C | L É C S |
 | `dss.validation.chef.wizard` | — | L É C S | — | — | — | — |
 | `dss.validation.stock.wizard` | — | — | L É C S | — | — | — |
 | `dss.qty.sortie.wizard` et sa ligne | — | — | L É C S | — | — | — |
 | `dss.rejet.wizard` | — | L É C S | L É C S | — | — | — |
 | `dss.cloture.wizard` et sa ligne | L É C S | L É C S | — | — | — | — |
+| `dss.auto_validation.wizard` | — | L É C S | — | — | — | L É C S |
+| `dss.validation.finale.retour.wizard` | — | — | — | — | L É C S | L É C S |
+| `dss.stock.alert` | — | — | L | — | L | — |
 | `dss.notification.log` | — | — | — | — | — | L É C |
 
-Aucun rôle métier ne supprime une demande : la suppression est réservée à l'administrateur système. Un Chef ne supprime un `dss.service` que s'il en est le Chef affecté (contrôle dans `unlink()`, depuis `2.20`), et les suppléants agissent par `_dss_role_actor()` sans ACL propre. Seuls `dss.request`, `dss.request.line`, `dss.service`, `dss.delegation` et `dss.notification.log` portent une ligne `base.group_system` ; le superutilisateur ignore de toute façon les ACL. Le détail ligne par ligne figure dans [les droits CRUD](07-securite/01-droits-crud.md).
+Aucun rôle métier ne supprime une demande : la suppression est réservée à l'administrateur système. Un Chef ne supprime un `dss.service` que s'il en est le Chef affecté (contrôle dans `unlink()`, depuis `2.20`), et les suppléants agissent par `_dss_role_actor()` sans ACL propre. Les lignes `base.group_system` couvrent `dss.request`, `dss.request.line`, `dss.service`, `dss.delegation`, `dss.notification.log`, les templates et trois assistants ; `dss.stock.alert` n'en a aucune. Le superutilisateur ignore de toute façon les ACL. Le détail ligne par ligne figure dans [les droits CRUD](07-securite/01-droits-crud.md).
 
 Les droits effectifs peuvent aussi dépendre des ACL des autres modules et des groupes hérités de l'utilisateur. Les restrictions `groups`, `attrs` et les vues en lecture seule ne remplacent pas les contrôles serveur ; Odoo 10 n'applique pas les ACL aux `TransientModel`, donc les assistants doivent contrôler leurs actions dans leurs méthodes.
 

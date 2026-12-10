@@ -21,6 +21,10 @@
 | `dss.delegation` | [`dss_delegation.py`](../../models/dss_delegation.py) | Modèle persistant | Délégation (suppléance) d'un rôle Chef DSS ou Chef Magasin, avec fenêtre de dates et motif. Voir [la fiche dédiée](09-dss-delegation.md). |
 | `stock.location` (extension) | [`stock_location.py`](../../models/stock_location.py) | Extension | Indicateur `double_validation_requise`, modifiable par l'administrateur seulement. |
 | `dss.stock.alert` | [`dss_stock_alert.py`](../../models/dss_stock_alert.py) | Modèle persistant | Suivi du stock par couple article/emplacement : niveau constaté, dernier niveau notifié et valeurs du dernier passage. Voir [la fiche dédiée](10-dss-stock-alert.md). |
+| `dss.template` | [`dss_template.py`](../../models/dss_template.py) | Modèle persistant | Kit d'articles propre à un service (AM-02). Voir [la fiche dédiée](11-dss-template.md). |
+| `dss.template.line` | [`dss_template.py`](../../models/dss_template.py) | Modèle persistant | Article et quantité d'un template. |
+| `dss.template.supprimer.wizard` | [`dss_template_supprimer_wizard.py`](../../models/dss_template_supprimer_wizard.py) | `TransientModel` | Confirmation avant suppression d'un template. |
+| `dss.request` (extension templates) | [`dss_request_template.py`](../../models/dss_request_template.py) | `_inherit` | Champs `template_ids`, `dss_a_un_service` et `dss_a_des_templates`, application d'un template et ouverture du formulaire de création. |
 
 > Depuis la version `2.16`, le module n'étend plus `product.template`, `stock.picking` ni `stock.immediate.transfer` : le circuit DSS parallèle qu'ils portaient n'a jamais été utilisé et a été retiré. Voir [les extensions](08-heritages.md).
 
@@ -40,6 +44,8 @@ dss.request
 Wizards temporaires -> dss.request / dss.request.line
 dss.notification.log -> dss.request + mail.mail
 dss.stock.alert -> product.product + stock.location
+dss.template -> dss.service + stock.location
+dss.template.line -> dss.template + product.product
 ```
 
 ## 3. Découpage par responsabilité
@@ -56,6 +62,9 @@ dss.stock.alert -> product.product + stock.location
 | `dss_delegation.py` | Délégations de suppléance et fonction centrale du rôle agissant. |
 | `stock_location.py` | Indicateur d'emplacement soumis à la double validation. |
 | `dss_stock_alert.py` | Périmètre des couples à surveiller, calcul des niveaux, courriels groupés AM-12 et cron horaire. |
+| `dss_template.py` | Templates de matériel, contraintes, aperçu des articles et actions de card. |
+| `dss_request_template.py` | Application d'un template sur une DSS et panneau de l'onglet Articles. |
+| `dss_template_supprimer_wizard.py` | Confirmation de suppression d'un template. |
 
 L'ordre des imports est défini dans [`models/__init__.py`](../../models/__init__.py). Les extensions se rattachent aux modèles par leur nom technique Odoo; elles ne créent pas toutes une nouvelle table. `dss_delegation` (qui étend `dss.request`) doit être importé **après** `dss_request_workflow`.
 

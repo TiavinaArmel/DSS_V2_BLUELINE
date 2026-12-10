@@ -328,3 +328,42 @@ PDF/BL avec un numéro, absence de test automatique dédié. Documentation :
 [le guide AM-03](04-workflow/fonctionnement_am03_numeros_de_serie.md).
 
 <!-- dispatché vers : 09-maintenance/00-depannage.md, 04-workflow/00-cycle-de-vie.md, 26/11/2026 -->
+
+## 12. AM-02 — templates de matériel (version 2.33)
+
+Les trois blocs demandés sont en place : modèles et sécurité, application
+d'un template, panneau dans l'onglet « Articles ». Aucun commit n'a été fait
+pour ce lot.
+
+| Point | État |
+|---|---|
+| `dss.template` et `dss.template.line` | Terminé |
+| Service forcé à la création, immuable hors administrateur | Terminé |
+| Quatre règles d'enregistrement par service | Terminé |
+| Contraintes : titre unique par service, article unique, quantité > 0, entier si série | Terminé |
+| `appliquer_template()` : addition, N lignes de 1 pour les séries, emplacement non écrasé | Terminé |
+| Message dans l'historique avec lignes ajoutées et articles ignorés | Terminé |
+| Panneau en deux colonnes (60 % / 40 %, empilement sous 992 px), cards, boutons Utiliser/Modifier/Supprimer | Terminé |
+| Assistant de confirmation de suppression (`confirm` absent des cards Odoo 10) | Terminé |
+| Menu « Templates » | Terminé |
+| Colonnes de l'onglet Articles : 6 visibles, `manque_enreg` et `motif_ecart` masqués | Terminé |
+| Message « Aucun template pour votre service. » (`dss_a_des_templates`) | Terminé |
+| « + Nouveau Template » sans création de DSS (`special="1"`) | Terminé |
+
+Contrôles exécutés : `-u dss_v2` sans erreur, `fields_view_get` du formulaire,
+sous-vue kanban chargée (3 champs, 3 boutons), visibilité et actions testées
+en shell avec de vrais utilisateurs de deux services, puis rollback.
+
+Deuxième passe (disposition et boutons) : `fields_view_get` contient
+`dss_articles_split`, `dss_a_des_templates` et `special="1"`, plus aucun
+`col-md-8`. Création, modification et suppression d'un template laissent
+`dss.request` à 94 enregistrements. `default_get` de `dss_a_des_templates`
+vaut `False` sans template et `True` avec. Deux services et deux utilisateurs
+ne voient que leurs templates ; un template d'un autre service est refusé par
+`AccessError`. La base a été laissée propre (94 DSS, 0 template).
+
+Non vérifié : rendu navigateur du panneau et des cards, disposition 60/40 sans
+défilement horizontal, absence de création de DSS au clic, clic réel sur un
+bouton de card, rechargement automatique du panneau après création d'un
+template, tests automatiques (aucun test livré pour AM-02). Documentation :
+[la fiche des templates](02-models/11-dss-template.md).

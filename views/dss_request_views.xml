@@ -295,6 +295,16 @@
                     <!-- notebook crée des onglets ; cette page contient les articles de la demande. -->
                     <notebook>
                         <page string="Articles">
+                            <!-- Champs techniques : message "aucun service" et
+                                 message "aucun template". -->
+                            <field name="dss_a_un_service" invisible="1" />
+                            <field name="dss_a_des_templates" invisible="1" />
+                            <!-- Disposition 60 % / 40 % : les deux blocs sont
+                                 cote a cote et s'empilent sous 992 px. Les
+                                 styles sont dans static/src/css/dss_chatter.css
+                                 (classes dss_articles_split). -->
+                            <div class="dss_articles_split">
+                            <div class="dss_articles_table">
                             <field name="line_ids"
                                 attrs="{'readonly': [('state', '!=', 'brouillon')]}">
                                 <tree editable="bottom"
@@ -302,27 +312,108 @@
                                     <field name="product_id"
                                         context="{'dss_location_id': parent.location_id}" />
                                     <field name="tracking" invisible="1" />
-                                    <field name="lot_id"
+                                    <field name="lot_id" string="N° de série"
                                         attrs="{'invisible': ['|', ('tracking', '!=', 'serial'), ('is_retour_materiel', '=', True)]}" />
                                     <field name="stock_fige" invisible="1" />
-                                    <field name="qty_dispo" readonly="1"
+                                    <field name="qty_dispo" readonly="1" string="Qté dispo"
                                         attrs="{'invisible': [('stock_fige', '=', True)]}" />
-                                    <field name="manque_enreg" readonly="1"
-                                        attrs="{'invisible': [('stock_fige', '=', True)]}" />
+                                    <!-- Qte manquante et Motif de l'écart restent
+                                         declarees mais masquees : la decoration
+                                         rouge lit manque_enreg, et le motif n'est
+                                         saisi que dans l'assistant « Modifier Qte ».
+                                         Odoo 10 n'a pas column_invisible : un attrs
+                                         sur une colonne viderait la cellule en
+                                         laissant l'entete. -->
+                                    <field name="manque_enreg" readonly="1" invisible="1" />
                                     <field name="alerte_enreg" readonly="1" invisible="1" />
                                     <field name="qty_demandee_readonly" invisible="1" />
                                     <field name="is_sortie_only" invisible="1" />
                                     <field name="is_retour_materiel" invisible="1" />
-                                    <field name="qty_demandee"
+                                    <field name="qty_demandee" string="Qté demandée"
                                         attrs="{'readonly': ['|',
                                             ('qty_demandee_readonly', '=', True),
                                             ('is_retour_materiel', '=', True)]}" />
-                                    <field name="qty_retour"
+                                    <field name="qty_retour" string="Qté retour"
                                         attrs="{'readonly': [('is_sortie_only', '=', True)]}" />
-                                    <field name="motif_ecart" readonly="1" />
+                                    <field name="motif_ecart" readonly="1" invisible="1" />
                                     <field name="observation" />
                                 </tree>
                             </field>
+                            </div>
+                            <!-- Panneau des templates du service (AM-02).
+                                 Masque hors brouillon et pour un retour de
+                                 materiel : la DSS ne consomme pas de stock. -->
+                            <div class="dss_articles_panel"
+                                attrs="{'invisible': ['|', ('state', '!=', 'brouillon'),
+                                        ('type_intervention', '=', 'retour_materiel')]}">
+                                <h4>Templates de mon service</h4>
+                                <div attrs="{'invisible': [('dss_a_un_service', '=', True)]}">
+                                    <p class="text-muted">Aucun service n'est rattaché à votre compte</p>
+                                </div>
+                                <div attrs="{'invisible': ['|', ('dss_a_un_service', '=', False),
+                                        ('dss_a_des_templates', '=', True)]}">
+                                    <p class="text-muted">Aucun template pour votre service.</p>
+                                </div>
+                                <field name="template_ids" mode="kanban"
+                                    context="{'dss_id': active_id}"
+                                    attrs="{'invisible': [('dss_a_un_service', '=', False)]}">
+                                    <!-- create/delete natifs desactives : sur un
+                                         Many2many, ils ecrivent sur la DSS.
+                                         La suppression passe par l'assistant. -->
+                                    <kanban create="false" delete="false" quick_create="false">
+                                        <templates>
+                                            <t t-name="kanban-box">
+                                                <div class="oe_kanban_card">
+                                                    <div class="o_kanban_card_header">
+                                                        <strong><field name="name" /></strong>
+                                                    </div>
+                                                    <div>
+                                                        <field name="resume_articles" invisible="1" />
+                                                        <t t-raw="record.resume_articles.raw_value" />
+                                                    </div>
+                                                    <div class="text-muted">
+                                                        <i class="fa fa-map-marker" />
+                                                        <field name="location_id" />
+                                                    </div>
+                                                    <div class="text-right">
+                                                        <button type="object" name="action_utiliser"
+                                                            class="btn btn-xs btn-primary" string="Utiliser"
+                                                            title="Utiliser">
+                                                            <i class="fa fa-play" />
+                                                        </button>
+                                                        <!-- type="open" : ouvre le
+                                                             formulaire du template
+                                                             dans une fenetre, sans
+                                                             enregistrer la DSS. -->
+                                                        <button type="open"
+                                                            class="btn btn-xs btn-default" string="Modifier"
+                                                            title="Modifier">
+                                                            <i class="fa fa-pencil" />
+                                                        </button>
+                                                        <button type="object" name="action_demander_suppression"
+                                                            class="btn btn-xs btn-danger" string="Supprimer"
+                                                            title="Supprimer">
+                                                            <i class="fa fa-trash" />
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            </t>
+                                        </templates>
+                                    </kanban>
+                                </field>
+                                <!-- special="1" : Odoo 10 enregistre la DSS
+                                     avant tout bouton de formulaire
+                                     (form_widgets.js, execute_action appelle
+                                     recursive_save). Avec special, l'appel
+                                     part directement, sans creer de DSS. -->
+                                <button name="action_nouveau_template" type="object"
+                                    special="1"
+                                    class="btn btn-default btn-block"
+                                    attrs="{'invisible': [('dss_a_un_service', '=', False)]}">
+                                    + Nouveau Template
+                                </button>
+                            </div>
+                            </div>
                         </page>
                         <page string="Stock à la validation"
                             attrs="{'invisible': [('state', 'not in', ['attente_validation_finale', 'attente_retour', 'saisie_retour', 'retour_effectue', 'approuve', 'cloture'])]}">
