@@ -223,13 +223,16 @@
                     formulaire. -->
                     <group>
                         <group>
-                            <!-- Ces informations sont modifiables uniquement tant que la demande
-                            est en brouillon. -->
+                            <!-- Ordre souhaite : type d'intervention, emplacement,
+                            BCI, service demandeur, client, lieu d'intervention,
+                            date d'intervention. -->
+                            <field name="type_intervention"
+                                attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
+                            <field name="location_id"
+                                attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <field name="bci"
                                 attrs="{'readonly': ['|', ('state', '!=', 'brouillon'), ('type_intervention', '=', False)]}" />
                             <!-- le champs de BCI sera grisé si la DSS n'est plus en brouillon ou si le type d'intervention est vide -->
-                            <field name="partner_id"
-                                attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <!-- Le service est déterminé automatiquement depuis le profil du
                             demandeur. -->
                             <field name="service_demandeur_id"
@@ -238,11 +241,11 @@
                             <field name="is_current_user_chef" invisible="1" />
                             <field name="current_user_titulaire_absent" invisible="1" />
                             <field name="can_auto_valider_chef" invisible="1" />
+                            <field name="partner_id"
+                                attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <field name="lieu_intervention"
                                 attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <field name="date_intervention"
-                                attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
-                            <field name="location_id"
                                 attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <!-- attrs applique des domaines pour masquer, rendre obligatoire ou
                             verrouiller la destination. -->
@@ -254,8 +257,6 @@
                         <group>
                             <!-- Le type est saisi ; le sens du mouvement et l'indicateur d'écart
                             sont en lecture seule. -->
-                            <field name="type_intervention"
-                                attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <field name="sens_mouvement" readonly="1" />
                             <field name="has_ecart" readonly="1" />
                             <!-- Double validation : indicateur mémorisé à la
