@@ -339,6 +339,8 @@ class DssRequestWorkflow(models.Model):
             if rec.state != "valide_magasin":
                 raise ValidationError("La demande doit etre en Validation Stock.")
 
+            rec._dss_verifier_series_avant_validation()
+
             # Stock fige AVANT tout mouvement et dans la meme transaction :
             # la fiche gardera le stock d'avant la sortie, sans alerte.
             rec._dss_figer_stock_validation_magasin()
@@ -360,6 +362,7 @@ class DssRequestWorkflow(models.Model):
 
             # Prépare les quantités et calcule l'écart avant le mouvement.
             rec._prepare_quantities_before_stock_validation()
+            rec._dss_verifier_series_avant_validation(verifier_sortie=True)
 
             # ------------------------------------------------------------------
             # DOUBLE VALIDATION : le magasinier ne peut pas approuver seul
@@ -797,6 +800,8 @@ class DssRequestWorkflow(models.Model):
         """
         self.ensure_one()
         acteur, pour = self._check_validation_finale_access()
+
+        self._dss_verifier_series_avant_validation(verifier_sortie=True)
 
         # Signature tracée avant la transition : elle appartient à l'étape
         # que l'on vient de franchir, comme pour le Chef et le Magasin.

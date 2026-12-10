@@ -58,6 +58,151 @@ class DssRequestStock(models.Model):
         reserve = self._dss_qty_attendue_origine().get(product.id, 0.0)
         return max(qty - reserve, 0.0)
 
+    def _dss_lignes_series_sortie(self):
+        self.ensure_one()
+        if (
+            self.type_intervention == "retour_materiel"
+            or not self._dss_sortie_consomme_stock()
+        ):
+            return self.env["dss.request.line"]
+        return self.line_ids.filtered(
+            lambda line: (
+                not line.is_retour_complement
+                and line.product_id.tracking == "serial"
+            )
+        )
+
+    def _dss_verifier_series_avant_validation(self, verifier_sortie=False):
+        """Vérifie et verrouille les numéros qui seront sortis."""
+        self.ensure_one()
+        lignes = self._dss_lignes_series_sortie()
+        if not lignes:
+            return
+        if not self.location_id:
+            raise ValidationError(
+                u"Un emplacement source est requis pour vérifier les numéros "
+                u"de série de la DSS %s." % (self.name or u"sans référence")
+            )
+
+        for ligne in lignes:
+            if not ligne.lot_id:
+                raise ValidationError(
+                    u"Numéro de série manquant pour l'article %s (DSS %s)."
+                    % (
+                        ligne.product_id.name or u"sans article",
+                        self.name or u"sans référence",
+                    )
+                )
+            lot = ligne.lot_id.sudo()
+            if float_compare(
+                ligne.qty_demandee, 1.0, precision_digits=2
+            ) != 0:
+                raise ValidationError(
+                    u"L'article %s doit avoir une quantité demandée de 1 "
+                    u"pour le numéro de série %s (DSS %s)."
+                    % (
+                        ligne.product_id.name or u"sans article",
+                        lot.name,
+                        self.name or u"sans référence",
+                    )
+                )
+            if verifier_sortie and float_compare(
+                ligne.qty_sortie, 1.0, precision_digits=2
+            ) != 0:
+                raise ValidationError(
+                    u"L'article %s doit sortir en quantité 1 pour le numéro "
+                    u"de série %s (DSS %s)."
+                    % (
+                        ligne.product_id.name or u"sans article",
+                        lot.name,
+                        self.name or u"sans référence",
+                    )
+                )
+            if lot.product_id.id != ligne.product_id.id:
+                raise ValidationError(
+                    u"Le numéro de série %s ne correspond pas à l'article %s "
+                    u"(DSS %s)."
+                    % (
+                        lot.name,
+                        ligne.product_id.name or u"sans article",
+                        self.name or u"sans référence",
+                    )
+                )
+            autre = self.env["dss.request.line"].sudo().search(
+                [
+                    ("lot_id", "=", lot.id),
+                    ("id", "!=", ligne.id),
+                    ("request_id", "!=", False),
+                    ("request_id.state", "not in", ("rejete", "cloture")),
+                ],
+                limit=1,
+            )
+            if autre:
+                raise ValidationError(
+                    u"Le numéro de série %s est déjà utilisé sur la DSS %s "
+                    u"(article %s)."
+                    % (
+                        lot.name,
+                        autre.request_id.name or u"sans référence",
+                        ligne.product_id.name or u"sans article",
+                    )
+                )
+
+        # Verrouille les quants dans un ordre stable jusqu'à la fin de la
+        # transaction, afin que deux validations ne réservent pas le même SN.
+        for ligne in sorted(lignes, key=lambda item: (item.lot_id.id, item.id)):
+            self.env.cr.execute(
+                """
+                SELECT id, qty
+                  FROM stock_quant
+                 WHERE product_id = %s
+                   AND location_id = %s
+                   AND lot_id = %s
+                   AND qty > 0
+                   AND reservation_id IS NULL
+                 ORDER BY id
+                   FOR UPDATE
+                """,
+                (
+                    ligne.product_id.id,
+                    self.location_id.id,
+                    ligne.lot_id.id,
+                ),
+            )
+            quants = self.env.cr.fetchall()
+            quantite_disponible = sum(quant[1] for quant in quants)
+            if float_compare(
+                quantite_disponible, 1.0, precision_digits=2
+            ) < 0:
+                raise ValidationError(
+                    u"Le numéro de série %s de l'article %s n'est plus "
+                    u"disponible dans l'emplacement source de la DSS %s."
+                    % (
+                        ligne.lot_id.sudo().name,
+                        ligne.product_id.name or u"sans article",
+                        self.name or u"sans référence",
+                    )
+                )
+
+    def _dss_qty_disponible_lot(self, line):
+        """Quantité du seul numéro de série de la ligne à la source."""
+        self.ensure_one()
+        if not self.location_id or not line.product_id or not line.lot_id:
+            return 0.0
+        quants = self.env["stock.quant"].sudo().read_group(
+            [
+                ("location_id", "=", self.location_id.id),
+                ("product_id", "=", line.product_id.id),
+                ("lot_id", "=", line.lot_id.id),
+            ],
+            ["qty"],
+            [],
+        )
+        quantity = quants and (quants[0].get("qty") or 0.0) or 0.0
+        return 1.0 if float_compare(
+            quantity, 0.0, precision_digits=2
+        ) > 0 else 0.0
+
     def _dss_figer_stock_validation_magasin(self):
         """Fige le stock disponible AVANT le mouvement de la validation Magasin.
 
@@ -67,14 +212,17 @@ class DssRequestStock(models.Model):
         recalcul ne compare la DSS au stock deja consomme.
         """
         self.ensure_one()
+        lignes_series_ids = set(self._dss_lignes_series_sortie().ids)
         for line in self.line_ids:
+            if line.id in lignes_series_ids and line.lot_id:
+                quantite_figee = self._dss_qty_disponible_lot(line)
+            else:
+                quantite_figee = self._dss_qty_disponible(line.product_id)
             # Le contexte evite que l'ecriture technique ne rappelle
             # _rafraichir_alerte_stock() ligne par ligne.
             line.sudo().with_context(dss_alerte_stock_refresh=True).write(
                 {
-                    "qty_dispo_figee": self._dss_qty_disponible(
-                        line.product_id
-                    ),
+                    "qty_dispo_figee": quantite_figee,
                     "manque_enreg": 0.0,
                     "alerte_enreg": False,
                 }
@@ -355,6 +503,65 @@ class DssRequestStock(models.Model):
         picking.action_done()
         return picking
 
+    def _dss_renseigner_lots_operations(self, picking):
+        """Fait correspondre les numéros des opérations aux mouvements DSS."""
+        serial_moves = picking.move_lines.filtered(
+            lambda move: (
+                move.product_id.tracking == "serial"
+                and move.restrict_lot_id
+            )
+        )
+        if not serial_moves:
+            return
+        for operation in picking.pack_operation_ids:
+            liens = operation.linked_move_operation_ids.filtered(
+                lambda link: (
+                    link.move_id.product_id.tracking == "serial"
+                    and link.move_id.restrict_lot_id
+                )
+            )
+            if not liens:
+                continue
+            lots_quantites = {}
+            for lien in liens:
+                lot_id = lien.move_id.restrict_lot_id.id
+                quantite = lien.move_id.product_id.uom_id._compute_quantity(
+                    lien.qty, operation.product_uom_id
+                )
+                lots_quantites[lot_id] = (
+                    lots_quantites.get(lot_id, 0.0) + quantite
+                )
+            quantite_totale = sum(lots_quantites.values())
+            if float_compare(
+                quantite_totale,
+                operation.product_qty,
+                precision_rounding=operation.product_uom_id.rounding,
+            ) != 0:
+                raise ValidationError(
+                    u"Les numéros de série réservés ne correspondent pas "
+                    u"aux quantités du transfert %s."
+                    % (picking.name or picking.origin or u"")
+                )
+            commandes_lots = [(5, 0, 0)]
+            for lot_id, quantite in lots_quantites.items():
+                commandes_lots.append(
+                    (
+                        0,
+                        0,
+                        {
+                            "lot_id": lot_id,
+                            "qty": quantite,
+                            "qty_todo": quantite,
+                        },
+                    )
+                )
+            operation.write(
+                {
+                    "pack_lot_ids": commandes_lots,
+                    "qty_done": quantite_totale,
+                }
+            )
+
     def _generer_mouvement_sortie(self):
         """Transfère les quantités sorties de l'emplacement vers le client."""
         # Cette méthode traite une seule demande, condition nécessaire à ensure_one().
@@ -423,11 +630,20 @@ class DssRequestStock(models.Model):
                     "location_id": self.location_id.id,
                     "location_dest_id": emplacement_destination.id,
                     "picking_id": picking.id,
+                    "restrict_lot_id": (
+                        ligne.lot_id.id
+                        if (
+                            ligne.product_id.tracking == "serial"
+                            and not ligne.is_retour_complement
+                        )
+                        else False
+                    ),
                 }
             )
         # Ces actions Odoo confirment, réservent puis terminent réellement le transfert.
         picking.action_confirm()
         picking.action_assign()
+        self._dss_renseigner_lots_operations(picking)
         picking.action_done()
         # Conserve le lien vers le transfert pour le retrouver depuis la demande DSS.
         self.picking_id = picking.id
@@ -542,11 +758,20 @@ class DssRequestStock(models.Model):
                     "location_id": self.location_id.id,
                     "location_dest_id": self.location_dest_id.id,
                     "picking_id": picking.id,
+                    "restrict_lot_id": (
+                        ligne.lot_id.id
+                        if (
+                            ligne.product_id.tracking == "serial"
+                            and not ligne.is_retour_complement
+                        )
+                        else False
+                    ),
                 }
             )
         # Termine le cycle standard : confirmation, réservation, puis validation du transfert.
         picking.action_confirm()
         picking.action_assign()
+        self._dss_renseigner_lots_operations(picking)
         picking.action_done()
         # Enregistre le transfert créé sur la demande DSS.
         self.picking_id = picking.id

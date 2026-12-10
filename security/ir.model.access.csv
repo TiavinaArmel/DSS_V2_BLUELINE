@@ -9,6 +9,7 @@ access_dss_request_line_chef,dss.request.line chef,model_dss_request_line,group_
 access_dss_request_line_magasin,dss.request.line magasin,model_dss_request_line,group_dss_magasin,1,1,1,0
 access_dss_request_line_securite,dss.request.line securite,model_dss_request_line,group_dss_securite,1,0,0,0
 access_dss_request_line_system,dss.request.line system,model_dss_request_line,base.group_system,1,1,1,1
+access_stock_production_lot_demandeur,stock.production.lot demandeur,stock.model_stock_production_lot,group_dss_demandeur,1,0,0,0
 access_dss_service_internal,dss.service internal,model_dss_service,base.group_user,1,0,0,0
 access_dss_service_demandeur,dss.service demandeur,model_dss_service,group_dss_demandeur,1,0,0,0
 access_dss_service_magasin,dss.service magasin,model_dss_service,group_dss_magasin,1,0,0,0

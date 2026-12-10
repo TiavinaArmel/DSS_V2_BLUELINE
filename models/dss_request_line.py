@@ -341,7 +341,18 @@ class DssRequestLine(
                 ("reservation_id", "=", False),
             ]
         )
-        return quants.mapped("lot_id")
+        lots = quants.mapped("lot_id")
+        if not lots:
+            return lots
+        lots_utilises = self.env["dss.request.line"].sudo().search(
+            [
+                ("lot_id", "in", lots.ids),
+                ("id", "!=", self.id or 0),
+                ("request_id", "!=", False),
+                ("request_id.state", "not in", ("rejete", "cloture")),
+            ]
+        ).mapped("lot_id")
+        return lots - lots_utilises
 
     def _dss_lot_est_disponible(self, lot):
         """Vrai si le lot est encore disponible dans l'emplacement source."""
