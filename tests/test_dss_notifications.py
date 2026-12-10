@@ -23,6 +23,13 @@ from datetime import datetime, timedelta
 
 
 class TestDssNotifications(common.TransactionCase):
+    # Post-installation : tous les modules installes (dont purchase, charge
+    # apres dss_v2) sont alors dans le registre. Sans cela, les champs
+    # required de purchase (purchase_warn, NOT NULL) manquent a l'INSERT
+    # d'un article ou d'un partenaire et la suite echoue en IntegrityError.
+    at_install = False
+    post_install = True
+
     """Verifie le routage des notifications DSS sans utiliser de serveur SMTP."""
 
     def setUp(self):

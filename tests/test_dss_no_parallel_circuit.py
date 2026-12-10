@@ -27,6 +27,13 @@ from odoo.tests import common
 
 
 class TestDssNoParallelCircuit(common.TransactionCase):
+    # Post-installation : tous les modules installes (dont purchase, charge
+    # apres dss_v2) sont alors dans le registre. Sans cela, les champs
+    # required de purchase (purchase_warn, NOT NULL) manquent a l'INSERT
+    # d'un article ou d'un partenaire et la suite echoue en IntegrityError.
+    at_install = False
+    post_install = True
+
     """Vérifie que les extensions du circuit parallèle restent absentes."""
 
     def test_stock_picking_has_no_dss_fields(self):
@@ -65,6 +72,10 @@ class TestDssNoParallelCircuit(common.TransactionCase):
 
 
 class TestDssNoPhantomWizardMethod(common.TransactionCase):
+    # Meme raison que la classe precedente : tests en post-installation.
+    at_install = False
+    post_install = True
+
     """Vérifie la suppression de la méthode d'ouverture sans modèle (2.17)."""
 
     def test_approval_wizard_method_is_removed(self):
