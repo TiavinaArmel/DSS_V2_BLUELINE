@@ -75,8 +75,7 @@ une demande en brouillon peut donc faire entrer un couple dans le périmètre.
 
 La quantité est calculée depuis `stock.quant.qty` à l'emplacement exact de la
 demande. Les sous-emplacements ne sont pas ajoutés et le calcul ne soustrait
-ni les DSS en attente ni les réservations Odoo : ce n'est pas une projection
-du stock libre. S'il n'existe aucun quant pour le couple, la quantité prise
+ni les réservations Odoo : ce n'est pas une projection du stock libre. S'il n'existe aucun quant pour le couple, la quantité prise
 en compte est zéro.
 
 Le paramètre `dss.alerte_stock_jours` contrôle la fenêtre de surveillance;
@@ -102,11 +101,9 @@ deux décimales.
 | `0 < quantité <= seuil` | `bas` | Il reste du stock, mais il est au seuil ou en dessous. |
 | `quantité > seuil` | `ok` | Le stock dépasse le seuil. |
 
-Le nombre **DSS en attente** est une information complémentaire, pas une
-condition pour déclencher l'alerte. Il compte les demandes qui consomment du
-stock pour le couple et dont l'état n'est ni `brouillon`, `cloture` ni `rejete`.
-Dans le courriel de rupture, jusqu'à dix références DSS sont affichées par
-article; les autres sont indiquées sous la forme « et N autres ».
+Depuis le retrait des DSS de reste, le courriel de rupture ne mentionne plus
+aucune DSS : il liste l'article, l'emplacement et le stock, puis demande de
+prévoir un réapprovisionnement.
 
 ## 5. Quand un courriel est-il créé ?
 
@@ -175,8 +172,8 @@ l'instance.
 
 Le menu **Alertes de stock**, accessible aux groupes Magasin et Chef Magasin,
 affiche les derniers niveaux enregistrés. La liste est en lecture seule et
-présente l'article, l'emplacement, le niveau, la quantité constatée, le seuil,
-le nombre de DSS en attente et la date du dernier courriel mis en file. Les
+présente l'article, l'emplacement, le niveau, la quantité constatée, le seuil
+et la date du dernier courriel mis en file. Les
 filtres **Faible**, **Rupture** et **Tous sauf OK**
 permettent de retrouver les alertes.
 

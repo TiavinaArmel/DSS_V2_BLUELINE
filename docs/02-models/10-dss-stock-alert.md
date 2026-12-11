@@ -26,7 +26,6 @@ Source : [`models/dss_stock_alert.py`](../../models/dss_stock_alert.py).
 | `niveau_notifie` | Selection | Dernier niveau pour lequel un courriel a réellement été mis en file, ou acquitté sans courriel. Défaut `ok`, `copy=False`. |
 | `qty_actuelle` | Float (16,2) | Quantité disponible lue sur le quant de l'emplacement exact au dernier passage. |
 | `seuil` | Float (16,2) | Seuil appliqué lors du dernier passage. Recopié pour garder une trace lisible si le paramètre change. |
-| `nb_dss_attente` | Integer | Nombre de DSS engagées qui attendent cet article sur cet emplacement. Information de lecture, pas une condition d'alerte. |
 | `date_derniere_alerte` | Datetime | Date du dernier courriel mis en file (ou du dernier acquittement) pour ce couple. |
 
 Contraintes et tri :
@@ -51,9 +50,8 @@ Contraintes et tri :
 Le seuil vient de `_get_seuil()` (paramètre `dss.seuil_stock_bas`, défaut `20`).
 Une valeur absente, vide, non numérique ou négative retombe sur `20`.
 
-Les DSS en attente ne changent pas le niveau. Elles servent au courriel de
-rupture, qui peut demander un réapprovisionnement quand au moins une DSS attend
-l'article.
+Le courriel de rupture ne fait plus référence aux DSS : l'envoi d'une demande
+est refusé quand le stock manque, et aucune DSS n'attend plus de stock.
 
 ## 4. `niveau` et `niveau_notifie`
 
@@ -89,7 +87,6 @@ Après une mise en file réussie, `niveau_notifie` reçoit le niveau du courriel
 run_check()
 |-- _perimetre_couples()   1 requete SQL : couples a surveiller
 |-- _calculer_stocks()     1 read_group : quantite par couple
-|-- _dss_en_attente()      1 requete SQL : references DSS engagees
 |-- _get_seuil()           parametre systeme
 |-- search([])             toutes les alertes existantes, en un dict
 |-- libelles article/emplacement lus en une fois (prefetch)
@@ -103,9 +100,8 @@ Détail des étapes :
 | Méthode | Rôle |
 |---|---|
 | `_perimetre_couples()` | Couples issus des lignes de DSS créées pendant les `_get_jours()` derniers jours (défaut `90`), pour un article de type `product`, un emplacement `internal`, un sens qui consomme du stock (`Sortie`, `Transfert`, `Sortie + Entree`) et une demande non rejetée. Une seule requête SQL. |
-| `_calculer_stocks(couples)` | Somme `stock.quant.qty` par couple, avec `read_group` en `sudo()`. Emplacement exact, sans sous-emplacements, sans déduction des DSS en attente ni des réservations. Un couple sans quant vaut `0.0`. |
-| `_dss_en_attente(couples)` | Références des DSS qui consomment du stock et dont l'état n'est ni `brouillon` ni `rejete`, ni un état après validation Magasin (`attente_validation_finale`, `attente_retour`, `saisie_retour`, `retour_effectue`, `approuve`, `cloture`). Une seule requête SQL. Voir [le figeage du stock](../04-workflow/05-stock-fige-validation-magasin.md). |
-| `_traiter_couple(couple, qty, seuil, dss_refs, alerte=None, noms=None)` | Met à jour la ligne existante, ou la crée dans un savepoint si elle manque. N'écrit que si une valeur change. Ne touche pas `niveau_notifie` pour un couple à signaler. |
+| `_calculer_stocks(couples)` | Somme `stock.quant.qty` par couple, avec `read_group` en `sudo()`. Emplacement exact, sans sous-emplacements et sans déduction des réservations. Un couple sans quant vaut `0.0`. |
+| `_traiter_couple(couple, qty, seuil, alerte=None, noms=None)` | Met à jour la ligne existante, ou la crée dans un savepoint si elle manque. N'écrit que si une valeur change. Ne touche pas `niveau_notifie` pour un couple à signaler. |
 | `run_check()` | Orchestration. Chaque couple est traité dans un `savepoint` : une erreur n'arrête pas les autres. |
 
 Le dictionnaire des alertes existantes et les libellés sont construits une
@@ -123,7 +119,7 @@ Résultat retourné :
 ```
 
 Chaque `ligne` contient `alert` (enregistrement `dss.stock.alert`), `product`,
-`location`, `qty`, `seuil`, `dss_refs` (liste de références) et `nb_dss`.
+`location`, `qty` et `seuil`.
 
 ## 6. Cron
 
@@ -155,7 +151,7 @@ par exécution** :
 | Niveau | Sujet | Tableau |
 |---|---|---|
 | `bas` | `Stock faible - N article(s)` | Article / Emplacement / Stock actuel / Seuil |
-| `rupture` | `Rupture de stock - N article(s)` | Article / Emplacement / Stock / DSS en attente |
+| `rupture` | `Rupture de stock - N article(s)` | Article / Emplacement / Stock, puis « Merci de prévoir un réapprovisionnement. » |
 
 Règles appliquées :
 
@@ -169,9 +165,8 @@ Règles appliquées :
 - le corps est rendu par les templates QWeb de
   [`dss_stock_alert_mail.xml`](../../data/dss_stock_alert_mail.xml) ; `t-esc`
   échappe tout nom venu de la base ;
-- jusqu'à dix références DSS par article, puis « et N autres » ;
-- si au moins une DSS attend, le corps ajoute : « Merci de faire un
-  réapprovisionnement : des DSS sont en attente. » ;
+- le corps de rupture ajoute la phrase fixe : « Merci de prévoir un
+  réapprovisionnement. » ;
 - aucun lien et aucun logo : `web.base.url` vaut une adresse de bouclage sur
   cette installation ;
 - `niveau_notifie` et `date_derniere_alerte` sont écrits **après** la création
@@ -217,8 +212,7 @@ aussi `0` et les valeurs négatives.
   reflété en temps réel dans la liste.
 - Le périmètre dépend de la date de création des DSS : un article jamais
   demandé pendant la fenêtre n'est pas surveillé.
-- La quantité lue est celle du quant, sans projection des DSS en attente.
-  `nb_dss_attente` est une information, pas une réservation.
+- La quantité lue est celle du quant, sans projection des réservations.
 - Le cron ne renvoie pas un niveau déjà notifié. Si le courriel est perdu
   après la mise en file, il n'est pas recréé automatiquement.
 - Les niveaux, le regroupement et le réessai sont couverts par

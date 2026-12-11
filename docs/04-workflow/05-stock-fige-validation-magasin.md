@@ -66,7 +66,7 @@ Quand le stock est figé :
 | Mécanisme | Effet |
 |---|---|
 | `_rafraichir_alerte_stock()` | Sort sans recalculer ni écrire : aucune alerte ne remplace la photo. |
-| `dss.stock.alert._dss_en_attente()` | La DSS n'est plus citée dans le courriel de rupture AM-12. |
+| `dss.stock.alert._perimetre_couples()` | La DSS n'entre plus dans les couples surveillés par AM-12 après son figeage (état hors `brouillon` / `rejete` et sortie déjà faite). |
 | Vue formulaire | Colonne « Qté dispo » figée, ligne sans rouge (`manque_enreg` remis à zéro, décoration limitée à `not stock_fige`), bandeau rouge masqué (`a_manque_stock` faux). |
 
 ## 5. Affichage des quantités figées

@@ -90,11 +90,6 @@ class DssStockAlert(models.Model):
         digits=(16, 2),
         copy=False,
     )
-    # Nombre de DSS engagees qui attendent cet article (information de lecture).
-    nb_dss_attente = fields.Integer(
-        string="DSS en attente",
-        copy=False,
-    )
     # Date du dernier courriel (ou du dernier acquittement) pour cet etat.
     date_derniere_alerte = fields.Datetime(
         string="Derniere alerte",
@@ -243,58 +238,7 @@ class DssStockAlert(models.Model):
         return "ok"
 
     @api.model
-    def _dss_en_attente(self, couples):
-        """DSS engagees en attente de chaque couple, en une seule requete.
-
-        Retourne {(emplacement, article): [references DSS]}. Le perimetre est
-        celui du reste du module : tout etat sauf brouillon, cloture, rejete,
-        et un sens qui consomme du stock. Les reliquats sont des DSS comme les
-        autres : ils sont donc comptes.
-        """
-        couples = list(couples)
-        if not couples:
-            return {}
-        perimetre = set(couples)
-        emplacements = sorted(set(couple[0] for couple in couples))
-        articles = sorted(set(couple[1] for couple in couples))
-        request_model = self.env["dss.request"]
-        etats_exclus = list(request_model._DSS_STATES_SANS_ALERTE_RUPTURE)
-        # Les DSS deja validees par le Magasin n'attendent plus de stock :
-        # leur sortie est faite (ou attend la validation finale).
-        for etat in request_model._DSS_STATES_APRES_VALIDATION_MAGASIN:
-            if etat not in etats_exclus:
-                etats_exclus.append(etat)
-        sens = list(request_model._DSS_SENS_QUI_CONSOMMENT)
-        self.env.cr.execute(
-            """
-            SELECT r.location_id, l.product_id, r.name
-              FROM dss_request_line l
-              JOIN dss_request r ON r.id = l.request_id
-             WHERE r.location_id IN %s
-               AND l.product_id IN %s
-               AND r.state NOT IN %s
-               AND r.sens_mouvement IN %s
-             ORDER BY r.id
-            """,
-            (
-                tuple(emplacements),
-                tuple(articles),
-                tuple(etats_exclus),
-                tuple(sens),
-            ),
-        )
-        attentes = {}
-        for location_id, product_id, name in self.env.cr.fetchall():
-            couple = (location_id, product_id)
-            if couple not in perimetre:
-                continue
-            references = attentes.setdefault(couple, [])
-            if name not in references:
-                references.append(name)
-        return attentes
-
-    @api.model
-    def _traiter_couple(self, couple, qty, seuil, dss_refs, alerte=None, noms=None):
+    def _traiter_couple(self, couple, qty, seuil, alerte=None, noms=None):
         """Met a jour l'alerte d'un couple. Retourne (niveau, ligne) ou rien.
 
         `alerte` vient du dictionnaire pre-construit par `run_check()` : plus
@@ -329,7 +273,6 @@ class DssStockAlert(models.Model):
             if not alerte:
                 return (False, None)
         niveau = self._niveau(qty, seuil)
-        nb_dss = len(dss_refs)
         vals = {}
         # Ecriture seulement si une valeur change : pas d'UPDATE inutile a
         # chaque passage horaire.
@@ -337,8 +280,6 @@ class DssStockAlert(models.Model):
             vals["qty_actuelle"] = qty
         if float_compare(alerte.seuil, seuil, precision_digits=2) != 0:
             vals["seuil"] = seuil
-        if alerte.nb_dss_attente != nb_dss:
-            vals["nb_dss_attente"] = nb_dss
         if alerte.niveau != niveau:
             vals["niveau"] = niveau
         a_signaler = False
@@ -371,8 +312,6 @@ class DssStockAlert(models.Model):
                 "location": emplacement or alerte.location_id.display_name,
                 "qty": qty,
                 "seuil": seuil,
-                "dss_refs": list(dss_refs),
-                "nb_dss": nb_dss,
             },
         )
 
@@ -385,7 +324,6 @@ class DssStockAlert(models.Model):
         """
         couples = self._perimetre_couples()
         stocks = self._calculer_stocks(couples)
-        attentes = self._dss_en_attente(couples)
         seuil = self._get_seuil()
         perimetre = set(couples)
         resultat = {"bas": [], "rupture": []}
@@ -432,7 +370,6 @@ class DssStockAlert(models.Model):
                         couple,
                         stocks.get(couple, 0.0),
                         seuil,
-                        attentes.get(couple, []),
                         alerte=existantes.get(couple),
                         noms=noms,
                     )
@@ -492,16 +429,10 @@ class DssStockAlert(models.Model):
                         "article": ligne["product"],
                         "emplacement": ligne["location"],
                         "stock": ligne["qty"],
-                        # Dix references au maximum, puis un compteur
-                        # « et N autres » pour garder le tableau lisible.
-                        "refs": list(ligne["dss_refs"])[:10],
-                        "autres": max(len(ligne["dss_refs"]) - 10, 0),
-                        "nb_dss": ligne["nb_dss"],
                     }
                     for ligne in lignes
                 ],
                 "nb": len(lignes),
-                "dss_attend": any(ligne["nb_dss"] for ligne in lignes),
             }
         corps = self.env["ir.ui.view"].sudo().render_template(xmlid, valeurs)
         if isinstance(corps, str):

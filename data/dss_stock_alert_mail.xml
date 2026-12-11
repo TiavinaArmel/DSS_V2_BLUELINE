@@ -5,8 +5,7 @@
     Un seul courriel par niveau et par passage du cron, quel que soit le
     nombre d'articles. Les valeurs viennent de dss.stock.alert._render_body() :
     - dss_v2.stock_alert_mail_body_bas     : lignes {article, emplacement, stock, seuil}, nb
-    - dss_v2.stock_alert_mail_body_rupture : lignes {article, emplacement, stock,
-                                             refs (10 max), autres, nb_dss}, nb, dss_attend
+    - dss_v2.stock_alert_mail_body_rupture : lignes {article, emplacement, stock}, nb
 
     `t-esc` échappe systématiquement les valeurs venant de la base : un nom
     d'article contenant du HTML est affiché en texte, jamais interprété.
@@ -136,8 +135,6 @@
                                                            border-bottom:1px solid #e5c4bf;">Emplacement</th>
                                     <th align="right" style="padding:9px 10px;
                                                             border-bottom:1px solid #e5c4bf;">Stock</th>
-                                    <th align="left" style="padding:9px 10px;
-                                                           border-bottom:1px solid #e5c4bf;">DSS en attente</th>
                                 </tr>
                                 <t t-foreach="lignes" t-as="ligne">
                                     <tr>
@@ -150,32 +147,15 @@
                                         <td align="right" style="padding:9px 10px;border-bottom:1px solid #eef2f7;">
                                             <t t-esc="ligne['stock']"/>
                                         </td>
-                                        <td style="padding:9px 10px;border-bottom:1px solid #eef2f7;">
-                                            <t t-esc="ligne['nb_dss']"/>
-                                            <t t-if="ligne['nb_dss']">
-                                                :
-                                                <t t-esc="', '.join(ligne['refs'])"/>
-                                                <t t-if="ligne['autres']">
-                                                    et <t t-esc="ligne['autres']"/> autres
-                                                </t>
-                                            </t>
-                                        </td>
                                     </tr>
                                 </t>
                             </table>
-                            <t t-if="dss_attend">
-                                <p style="margin:18px 0 0 0;font-size:14px;line-height:21px;
-                                          font-weight:bold;color:#8c2f24;">
-                                    Merci de faire un réapprovisionnement : des DSS sont en attente.
-                                </p>
-                            </t>
-                            <t t-else="">
-                                <p style="margin:18px 0 0 0;font-size:13px;line-height:20px;color:#5a6b7f;">
-                                    Aucune DSS n'attend cet article pour le moment.
-                                </p>
-                            </t>
+                            <p style="margin:18px 0 0 0;font-size:14px;line-height:21px;
+                                      font-weight:bold;color:#8c2f24;">
+                                Merci de prévoir un réapprovisionnement.
+                            </p>
                             <p style="margin:14px 0 0 0;font-size:13px;line-height:20px;color:#5a6b7f;">
-                                Ce message est envoyé automatiquement par la surveillance du stock DSS.
+                                Ce message est envoyé automatiquement par la surveillance du stock.
                             </p>
                         </td>
                     </tr>
