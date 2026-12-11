@@ -353,6 +353,16 @@ class TestDssServiceWorkflow(common.TransactionCase):
         product = self.env["product.product"].create(
             {"name": "DSS Test Product", "type": "product"}
         )
+        # AM-04 (2/2) : la soumission est refusee tant qu'une ligne manque de
+        # stock. Ce test verifie le courriel de soumission : l'article recoit
+        # donc la quantite demandee dans l'emplacement de la demande.
+        self.env["stock.quant"].sudo().create(
+            {
+                "product_id": product.id,
+                "location_id": location.id,
+                "qty": 1.0,
+            }
+        )
         request = self._create_request(
             values={
                 "bci": "DSS-TEST-BCI",

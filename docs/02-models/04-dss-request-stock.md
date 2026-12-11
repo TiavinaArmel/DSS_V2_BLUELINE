@@ -37,23 +37,25 @@ Pour un `depannage`, le routeur appelle toujours `_generer_mouvement_sortie()` p
 
 La destination du transfert interne est également contrôlée dans la méthode, même si la soumission exige déjà une destination pour `appro_distant`.
 
-## 3 bis. Stock insuffisant et reliquat (version 2.28)
+## 3 bis. Stock insuffisant (version 2.34)
 
-La validation Stock ne rejette plus une quantité supérieure au stock : elle la réduit, et seul un reliquat non réapprovisionné reste bloqué.
+La validation Stock ne rejette jamais une quantité supérieure au stock : elle la réduit. Aucun reliquat n'est créé et aucun refus n'attend un réapprovisionnement.
 
 | Méthode | Rôle |
 |---|---|
 | `_dss_sortie_consomme_stock()` | Vrai pour les sens `Sortie`, `Transfert` et `Sortie + Entree`, seuls parcours qui retirent du stock à la validation. |
-| `_dss_qty_disponible(product)` | Quantité agrégée de l'article dans `location_id`, lue en `sudo()` (read-only) pour ne pas dépendre des droits Inventory de l'acteur. Depuis 2.30, un reliquat en déduit la quantité que ses DSS d'origine doivent encore sortir (`_dss_qty_attendue_origine()`) : elle sert donc à la fois à l'affichage et au plafond des sorties. Une ligne à numéro de série n'utilise pas cette méthode pour sa disponibilité : voir `_dss_qty_disponible_lot()`. |
+| `_dss_qty_disponible(product)` | Quantité agrégée de l'article dans `location_id`, lue en `sudo()` (read-only) pour ne pas dépendre des droits Inventory de l'acteur. Elle sert à la fois à l'affichage et au plafond des sorties. Une ligne à numéro de série n'utilise pas cette méthode pour sa disponibilité : voir `_dss_qty_disponible_lot()`. |
+| `_dss_lignes_en_manque()` | Lignes enregistrées dont la quantité demandée dépasse la disponibilité, avec le manque et le disponible calculés par `_dss_qty_disponible_ligne()` (emplacement exact, `sudo()`). C'est la base du message et du refus d'envoi. |
+| `_dss_message_manque()` | Construit le texte affiché : une phrase par article, puis un conseil unique au singulier ou au pluriel. Utilisé par le bandeau et par le refus d'envoi, donc identique dans les deux cas. |
+| `_dss_controles_avant_envoi()` | Appelée par `action_soumettre()` : lève une `ValidationError` avec le message du bandeau si une ligne manque de stock, en relisant le stock au clic. |
+| `_dss_plafonner_avant_validation()` | Appelée par `_prepare_quantities_before_stock_validation()` avant le calcul de l'écart : plafonne les `qty_sortie` au disponible. |
 | `_dss_plafonner_sorties()` | Ramène chaque `qty_sortie` au disponible par `_dss_write_workflow()` et poste une note de chatter (« sortie plafonnée à X au lieu de Y »). |
-| `_dss_check_stock_suffisant()` | Appelée par `_prepare_quantities_before_stock_validation()` : `stock_suffisant` vrai → rien à faire ; reliquat faux → `ValidationError("Stock insuffisant : en attente de réapprovisionnement.")` ; demande ordinaire fausse → plafonnement. |
-| `_dss_cron_notifier_reliquats()` | Tâche planifiée quotidienne : reliquats non clôturés et non notifiés, du plus ancien au plus récent; message de chatter, événement `reliquat_stock_disponible` et `notifie_stock = True`. |
 
 Les deux générateurs de mouvements (`_generer_mouvement_sortie()`, `_generer_mouvement_transfert()`) rejouent le plafond juste avant de créer le picking : une quantité forcée par un script ou un import ne peut donc pas produire de stock négatif. L'ancien `ValidationError` « Quantite insuffisante pour l article … » a été supprimé.
 
-Choix de périmètre : le refus strict ne vise que les reliquats (`is_reliquat = True`). Une demande ordinaire non suffisante est plafonnée, car `stock_suffisant` se calcule sur `qty_demandee` : un refus général rendrait inutilisable l'ajustement « Modifier Qte » de l'AM-05, où le magasinier corrige `qty_sortie` sans changer la demande.
+Le refus porte sur l'**envoi**, pas sur la validation Stock : le magasinier peut toujours ajuster `qty_sortie` avec « Modifier Qte » (AM-05) sans changer la demande, et la sortie réduite reste valide.
 
-Le parcours utilisateur de l'alerte visuelle, de la scission et des notifications de réapprovisionnement est décrit dans le guide [AM-04 : stock insuffisant et reliquat](../04-workflow/fonctionnement_am04_stock_insuffisant.md).
+Le parcours utilisateur de l'alerte et du blocage est décrit dans le guide [AM-04 : stock insuffisant et blocage de l'envoi](../04-workflow/fonctionnement_am04_stock_insuffisant.md).
 
 ## 3 ter. Numéros de série (version 2.33)
 
@@ -62,7 +64,7 @@ Le parcours utilisateur de l'alerte visuelle, de la scission et des notification
 | `_dss_lignes_series_sortie()` | Lignes à contrôler : article `serial`, hors type `retour_materiel`, hors sens sans consommation de stock et hors `is_retour_complement`. |
 | `_dss_verifier_series_avant_validation(verifier_sortie=False)` | Vérifie emplacement, présence du numéro, quantité demandée à `1`, article du numéro et unicité sur les autres DSS ouvertes. Verrouille ensuite les quants libres par `SELECT ... FOR UPDATE` (`stock_quant`, `qty > 0`, `reservation_id IS NULL`). Avec `verifier_sortie=True`, exige aussi `qty_sortie == 1`. |
 | `_dss_qty_disponible_lot(line)` | `1` si le numéro est présent et libre à l'emplacement source, sinon `0`. |
-| `_dss_disponibilites_lignes(lines)` | Disponibilité de toutes les lignes en deux `read_group` au plus : quants libres par lot, puis stock par article. Même règle que `qty_dispo`, `manque_enreg` et le filtre SQL. |
+| `_dss_disponibilites_lignes(lines)` | Disponibilité de toutes les lignes en deux `read_group` au plus : quants libres par lot, puis stock par article. Même règle que `qty_dispo` et `manque_enreg`. |
 | `_dss_figer_stock_validation_magasin()` | Écrit `qty_dispo_figee` avec le helper groupé : `1` ou `0` pour une ligne à numéro, stock total sinon. |
 | `_dss_renseigner_lots_operations(picking)` | Reporte les numéros réservés sur `pack_operation_ids` (`pack_lot_ids`) et renseigne `qty_done` avant `action_done()`. |
 | `restrict_lot_id` | Renseigné sur le `stock.move` dans `_generer_mouvement_sortie()` et `_generer_mouvement_transfert()` pour une ligne `serial` hors complément de retour. |
@@ -100,7 +102,7 @@ Le picking est confirmé, affecté, puis terminé dans chacune des trois méthod
 | Repère | À retenir |
 |---|---|
 | Sortie/transfert | Utilisent `qty_sortie` et contrôlent la quantité agrégée du stock source. |
-| Stock insuffisant | Depuis 2.28, aucun mouvement ne dépasse le disponible : plafond à la validation Stock, rejoué dans les générateurs. Un reliquat non réapprovisionné est refusé; les autres demandes sont réduites avec une note de chatter. |
+| Stock insuffisant | Depuis 2.34, l'envoi est refusé tant qu'une ligne manque de stock ; aucun mouvement ne dépasse le disponible : plafond à la validation Stock, rejoué dans les générateurs, avec une note de chatter. Aucun reliquat. |
 | Entrée | Utilise `qty_retour`; aucun contrôle de disponibilité source n'est effectué par cette méthode. |
 | Numéro de série | Depuis 2.33, la sortie et le transfert portent `restrict_lot_id`; le numéro est vérifié et figé par les méthodes décrites au § 3 ter. |
 | Retour clôture | Réservé aux interventions de sens `Sortie`, de sens `Transfert` et au `depannage`; un picking `incoming` (client) ou `internal` (destination distante) réintègre les articles dans `location_id`. |

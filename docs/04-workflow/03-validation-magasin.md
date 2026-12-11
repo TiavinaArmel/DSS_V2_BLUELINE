@@ -32,17 +32,16 @@ Pour `retour_materiel` (sens `Entree`), la demande de retour est préremplie dan
 
 Les contrôles de stock, les emplacements et le cycle des pickings sont décrits dans [l'intégration Stock](../06-integrations/00-stock.md).
 
-## 3 bis. Stock insuffisant et reliquat (version 2.28)
+## 3 bis. Stock insuffisant (version 2.34)
 
-`_prepare_quantities_before_stock_validation()` appelle désormais `_dss_check_stock_suffisant()` **après** la reprise des quantités et **avant** le calcul de `has_ecart`.
+`_prepare_quantities_before_stock_validation()` appelle `_dss_plafonner_avant_validation()` **après** la reprise des quantités et **avant** le calcul de `has_ecart`.
 
 | Situation | Résultat |
 |---|---|
-| `stock_suffisant` vrai | Traitement inchangé : routeur, mouvements, BL, approbation. |
-| Reliquat (`is_reliquat = True`) insuffisant | `ValidationError("Stock insuffisant : en attente de réapprovisionnement.")`. Aucun picking, aucune signature conservée (la transaction est annulée). |
-| Demande ordinaire insuffisante | `_dss_plafonner_sorties()` ramène chaque `qty_sortie` au disponible, poste une note de chatter « sortie plafonnée à X au lieu de Y », puis le circuit continue. `has_ecart` est calculé après le plafond. |
+| Stock suffisant | Traitement inchangé : routeur, mouvements, BL, approbation. |
+| Stock insuffisant | `_dss_plafonner_sorties()` ramène chaque `qty_sortie` au disponible, poste une note de chatter « sortie plafonnée à X au lieu de Y », puis le circuit continue. `has_ecart` est calculé après le plafond. Aucun refus, aucun reliquat. |
 
-La scission en amont reste la voie normale : `action_scinder()` crée le reliquat et ramène la demande d'origine à la quantité disponible (voir [le workflow du modèle](../02-models/03-dss-request-workflow.md)). Aucun mouvement de stock ne dépasse le disponible, y compris en cas d'appel direct : les générateurs rejouent le plafond avant de créer le picking.
+Le blocage a lieu en amont, à l'envoi : `action_soumettre()` refuse tant qu'une ligne manque de stock (voir [le workflow du modèle](../02-models/03-dss-request-workflow.md)). Le magasinier garde la main avec « Modifier Qte ». Aucun mouvement de stock ne dépasse le disponible, y compris en cas d'appel direct : les générateurs rejouent le plafond avant de créer le picking.
 
 ## 3 ter. Numéros de série (2.33)
 
@@ -70,7 +69,7 @@ Pour un **Basculement sans double validation**, elle passe à `attente_retour` a
 
 Hors double validation, le message de validation Stock est une note interne (`subtype="mail.mt_note"`). La validation Stock et l'approbation finale sont regroupées en un seul message de chatter.
 
-La validation Magasin enregistre aussi le stock disponible d'avant la sortie. Ce figeage supprime les fausses alertes de manque et alimente l'onglet « Stock à la validation ». Voir [le figeage du stock](05-stock-fige-validation-magasin.md).
+La validation Magasin enregistre aussi le stock disponible d'avant la sortie. Ce figeage supprime les fausses alertes de manque et alimente la colonne « Qté dispo » via `qty_dispo_affichee`. Voir [le figeage du stock](05-stock-fige-validation-magasin.md).
 
 ## 4 bis. Double validation finale (depuis la version 2.24)
 
@@ -89,5 +88,5 @@ Pour le parcours complet, les rôles et les délégations, voir le guide
 | État cible | `approuve` normalement; `attente_validation_finale` si l'emplacement l'exige; `attente_retour` pour le Basculement. |
 | PDF | Généré automatiquement après l'approbation. |
 | Sécurité | Aucune transition DSS vers un groupe Sécurité n'est exécutée par cette action. |
-| Stock insuffisant | Depuis 2.28 : reliquat refusé tant que le stock manque, demande ordinaire plafonnée au disponible, aucun mouvement au-delà. |
+| Stock insuffisant | Depuis 2.34 : plafonnement au disponible, aucun refus ni reliquat à la validation ; l'envoi a déjà été refusé si le stock manquait. |
 | Numéros de série | Depuis 2.33 : contrôle avant et après la préparation des quantités, puis à la validation finale. Un numéro absent ou réservé bloque la validation. |

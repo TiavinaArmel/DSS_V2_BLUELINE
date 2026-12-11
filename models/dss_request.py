@@ -168,21 +168,14 @@ class DssRequest(models.Model):
         compute="_compute_has_duplicate_lines",
         store=False,
     )
-    # Seconde vue, en lecture seule, des memes lignes : elle alimente
-    # l'onglet « Stock à la validation », affiche seulement apres la
-    # validation Magasin.
-    line_stock_validation_ids = fields.One2many(
-        "dss.request.line",
-        "request_id",
-        string=u"Stock à la validation",
-        readonly=True,
-        copy=False,
-    )
+
     # ------------------------------------------------------------------
-    # AM-04 : STOCK INSUFFISANT, SCISSION ET RELIQUAT
+    # AM-04 : DONNEES HISTORIQUES DE LA SCISSION
     # ------------------------------------------------------------------
-    # Une demande trop ambitieuse pour le stock disponible peut être scindée :
-    # le reliquat est une nouvelle DSS rattachée à la demande d'origine.
+    # Le bouton « Scinder la demande » est supprime. Des DSS de reste
+    # existent encore en base (quatre au dernier controle) : ces deux champs
+    # restent donc lisibles pour ne perdre aucun lien, mais aucune regle ne
+    # s'appuie plus dessus et aucune vue ne les affiche.
     # Many2one("dss.request") : pointeur vers UNE autre DSS (relation
     # plusieurs-a-un). readonly : rempli par le code, jamais a la main.
     # copy=False : dupliquer une DSS ne recopie pas ce lien.
@@ -194,52 +187,23 @@ class DssRequest(models.Model):
         readonly=True,
         copy=False,
         ondelete="set null",
-        help=u"Renseigné sur une DSS créée pour la quantité qui manquait.",
-    )
-    # One2many : relation inverse. Le 2e argument est le champ Many2one
-    # d'en face (dss_origine_id) : Odoo retrouve ainsi tous les reliquats.
-    reliquat_ids = fields.One2many(
-        "dss.request",
-        "dss_origine_id",
-        string="Reliquats",
-        readonly=True,
+        help=u"Donnée historique : ancienne DSS d'origine d'un reliquat.",
     )
     is_reliquat = fields.Boolean(
         string=u"Reliquat",
         default=False,
         readonly=True,
         copy=False,
-        help=u"Vrai sur une DSS créée par « Scinder la demande ».",
-    )
-    notifie_stock = fields.Boolean(
-        string=u"Notification stock envoyée",
-        default=False,
-        readonly=True,
-        copy=False,
-        help=u"Évite de répéter au Chef de magasin l'alerte de "
-             u"réapprovisionnement d'un même reliquat.",
-    )
-    # compute + store=False : champ calcule, jamais ecrit en base.
-    # search="_search_stock_suffisant" : autorise un filtre dans la
-    # recherche. Odoo appelle alors cette methode avec (operator, value)
-    # pour traduire le critere, puisqu'il n'existe aucune colonne a lire.
-    stock_suffisant = fields.Boolean(
-        string=u"Stock disponible",
-        compute="_compute_stock_suffisant",
-        search="_search_stock_suffisant",
-        store=False,
-    )
-    stock_alert = fields.Char(
-        string=u"Alerte stock",
-        compute="_compute_stock_alert",
-        store=False,
+        help=u"Donnée historique : vrai sur un ancien reliquat.",
     )
     # AM-04 : resultat ECRIT a la sauvegarde (et non plus calcule a la
     # lecture). Vrai des qu'une ligne enregistree manque de stock : c'est
-    # cette valeur, et elle seule, qui affiche le bandeau et le bouton
-    # « Scinder la demande ». Non modifiable a la main, non copie.
-    a_scinder = fields.Boolean(
-        string=u"Scission proposée",
+    # cette valeur, et elle seule, qui affiche le bandeau.
+    # Renomme a_scinder -> a_manque_stock : la scission est supprimee, mais
+    # le calcul est inchange (meme logique, meme conditions). La tache
+    # suivante le reecrira. Non modifiable a la main, non copie.
+    a_manque_stock = fields.Boolean(
+        string=u"Stock insuffisant",
         default=False,
         readonly=True,
         copy=False,
@@ -561,8 +525,7 @@ class DssRequest(models.Model):
         return u"%s" % valeur
 
     # Sens de mouvement qui retirent reellement du stock : source unique de
-    # verite, partagee par _dss_sortie_consomme_stock() et par le filtre SQL
-    # de stock_suffisant.
+    # verite, partagee par _dss_sortie_consomme_stock().
     _DSS_SENS_QUI_CONSOMMENT = ("Sortie", "Transfert", "Sortie + Entree")
     # Etats ou la demande n'a pas encore retire son stock : son besoin est
     # donc encore present dans les quants de l'emplacement source.
@@ -606,392 +569,14 @@ class DssRequest(models.Model):
             or self.state in self._DSS_STATES_APRES_VALIDATION_MAGASIN
         )
 
-    def _dss_qty_attendue_origine(self):
-        """Quantite que les DSS d'origine doivent encore sortir, par article.
-
-        Un reliquat ne peut pas compter le stock deja promis a la demande
-        dont il provient : tant que celle-ci n'a pas valide sa sortie, les
-        quants de l'emplacement contiennent encore la quantite qu'elle va
-        consommer. Sans cette deduction, le reliquat affichait « 0 manquant »
-        alors qu'il EST la quantite manquante, et sa validation Stock pouvait
-        passer avec le stock de l'origine.
-
-        Toute la chaine est remontee (un reliquat de reliquat additionne les
-        besoins de ses ancetres) et s'arrete des qu'un ancetre a sorti son
-        stock, change d'emplacement ou quitte le circuit.
-
-        Retourne un dictionnaire {id article: quantite} ; vide (aucune
-        reservation) pour une demande ordinaire.
-        """
-        self.ensure_one()
-        if not self.is_reliquat:
-            return {}
-        attendues = {}
-        origine = self.dss_origine_id
-        visites = set()
-        while origine and origine.id not in visites:
-            visites.add(origine.id)
-            if (
-                origine.location_id != self.location_id
-                or not origine._dss_sortie_consomme_stock()
-                or origine.state not in self._DSS_STATES_SANS_SORTIE
-            ):
-                break
-            for line in origine.line_ids:
-                if not line.product_id:
-                    continue
-                attendues[line.product_id.id] = (
-                    attendues.get(line.product_id.id, 0.0)
-                    + line.qty_demandee
-                )
-            origine = origine.dss_origine_id
-        return attendues
-
-    def _dss_lignes_en_manque(self):
-        """Lignes dont la quantité demandée dépasse le stock disponible."""
-        self.ensure_one()
-        # filtered(lambda ...) : garde les lignes ou la condition est vraie
-        # et renvoie un recordset (pas une simple liste Python).
-        return self.line_ids.filtered(
-            lambda line: float_compare(
-                line.qty_manquante, 0.0, precision_digits=2
-            ) > 0
-        )
-
-    @api.depends(
-        "line_ids.qty_dispo",
-        "line_ids.qty_demandee",
-        "line_ids.product_id",
-        "location_id",
-        "state",
-        "date_stock_fige",
-    )
-    def _compute_stock_suffisant(self):
-        """Vrai si chaque ligne dispose de sa quantité demandée.
-
-        Les quants sont agrégés en UNE requête pour tout le recordset :
-        afficher la liste des DSS ne déclenche donc pas une requête par
-        ligne. La lecture est sudo() : la disponibilité est une donnée
-        d'affichage déjà présente sur la fiche, et un demandeur sans droits
-        Inventory ne doit pas provoquer d'AccessError en ouvrant la liste.
-
-        Une demande SANS AUCUNE ligne vaut False : il n'y a rien à servir,
-        donc rien de « disponible » à confirmer.
-        """
-        # mapped("line_ids") : rassemble les lignes de TOUTES les demandes
-        # du recordset en une seule collection, pour un seul read_group.
-        # .ids transforme une collection d'enregistrements en liste d'ids.
-        Quant = self.env["stock.quant"].sudo()
-        lignes = self.mapped("line_ids")
-        locations = lignes.mapped("request_id.location_id").ids
-        products = lignes.mapped("product_id").ids
-        # Dictionnaire Python : cle = (id emplacement, id article).
-        disponible = {}
-        if locations and products:
-            # read_group(domaine, champs a lire, champs de groupe).
-            # Odoo 10 (contrairement aux versions recentes) exige que les
-            # champs de groupe figurent AUSSI dans la liste des champs a
-            # lire, sinon il leve : « Fields in 'groupby' must appear in the
-            # list of fields to read ». D'ou location_id et product_id ici.
-            # lazy=False : renvoie un dictionnaire par groupe, et non un
-            # resultat imbrique. Un Many2one y apparait comme (id, nom).
-            groupes = Quant.read_group(
-                [
-                    ("location_id", "in", locations),
-                    ("product_id", "in", products),
-                ],
-                ["qty", "location_id", "product_id"],
-                ["location_id", "product_id"],
-                lazy=False,
-            )
-            for groupe in groupes:
-                # groupe["location_id"] vaut (id, nom) : [0] prend l'id.
-                disponible[
-                    (groupe["location_id"][0], groupe["product_id"][0])
-                ] = groupe["qty"]
-        # Lignes a numero de serie : le stock total de l'article ne prouve
-        # rien. On relit en UNE requete les quants LIBRES de ces lots ; une
-        # ligne vaut alors 1 si son numero est present, sinon 0. Un numero
-        # reserve par un autre mouvement est donc traite comme absent,
-        # exactement comme a la validation Stock.
-        lots = lignes.mapped("lot_id").ids
-        disponible_lots = set()
-        if locations and lots:
-            groupes_lots = Quant.read_group(
-                [
-                    ("location_id", "in", locations),
-                    ("lot_id", "in", lots),
-                    ("qty", ">", 0),
-                    ("reservation_id", "=", False),
-                ],
-                ["qty", "location_id", "lot_id"],
-                ["location_id", "lot_id"],
-                lazy=False,
-            )
-            disponible_lots = set(
-                (groupe["location_id"][0], groupe["lot_id"][0])
-                for groupe in groupes_lots
-                if float_compare(
-                    groupe.get("qty") or 0.0, 0.0, precision_digits=2
-                ) > 0
-            )
-        for rec in self:
-            # Stock fige : aucune comparaison au stock actuel. La demande a
-            # deja servi (ou attend la validation finale) : elle n'est plus
-            # « en manque » et la decoration verte de la liste est limitee
-            # aux etats d'attente dans la vue.
-            if rec._dss_stock_fige():
-                rec.stock_suffisant = True
-                continue
-            # Une DSS sans ligne n'a rien a servir : elle est consideree
-            # comme « stock insuffisant » (False). Cela evite aussi le piege
-            # de all([]) qui vaut True sur une liste vide.
-            if not rec.line_ids:
-                rec.stock_suffisant = False
-                continue
-            # AM-04 : sur un reliquat, le stock encore promis a la DSS
-            # d'origine ne compte pas pour lui. Meme regle que
-            # _dss_qty_attendue_origine() et que le filtre SQL.
-            reserve = rec._dss_qty_attendue_origine()
-            # all(...) : vrai seulement si la condition est vraie pour
-            # toutes les lignes. .get(cle, 0.0) : 0.0 par defaut si
-            # l'article n'a aucun quant.
-            # Meme regle que qty_dispo : le numero de serie s'il est
-            # renseigne (1 ou 0, sans reserve de reliquat), sinon le stock
-            # total de l'article diminue de la reserve du reliquat.
-            def dispo_ligne(line):
-                if line.lot_id:
-                    return (
-                        1.0
-                        if (rec.location_id.id, line.lot_id.id)
-                        in disponible_lots
-                        else 0.0
-                    )
-                return disponible.get(
-                    (rec.location_id.id, line.product_id.id), 0.0
-                ) - reserve.get(line.product_id.id, 0.0)
-
-            rec.stock_suffisant = all(
-                float_compare(
-                    dispo_ligne(line), line.qty_demandee, precision_digits=2
-                )
-                >= 0
-                for line in rec.line_ids
-            )
-
-    @api.model
-    def _search_stock_suffisant(self, operator, value):
-        """Filtre « Stock disponible », calculé en une seule requête SQL.
-
-        POURQUOI PAS UN PARCOURS PYTHON
-        Un search([]) suivi d'une lecture des quants ligne par ligne chargeait
-        toutes les DSS de la base et déclenchait une requête par ligne (N+1).
-        Il exposait aussi un demandeur sans droits Inventory à une AccessError
-        sur stock.quant, puisque la lecture passait par l'ORM.
-
-        APPROCHE RETENUE
-        Le stock est agrégé une seule fois par couple (emplacement, article),
-        et uniquement pour les emplacements réellement utilisés par une DSS.
-        Une sous-requête EXISTS compare ensuite chaque ligne à son stock ; la
-        requête renvoie directement les identifiants demandés, sans jamais
-        charger un enregistrement. Le SQL ne passe pas par les ACL : aucun
-        AccessError possible.
-
-        Une DSS sans ligne est exclue du filtre « = True » et incluse dans
-        le filtre « = False » : la condition exige au moins une ligne, puis
-        aucune ligne en manque. Ce filtre arrondit les quantités à
-        2 décimales comme float_compare(precision_digits=2) du champ calculé.
-
-        Les règles d'enregistrement ne sont pas court-circuitées : le domaine
-        renvoyé est combiné par search() avec celui de l'appelant et avec les
-        ir.rule, qui écartent les DSS non visibles.
-        """
-        # @api.model : methode du modele, appelee sans enregistrement precis.
-        # Odoo impose la signature (operator, value) : l'operateur du
-        # domaine (=, !=, ...) et la valeur cherchee.
-        if operator not in ("=", "!="):
-            raise ValidationError(
-                u"Opérateur non supporté pour le filtre de stock disponible."
-            )
-        # bool(value) : True pour une recherche « = True ».
-        # Pour « != », on inverse : on cherche les DSS non suffisantes.
-        suffisant = bool(value) if operator == "=" else not bool(value)
-        # _table donne le nom SQL de la table du modele (dss_request).
-        request_table = self._table
-        line_table = self.env["dss.request.line"]._table
-        quant_table = self.env["stock.quant"]._table
-        # Sous-requete commune « au moins une ligne de la DSS manque de
-        # stock », ecrite une seule fois puis reutilisee dans les deux
-        # conditions ci-dessous.
-        # ROUND(...::numeric, 2) : les colonnes Float d'Odoo 10 sont des
-        # double precision, sur lesquelles ROUND(champ, 2) n'existe pas en
-        # PostgreSQL ; le cast ::numeric le rend possible. Cet arrondi a
-        # 2 decimales reproduit float_compare(precision_digits=2) utilise
-        # par _compute_stock_suffisant : le champ calcule et le filtre de
-        # recherche donnent donc exactement le meme resultat.
-        # LEFT JOIN : associe la ligne a son stock ; NULL si aucun quant.
-        # COALESCE(x, 0) remplace alors NULL par 0.
-        # Attention : AUCUN commentaire SQL (--) ne doit rester dans cette
-        # chaine. Elle est injectee dans la requete finale par .format(), et
-        # un -- place apres un placeholder commenterait tout le reste de la
-        # ligne generee. Les explications sont donc en commentaires Python.
-        # Meme regle que _dss_qty_attendue_origine() : le stock deja promis
-        # aux DSS d'origine (toute la chaine) est retire avant comparaison.
-        # Les listes viennent des constantes du modele, donc le filtre et le
-        # champ calcule ne peuvent pas diverger.
-        sens_sql = ", ".join(
-            "'%s'" % valeur for valeur in self._DSS_SENS_QUI_CONSOMMENT
-        )
-        etats_sql = ", ".join(
-            "'%s'" % valeur for valeur in self._DSS_STATES_SANS_SORTIE
-        )
-        # Demandes dont le stock est fige : hors du filtre, qui ne concerne
-        # que les demandes encore en attente de stock.
-        non_fige = "r.state NOT IN (%s)" % ", ".join(
-            "'%s'" % valeur
-            for valeur in self._DSS_STATES_APRES_VALIDATION_MAGASIN
-        )
-        # Une ligne a numero de serie manque quand son quant libre n'existe
-        # pas (ou quand elle demande plus d'une unite). Le stock total de
-        # l'article et la reserve du reliquat ne la concernent pas : c'est
-        # la meme regle que _dss_disponibilites_lignes() et que le champ
-        # calcule. Les autres lignes gardent la comparaison au stock total.
-        manque = """
-                   SELECT 1
-                     FROM {line} l
-                LEFT JOIN quant_dispo qd
-                       ON qd.location_id = r.location_id
-                      AND qd.product_id = l.product_id
-                LEFT JOIN reserve rs
-                       ON rs.reliquat_id = r.id
-                      AND rs.product_id = l.product_id
-                    WHERE l.request_id = r.id
-                      AND (
-                           (l.lot_id IS NOT NULL
-                            AND (ROUND(COALESCE(l.qty_demandee, 0)::numeric, 2) > 1
-                                 OR NOT EXISTS (
-                                     SELECT 1
-                                       FROM {quant} ql
-                                      WHERE ql.location_id = r.location_id
-                                        AND ql.lot_id = l.lot_id
-                                        AND ql.qty > 0
-                                        AND ql.reservation_id IS NULL)))
-                           OR
-                           (l.lot_id IS NULL
-                            AND ROUND(COALESCE(qd.qty, 0)::numeric, 2)
-                              - ROUND(COALESCE(rs.qty, 0)::numeric, 2)
-                              < ROUND(COALESCE(l.qty_demandee, 0)::numeric, 2))
-                      )""".format(
-            line=line_table, quant=quant_table
-        )
-        # EXISTS sur les lignes : une DSS sans aucune ligne n'est PAS
-        # « suffisante ». Les deux branches sont l'exacte negation l'une de
-        # l'autre, comme dans _compute_stock_suffisant.
-        if suffisant:
-            filtre = (
-                "{non_fige}"
-                " AND EXISTS (SELECT 1 FROM {line} lx WHERE lx.request_id = r.id)"
-                " AND NOT EXISTS ({manque})"
-            )
-        else:
-            filtre = (
-                "{non_fige}"
-                " AND (NOT EXISTS (SELECT 1 FROM {line} lx"
-                " WHERE lx.request_id = r.id)"
-                " OR EXISTS ({manque}))"
-            )
-        # Les placeholders de la condition sont remplaces maintenant :
-        # la sous-requete « manque » est deja formatee juste au-dessus.
-        filtre = filtre.format(
-            non_fige=non_fige, line=line_table, manque=manque
-        )
-        # Cr.execute : execute du SQL brut. Les {noms} sont remplaces par
-        # .format(...) avec des NOMS DE TABLES, jamais des valeurs saisies
-        # par l'utilisateur : aucun risque d'injection ici.
-        # Contenu de la requete :
-        #   - WITH ... AS (...) : « CTE », une sous-table temporaire nommee
-        #     quant_dispo, calculee une seule fois ;
-        #   - SUM(q.qty) : stock total par emplacement + article, limite aux
-        #     emplacements reellement utilises par une DSS ;
-        #   - {filtre} : la condition complete (presence de lignes puis
-        #     comparaison du stock), deja construite en Python au-dessus.
-        # Aucun commentaire SQL (--) ici : {filtre} est multi-lignes, un --
-        # ne commenterait que la premiere ligne du filtre injecte et le reste
-        # deviendrait du SQL invalide.
-        self.env.cr.execute(
-            """
-            WITH RECURSIVE quant_dispo AS (
-                SELECT q.location_id, q.product_id, SUM(q.qty) AS qty
-                  FROM {quant} q
-                 WHERE q.location_id IN (
-                       SELECT DISTINCT r.location_id
-                         FROM {request} r
-                        WHERE r.location_id IS NOT NULL)
-              GROUP BY q.location_id, q.product_id
-            ),
-            arbre AS (
-                SELECT r.id AS reliquat_id, r.dss_origine_id AS origine_id,
-                       1 AS niveau
-                  FROM {request} r
-                 WHERE r.dss_origine_id IS NOT NULL
-                UNION ALL
-                SELECT a.reliquat_id, o.dss_origine_id, a.niveau + 1
-                  FROM arbre a
-                  JOIN {request} o ON o.id = a.origine_id
-                 WHERE o.dss_origine_id IS NOT NULL
-                   AND a.niveau < 20
-            ),
-            reserve AS (
-                SELECT a.reliquat_id, ol.product_id, SUM(ol.qty_demandee) AS qty
-                  FROM arbre a
-                  JOIN {request} o ON o.id = a.origine_id
-                  JOIN {request} rr ON rr.id = a.reliquat_id
-                  JOIN {line} ol ON ol.request_id = o.id
-                 WHERE o.location_id = rr.location_id
-                   AND o.sens_mouvement IN ({sens})
-                   AND o.state IN ({etats})
-              GROUP BY a.reliquat_id, ol.product_id
-            )
-            SELECT r.id
-              FROM {request} r
-             WHERE {filtre}
-            """.format(
-                quant=quant_table,
-                request=request_table,
-                line=line_table,
-                filtre=filtre,
-                sens=sens_sql,
-                etats=etats_sql,
-            )
-        )
-        # fetchall() : liste de tuples ; row[0] est l'id de la demande.
-        ids = [row[0] for row in self.env.cr.fetchall()]
-        # Domaine renvoye : « id dans cette liste ». C'est search() qui le
-        # combine ensuite avec les droits et les ir.rule de l'utilisateur.
-        return [("id", "in", ids)]
-
-    @api.depends(
-        "line_ids.stock_alert",
-        "line_ids.qty_demandee",
-        "line_ids.qty_dispo",
-        "location_id",
-    )
-    def _compute_stock_alert(self):
-        """Regroupe les alertes de lignes pour le bandeau du formulaire."""
-        for rec in self:
-            # Liste en comprehension : on ne garde que les alertes non vides.
-            # " | ".join(...) colle les messages avec un separateur lisible.
-            messages = [line.stock_alert for line in rec.line_ids if line.stock_alert]
-            rec.stock_alert = u" | ".join(messages) if messages else False
-
     def _rafraichir_alerte_stock(self):
         """Ecrit le resultat du controle de stock APRES la sauvegarde.
 
         Appelee a la fin de create() et de write() de dss.request et de
         dss.request.line. Aucun calcul n'a lieu pendant la saisie :
-        manque_enreg, alerte_enreg et a_scinder ne changent qu'ici, donc
-        l'alerte, les lignes rouges et le bouton « Scinder la demande »
-        n'apparaissent qu'apres l'enregistrement.
+        manque_enreg, alerte_enreg et a_manque_stock ne changent qu'ici,
+        donc l'alerte et les lignes rouges n'apparaissent qu'apres
+        l'enregistrement.
 
         La cle de contexte dss_alerte_stock_refresh evite la recursion : les
         write() ci-dessous repassent par dss.request.write() et
@@ -1004,8 +589,8 @@ class DssRequest(models.Model):
         for record in self:
             # La demande et ses lignes sont relues dans un environnement
             # sudo() NEUF, donc depuis la base. Un rafraichissement peut
-            # suivre une suppression ou une reduction faite en sudo()
-            # (action_scinder) : l'environnement appelant garde de son cote
+            # suivre une suppression faite en sudo() : l'environnement
+            # appelant garde de son cote
             # son propre cache, ou la ligne supprimee serait encore
             # presente. En repartant d'une lecture SQL, aucune ecriture ne
             # peut porter sur un enregistrement qui n'existe plus.
@@ -1025,82 +610,51 @@ class DssRequest(models.Model):
                 .sudo()
                 .search([("request_id", "=", request.id)])
             )
-            a_scinder = False
-            resumes = []
-            # Articles dont le stock manque : envoyes au magasin dans le
-            # courriel de rupture, apres les ecritures ci-dessous.
-            ruptures = []
-            # Une seule lecture groupee pour toutes les lignes, meme regle
-            # que qty_dispo : numero de serie present et libre (1 ou 0), ou
-            # stock total de l'article. Le calcul est relu en direct : il
-            # couvre aussi le changement d'emplacement de la DSS.
-            disponibles = request._dss_disponibilites_lignes(lines)
+            # Une seule methode calcule le manque : _dss_lignes_en_manque()
+            # relit le stock physique de l'emplacement exact au moment de
+            # l'enregistrement, et couvre aussi un changement d'emplacement.
+            manques = request._dss_lignes_en_manque()
+            par_ligne = dict((item["line"].id, item) for item in manques)
             for line in lines:
-                dispo = disponibles.get(line.id, 0.0)
-                manque = line.qty_demandee - dispo
-                # Meme tolerance d'arrondi que _compute_qty_manquante. Sans
-                # emplacement source ou sans article, aucune disponibilite
-                # ne peut etre annoncee : aucun manque non plus.
-                if (
-                    not request.location_id
-                    or not line.product_id
-                    or float_compare(manque, 0.0, precision_digits=2) <= 0
-                ):
-                    manque = 0.0
-                alerte = False
-                if float_compare(manque, 0.0, precision_digits=2) > 0:
-                    alerte = (
-                        u"Seulement %s dispo. Veuillez créer une nouvelle DSS "
-                        u"pour le reste (%s)"
-                        % (formateur(dispo), formateur(manque))
-                    )
-                    # La scission n'est proposee que si quelque chose peut
-                    # etre servi tout de suite. A disponible nul, l'origine
-                    # serait vide : action_scinder() refuse, et un reliquat
-                    # qui attend son reapprovisionnement ne doit pas afficher
-                    # un bouton inutilisable. Exception : une ligne a numero
-                    # de serie disparu part EN ENTIER dans le reliquat, meme
-                    # a disponible nul, pour liberer son numero.
-                    if (
-                        float_compare(dispo, 0.0, precision_digits=2) > 0
-                        or line.lot_id
-                    ):
-                        a_scinder = True
-                    resumes.append(
-                        u"%s : %s"
-                        % (line.product_id.display_name or u"", alerte)
-                    )
-                    # Valeurs deja formatees : le template les affiche telles
-                    # quelles, sans « 5.0 » ni arrondi flottant.
-                    ruptures.append(
-                        {
-                            "product_id": line.product_id.id,
-                            "nom": line.product_id.display_name or u"",
-                            "demandee": formateur(line.qty_demandee),
-                            "dispo": formateur(dispo),
-                            "manque": formateur(manque),
-                            "rupture": float_compare(
-                                dispo, 0.0, precision_digits=2
-                            ) <= 0,
-                        }
-                    )
+                item = par_ligne.get(line.id)
                 # sudo() : ecriture technique d'un champ d'affichage, sans
-                # dependre des droits de l'utilisateur. Le contexte interdit
-                # tout rafraichissement en cascade : cette ecriture ne
-                # relance ni line.write() ni request.write().
+                # dependre des droits de l'utilisateur (surtout Inventory).
+                # Le contexte interdit tout rafraichissement en cascade :
+                # cette ecriture ne relance ni line.write() ni request.write().
                 line.sudo().with_context(dss_alerte_stock_refresh=True).write(
                     {
-                        "manque_enreg": manque,
-                        "alerte_enreg": alerte,
+                        "manque_enreg": item["manque"] if item else 0.0,
+                        "alerte_enreg": item["message"] if item else False,
                     }
                 )
             request.with_context(dss_alerte_stock_refresh=True).write(
                 {
-                    "a_scinder": a_scinder,
-                    # Resume lisible par le bandeau : un detail par ligne.
-                    "resume_alerte": u"\n".join(resumes) if resumes else False,
+                    "a_manque_stock": bool(manques),
+                    # Bandeau : une phrase par article, puis un conseil unique.
+                    "resume_alerte": (
+                        request._dss_message_manque(manques)
+                        if manques
+                        else False
+                    ),
                 }
             )
+            # Valeurs deja formatees pour le courriel de rupture, qui reste
+            # inchange : le template les affiche telles quelles, sans
+            # « 5.0 » ni arrondi flottant.
+            ruptures = [
+                {
+                    "product_id": item["product_id"],
+                    "nom": item["nom"],
+                    "demandee": formateur(item["demandee"]),
+                    "dispo": formateur(item["disponible"]),
+                    "manque": formateur(item["manque"]),
+                    "rupture": float_compare(
+                        item["disponible"], 0.0, precision_digits=2
+                    )
+                    <= 0,
+                }
+                for item in manques
+            ]
             # Le magasin doit preparer un reapprovisionnement des qu'une
             # demande engagee manque de stock. Un brouillon est ignore : rien
             # n'est encore demande. Le courriel est dedouble par article et
@@ -1122,7 +676,7 @@ class DssRequest(models.Model):
             # ces deux champs pour que la suite de la transaction relise les
             # valeurs reelles au lieu des anciennes.
             record.invalidate_cache(
-                ["a_scinder", "resume_alerte", "rupture_signature"]
+                ["a_manque_stock", "resume_alerte", "rupture_signature"]
             )
 
     @api.model
@@ -1180,7 +734,7 @@ class DssRequest(models.Model):
         # Le recordset renvoye par super() porte le contexte
         # dss_alerte_stock_refresh pose pour lui : sans repartir de
         # l'environnement d'origine, le rafraichissement ci-dessous (comme
-        # ceux des appelants, par exemple action_scinder) trouverait la cle
+        # ceux des appelants) trouverait la cle
         # anti-recursion et sortirait sans rien ecrire. L'alerte ne serait
         # alors jamais calculee a la creation.
         request = self.browse(created.id)
@@ -1399,8 +953,9 @@ class DssRequest(models.Model):
     def write(self, vals):
         """Réserve le service aux admins et trace les corrections après soumission."""
         vals = dict(vals)
-        # Ecriture interne du rafraichissement d'alerte stock (a_scinder
-        # uniquement) : elle doit passer quel que soit l'etat et ne doit pas
+        # Ecriture interne du rafraichissement d'alerte stock
+        # (a_manque_stock uniquement) : elle doit passer quel que soit
+        # l'etat et ne doit pas
         # rappeler cette methode. Les verrous ci-dessous ne la concernent pas.
         if self.env.context.get("dss_alerte_stock_refresh"):
             return super(DssRequest, self).write(vals)
@@ -1516,7 +1071,7 @@ class DssRequest(models.Model):
                 subtype="mail.mt_note",
             )
         # Stock recontrole APRES l'enregistrement : seule source de
-        # manque_enreg, alerte_enreg et a_scinder.
+        # manque_enreg, alerte_enreg et a_manque_stock.
         self._rafraichir_alerte_stock()
         return result
 

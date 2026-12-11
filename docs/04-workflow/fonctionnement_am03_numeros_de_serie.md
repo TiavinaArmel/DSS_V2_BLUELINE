@@ -170,42 +170,33 @@ action_valider_magasin()
 ## 6. Disponibilité d'une ligne à numéro dans les alertes AM-04
 
 La règle est unique et donne le même résultat partout : `qty_dispo`, le manque
-enregistré, `stock_suffisant` et le filtre SQL.
+enregistré, le message du bandeau et le refus d'envoi.
 
 | Élément | Calcul pour une ligne à numéro |
 |---|---|
 | Disponibilité | `1` si le numéro est présent à l'emplacement source exact avec `qty > 0` et `reservation_id = False`, sinon `0`. Jamais le stock total de l'article. |
-| `qty_dispo` | Résultat de `dss.request._dss_disponibilites_lignes()`, une lecture groupée par lot. |
-| `manque_enreg` et `a_scinder` | `_rafraichir_alerte_stock()` lit la même table de disponibilités. `a_scinder` passe à vrai dès qu'une ligne en manque porte un `lot_id`, même à disponible nul. |
-| `stock_suffisant` | `_compute_stock_suffisant()` agrège les quants libres par couple `(emplacement, lot)` dans un `read_group`, puis compare `1` ou `0` à `qty_demandee`. |
-| Filtre SQL | `_search_stock_suffisant()` teste, pour chaque ligne à `lot_id`, l'existence d'un quant libre (`ql.qty > 0 AND ql.reservation_id IS NULL`) et le cas `qty_demandee > 1`. |
+| `qty_dispo` et `qty_dispo_affichee` | Résultat de `dss.request._dss_disponibilites_lignes()`, une lecture groupée par lot. |
+| `manque_enreg` et `a_manque_stock` | `_rafraichir_alerte_stock()` lit la même table de disponibilités. `a_manque_stock` passe à vrai dès qu'une ligne en manque porte un `lot_id`, même à disponible nul. |
+| Message et refus d'envoi | `_dss_lignes_en_manque()` applique la même disponibilité ; `_dss_message_manque()` cite l'article et le manque, et `action_soumettre()` refuse l'envoi. |
 
 Un quant réservé par un autre mouvement est donc traité comme absent ; c'est
 la même règle que la validation Stock, qui refuse un numéro réservé.
 
-Les lignes sans numéro conservent le calcul antérieur : stock total de
-l'article, moins la réserve de la DSS d'origine d'un reliquat.
+Les lignes sans numéro suivent le stock total de l'article.
 
-## 7. Scission d'une ligne dont le numéro n'est plus disponible
+## 7. Numéro indisponible : refus de l'envoi
 
-`action_scinder()` relit la disponibilité de chaque ligne. Pour une ligne à
-numéro de série, elle appelle `_dss_qty_disponible_lot(line)` et non le stock
-total de l'article.
+Aucune scission n'existe plus depuis 2.34. Un numéro absent ou réservé se
+traite comme un manque de stock ordinaire.
 
 | Situation | Résultat |
 |---|---|
-| Le numéro est libre | `reste = 1 - 1 = 0` : la ligne reste sur l'origine, jamais scindée. |
-| Le numéro est absent ou réservé | La ligne part **en entier** dans le reliquat, avec `qty_demandee = 1` et `lot_id = False`. |
-| Toutes les lignes manquantes sont des numéros indisponibles | La scission continue malgré une origine vide, pour laisser le demandeur choisir un autre numéro. C'est une exception à la règle « pas d'origine vide ». |
+| Le numéro est libre | `qty_dispo = 1`, aucun manque : l'envoi passe. |
+| Le numéro est absent ou réservé | Ligne rouge, message de manque citant l'article (disponible `0`, manque `1`) et refus de l'envoi par `action_soumettre()`. |
+| Plusieurs numéros indisponibles | Une phrase par article dans le bandeau, puis le conseil au pluriel. |
 
-Le message de la DSS d'origine cite les numéros retirés :
-
-```text
-Cette DSS a été scindée faute de stock suffisant.
-Articles scindés : article, demandé X, servi Y, reste Z
-Numéros de série retirés : SN-001 (article X). Ils sont à choisir à nouveau sur le reliquat.
-Reste dans la DSS <lien>.
-```
+Pour envoyer la demande, le demandeur choisit un numéro libre ou retire la
+ligne ; attendre un réapprovisionnement n'ajoute aucun état de workflow.
 
 Le reliquat respecte les contraintes du bloc 1 : quantité `1`, numéro du bon
 article s'il est renseigné, unicité. Son numéro est vide : le demandeur en
@@ -263,7 +254,6 @@ choisit un nouveau quand le stock revient.
 | Lots des opérations | `models/dss_request_stock.py` | `_dss_renseigner_lots_operations` | `pack_lot_ids` et `qty_done` avant `action_done()`. |
 | Mouvement | `models/dss_request_stock.py` | `restrict_lot_id` dans `_generer_mouvement_sortie` et `_generer_mouvement_transfert` | Force le numéro du mouvement. |
 | Appels | `models/dss_request_workflow.py` | `action_valider_magasin`, `action_valider_validation_finale` | Ordre des contrôles décrit au § 4. |
-| Scission | `models/dss_request_workflow.py` | `action_scinder` | Ligne à numéro indisponible déplacée avec `lot_id = False`. |
 | Vue | `views/dss_request_views.xml` | `tracking`, `lot_id` | `tracking` masqué ; `lot_id` visible si `tracking == 'serial'` et hors retour matériel. |
 | Droits | `security/ir.model.access.csv` | `access_stock_production_lot_*` | Lecture seule de `stock.production.lot` pour les cinq groupes DSS. |
 
@@ -298,11 +288,11 @@ Vérifications en shell Odoo, transaction annulée à la fin, sur la base
 
 | Scénario | Résultat observé |
 |---|---|
-| Article à 3 numéros, DSS avec SN-001 libre | `stock_suffisant=True`, `qty_dispo=1.0`, aucune alerte, filtre SQL identique au champ. |
-| SN-001 retiré du stock puis sauvegarde | `stock_suffisant=False`, `manque_enreg=1.0`, alerte écrite, `a_scinder=True`, filtre SQL identique. |
+| Article à 3 numéros, DSS avec SN-001 libre | `qty_dispo=1.0`, aucune alerte. |
+| SN-001 retiré du stock puis sauvegarde | `manque_enreg=1.0`, alerte écrite, `a_manque_stock=True` (2.34 : envoi refusé). |
 | SN-002 seulement réservé | Même résultat que le retrait. |
-| Scission avec SN-001 absent | Reliquat : une ligne, `lot_id` vide, quantité `1` ; origine vide ; message citant SN-001 et l'article. |
-| Reliquat avec SN-003, validation Stock | Quant `1.0 → 0.0`, `restrict_lot_id=SN-003`, `qty_dispo_figee=1.0`, état `approuve`. |
+| Scission avec SN-001 absent (avant 2.34) | Reliquat : une ligne, `lot_id` vide, quantité `1` ; origine vide ; message citant SN-001 et l'article. Fonction supprimée en 2.34. |
+| Reliquat avec SN-003, validation Stock (avant 2.34) | Quant `1.0 → 0.0`, `restrict_lot_id=SN-003`, `qty_dispo_figee=1.0`, état `approuve`. |
 | Article sans numéro | Disponibilité `3.0`, aucune alerte, comportement inchangé. |
 | DSS validée puis rafraîchie | Aucune alerte réécrite (figement). |
 | Figeage groupé | Numéro libre : `qty_dispo_figee=1.0` ; article simple : `3.0`. |
@@ -328,7 +318,7 @@ Vérifications en shell Odoo, transaction annulée à la fin, sur la base
 |---|---|---|
 | Le demandeur ne voit aucun numéro dans la liste. | Article non `serial`, emplacement source vide, numéros tous réservés, ou droits de lecture du lot absents. | Vérifier `tracking`, les quants de l'emplacement exact, `reservation_id`, et les ACL `stock.production.lot`. |
 | « Numéro de série manquant » à la validation Magasin. | La ligne a été enregistrée sans numéro. | Choisir un numéro disponible, puis valider. |
-| Le numéro proposé n'apparaît plus après sauvegarde. | Un autre mouvement l'a réservé ou sorti. | Choisir un autre numéro ; la scission propose le reliquat. |
+| Le numéro proposé n'apparaît plus après sauvegarde. | Un autre mouvement l'a réservé ou sorti. | Choisir un autre numéro ; l'envoi est refusé tant que le numéro manque. |
 | « n'est plus disponible dans l'emplacement source ». | Quant absent, quantité nulle ou réservé. | Réapprovisionner ou libérer la réservation. |
 | Le numéro reste affiché après un changement d'emplacement. | Changement fait hors formulaire (import, RPC) : l'`onchange` ne s'exécute pas. | Corriger la ligne ; la validation Magasin refusera un numéro absent. |
 | La ligne à numéro ne peut pas être scindée partiellement. | Une ligne vaut une unité. | Le numéro indisponible part en entier dans le reliquat. |
@@ -352,7 +342,7 @@ Vérifications en shell Odoo, transaction annulée à la fin, sur la base
 | Unicité | Un numéro sur une seule DSS ni rejetée ni clôturée. |
 | Obligation | Contrôle serveur à la validation Magasin, pas à l'enregistrement. |
 | Mouvement | `restrict_lot_id` sur le `stock.move`, lots sur les opérations de transfert. |
-| Alertes | Même règle dans `qty_dispo`, `manque_enreg`, `stock_suffisant` et le filtre SQL. |
-| Scission | Numéro indisponible : ligne entière au reliquat, `lot_id` vidé, message citant le numéro. |
+| Alertes | Même règle dans `qty_dispo`, `manque_enreg` et le refus d'envoi. |
+| Envoi | Numéro indisponible : refus avec le message du bandeau, aucune scission depuis 2.34. |
 | Verrou | `SELECT ... FOR UPDATE` sur `stock_quant` avant le figeage. |
 | Source | [`dss_request_line.py`](../../models/dss_request_line.py), [`dss_request_stock.py`](../../models/dss_request_stock.py), [`dss_request_workflow.py`](../../models/dss_request_workflow.py), [`dss_request_views.xml`](../../views/dss_request_views.xml). |

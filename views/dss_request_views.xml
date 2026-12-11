@@ -71,39 +71,6 @@
                         string="Modifier Qte" groups="dss_v2.group_dss_magasin"
                         attrs="{'invisible': [('state', '!=', 'valide_magasin')]}" />
 
-                    <!-- ===================================================== -->
-                    <!-- AM-04 : BOUTON « SCINDER LA DEMANDE »                 -->
-                    <!-- ===================================================== -->
-                    <!-- Il crée une nouvelle DSS (le « reliquat ») avec la     -->
-                    <!-- quantité qui manque, puis ramène la DSS affichée à la -->
-                    <!-- quantité réellement disponible.                        -->
-                    <!-- name="action_scinder" : nom de la méthode Python du    -->
-                    <!-- modèle, appelée sur le serveur.                        -->
-                    <!-- type="object" : appelle une méthode Python, et non une -->
-                    <!-- action (type="action") ou un lien (type="url").        -->
-                    <!-- string : texte écrit sur le bouton.                    -->
-                    <!-- groups : bouton visible seulement pour ces 3 groupes. -->
-                    <!-- attrs : conditions recalculées par Odoo à l'écran.     -->
-                    <!--   La clé 'invisible' reçoit une condition : si elle    -->
-                    <!--   est VRAIE, le bouton est caché.                      -->
-                    <!--   '|' est l'opérateur OU : on le répète devant chaque  -->
-                    <!--   condition à combiner (sinon Odoo comprend un ET).    -->
-                    <!--   1) a_scinder = False : rien ne manque (resultat      -->
-                    <!--      ecrit a la sauvegarde), pas besoin de scinder.    -->
-                    <!--   2) state pas dans brouillon / valide_chef /          -->
-                    <!--      valide_magasin : le stock est déjà sorti.         -->
-                    <!--   3) type_intervention = retour_materiel : un retour   -->
-                    <!--      ne consomme pas de stock, il ne se scinde pas.    -->
-                    <!-- Le serveur refait tous ces contrôles : une règle de    -->
-                    <!-- vue n'est jamais une sécurité.                         -->
-                    <button name="action_scinder" type="object"
-                        string="Scinder la demande"
-                        groups="dss_v2.group_dss_demandeur,dss_v2.group_dss_chef,dss_v2.group_dss_magasin"
-                        attrs="{'invisible': ['|', '|',
-                            ('a_scinder', '=', False),
-                            ('state', 'not in', ['brouillon', 'valide_chef', 'valide_magasin']),
-                            ('type_intervention', '=', 'retour_materiel')]}" />
-
                     <!-- NOUVEAU CIRCUIT BASCULEMENT : chaque bouton reprend
                          côté serveur le contrôle du type, de l'état et du groupe. -->
                     <button name="action_initier_retour" type="object"
@@ -173,25 +140,24 @@
                     <!-- ===================================================== -->
                     <!-- AM-04 : ALERTE STOCK INSUFFISANT (non bloquante)      -->
                     <!-- ===================================================== -->
-                    <!-- Bandeau rouge alimenté par a_scinder, écrit à la
+                    <!-- Bandeau rouge alimenté par a_manque_stock, écrit à la
                          sauvegarde : il ne peut donc pas apparaître pendant la
                          saisie. Le détail vient de alerte_enreg, lui aussi écrit
                          à la sauvegarde. Il ne bloque ni la saisie ni
                          l'enregistrement. -->
-                    <!-- a_scinder n'est utilisé que dans des attrs (bouton et
-                         bandeau). Il doit donc figurer dans la vue, même
-                         invisible : sinon Odoo ne le charge pas avec les
-                         champs de la fiche et refuse d'évaluer les attrs
-                         (« Champ a_scinder inconnu dans le domaine »). -->
-                    <field name="a_scinder" invisible="1" />
+                    <!-- a_manque_stock n'est utilisé que dans un attrs : il
+                         doit donc figurer dans la vue, même invisible, sinon
+                         Odoo refuse d'évaluer les attrs (« Champ inconnu
+                         dans le domaine »). -->
+                    <field name="a_manque_stock" invisible="1" />
                     <!-- div : simple bloc HTML, sans effet sur les données.      -->
                     <!-- class="alert alert-danger" : style Bootstrap rouge.      -->
-                    <!-- attrs : le bloc est caché quand a_scinder vaut False     -->
-                    <!-- (c'est-à-dire quand aucune ligne enregistrée ne manque)  -->
-                    <!-- ou quand la validation Magasin est déjà passée.          -->
+                    <!-- attrs : le bloc est caché quand a_manque_stock vaut
+                    False (c'est-à-dire quand aucune ligne enregistrée ne
+                    manque) ou quand la validation Magasin est déjà passée. -->
                     <div class="alert alert-danger"
                         attrs="{'invisible': ['|',
-                            ('a_scinder', '=', False),
+                            ('a_manque_stock', '=', False),
                             ('state', 'in', ['attente_validation_finale', 'attente_retour',
                                              'saisie_retour', 'retour_effectue',
                                              'approuve', 'cloture'])]}">
@@ -213,14 +179,11 @@
                         une quantité supplémentaire, modifiez la quantité demandée
                         sur la ligne existante.
                     </div>
-                    <!-- Numéro de la DSS d'origine : affiché uniquement sur un  -->
-                    <!-- reliquat (sinon le champ vaut False, donc invisible).   -->
-                    <field name="dss_origine_id" readonly="1"
-                        attrs="{'invisible': [('dss_origine_id', '=', False)]}" />
-                    <!-- Date/indicateur de notification : visible seulement si   -->
-                    <!-- la tâche planifiée a déjà prévenu le Chef de magasin.    -->
-                    <field name="notifie_stock" readonly="1"
-                        attrs="{'invisible': [('notifie_stock', '=', False)]}" />
+                    <!-- Numéro de la DSS d'origine : donnée historique de
+                         l'ancienne scission, masquée comme les deux champs
+                         qu'elle relie. -->
+                    <field name="dss_origine_id" invisible="1" />
+                    <field name="is_reliquat" invisible="1" />
                     <!-- Le titre n'est masqué que tant que le numéro technique vaut encore /. -->
                     <div class="oe_title" attrs="{'invisible': [('name', '=', '/')]}">
                         <h1>
@@ -330,58 +293,37 @@
                                     <field name="dss_doublon" invisible="1" />
                                     <field name="lot_id" string="N° de série"
                                         attrs="{'invisible': ['|', ('tracking', '!=', 'serial'), ('is_retour_materiel', '=', True)]}" />
+                                    <!-- Champs techniques : ils portent les attrs
+                                         et la decoration rouge, donc ils restent
+                                         declares mais invisibles. Odoo 10 n'a pas
+                                         column_invisible : un attrs sur une
+                                         colonne viderait la cellule en laissant
+                                         l'entete. -->
                                     <field name="stock_fige" invisible="1" />
-                                    <field name="qty_dispo" readonly="1" string="Qté dispo"
-                                        attrs="{'invisible': [('stock_fige', '=', True)]}" />
-                                    <!-- Qte manquante et Motif de l'écart restent
-                                         declarees mais masquees : la decoration
-                                         rouge lit manque_enreg, et le motif n'est
-                                         saisi que dans l'assistant « Modifier Qte ».
-                                         Odoo 10 n'a pas column_invisible : un attrs
-                                         sur une colonne viderait la cellule en
-                                         laissant l'entete. -->
                                     <field name="manque_enreg" readonly="1" invisible="1" />
                                     <field name="alerte_enreg" readonly="1" invisible="1" />
                                     <field name="qty_demandee_readonly" invisible="1" />
                                     <field name="is_sortie_only" invisible="1" />
                                     <field name="is_retour_materiel" invisible="1" />
+                                    <!-- Colonnes demandees par AM-04. -->
+                                    <field name="qty_dispo_affichee" string="Qté dispo" />
                                     <field name="qty_demandee" string="Qté demandée"
                                         attrs="{'readonly': ['|',
                                             ('qty_demandee_readonly', '=', True),
                                             ('is_retour_materiel', '=', True)]}" />
+                                    <field name="qty_sortie" string="Qté sortie"
+                                        attrs="{'readonly': [('is_retour_materiel', '=', True)]}" />
+                                    <field name="qty_installee" string="Qté installée"
+                                        attrs="{'readonly': ['|',
+                                            ('is_sortie_only', '=', True),
+                                            ('is_retour_materiel', '=', True)]}" />
+                                    <!-- Le retour de materiel se saisit ici : la
+                                         colonne Qté retour reste donc affichee. -->
                                     <field name="qty_retour" string="Qté retour"
                                         attrs="{'readonly': [('is_sortie_only', '=', True)]}" />
-                                    <field name="motif_ecart" readonly="1" invisible="1" />
+                                    <!-- Remarque libre de la ligne, saisie par le
+                                         demandeur. -->
                                     <field name="observation" />
-                                </tree>
-                            </field>
-                        </page>
-                        <page string="Stock à la validation"
-                            attrs="{'invisible': [('state', 'not in', ['attente_validation_finale', 'attente_retour', 'saisie_retour', 'retour_effectue', 'approuve', 'cloture'])]}">
-                            <field name="line_stock_validation_ids" readonly="1">
-                                <tree>
-                                    <field name="product_id" />
-                                    <field name="qty_dispo_figee_label" />
-                                    <field name="qty_demandee" />
-                                    <field name="qty_sortie" />
-                                    <field name="qty_installee" />
-                                </tree>
-                            </field>
-                        </page>
-                        <!-- Onglet affiché uniquement s'il existe au moins un      -->
-                        <!-- reliquat : reliquat_ids = [] signifie « aucun ».       -->
-                        <!-- reliquat_ids est une relation One2many : la liste     -->
-                        <!-- vient des DSS dont dss_origine_id pointe sur celle-ci. -->
-                        <page string="Reliquats"
-                            attrs="{'invisible': [('reliquat_ids', '=', [])]}">
-                            <field name="reliquat_ids" readonly="1">
-                                <!-- Colonnes affichées pour chaque reliquat. -->
-                                <tree>
-                                    <field name="name" />
-                                    <field name="state" />
-                                    <field name="date_intervention" />
-                                    <field name="stock_suffisant" />
-                                    <field name="notifie_stock" />
                                 </tree>
                             </field>
                         </page>
@@ -495,15 +437,11 @@
             <!-- pour chaque ligne par Odoo.                                  -->
             <!-- decoration-warning (orange) : retournée par la validation   -->
             <!-- finale. decoration-info (bleu) : auto-validée par le Chef.  -->
-            <!-- decoration-success (vert) : le stock couvre la demande.     -->
-            <!-- decoration-danger (rouge) : reliquat encore en manque.      -->
             <!-- « and » et « not » sont les opérateurs logiques Python.     -->
             <!-- default_order="id desc" : les plus récentes en premier.     -->
             <tree default_order="id desc"
                 decoration-warning="retourne_par_validation_finale"
-                decoration-info="auto_validee_chef"
-                decoration-success="stock_suffisant and state in ['brouillon', 'valide_chef', 'valide_magasin']"
-                decoration-danger="is_reliquat and not stock_suffisant">
+                decoration-info="auto_validee_chef">
                 <field name="name" />
                 <field name="partner_id" />
                 <field name="type_intervention" />
@@ -511,11 +449,6 @@
                 <field name="state" />
                 <field name="retourne_par_validation_finale" invisible="1" />
                 <field name="auto_validee_chef" invisible="1" />
-                <!-- Champs cachés mais indispensables : les décorations     -->
-                <!-- ci-dessus ne fonctionnent que si le champ est déclaré  -->
-                <!-- dans l'arbre. invisible="1" ne l'affiche pas.          -->
-                <field name="is_reliquat" invisible="1" />
-                <field name="stock_suffisant" invisible="1" />
             </tree>
         </field>
     </record>

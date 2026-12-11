@@ -647,30 +647,6 @@ class DssRequestNotification(models.Model):
             )
 
     # ------------------------------------------------------------------
-    # AM-04 : RELIQUAT RÉAPPROVISIONNÉ
-    # ------------------------------------------------------------------
-    # @api.multi : la methode accepte plusieurs DSS d'un coup ; la boucle
-    # « for rec in self » traite ensuite chacune d'elles.
-    @api.multi
-    def _dss_notify_reliquat_disponible(self):
-        """Prévient le Chef Magasin qu'un reliquat peut enfin être validé.
-
-        Appelée par la tâche planifiée quand le stock couvre le reliquat :
-        le Magasin n'a plus qu'à le faire avancer dans le circuit.
-        """
-        for rec in self:
-            # _dss_notify_workflow(cle_evenement, sujet, destinataires) :
-            # la cle sert au template de courriel pour choisir le texte.
-            # _dss_group_emails(...) renvoie une liste d'adresses ; le « + »
-            # colle les deux listes (Chef Magasin puis Magasin).
-            rec._dss_notify_workflow(
-                "reliquat_stock_disponible",
-                u"Reliquat réapprovisionné",
-                rec._dss_group_emails("dss_v2.group_dss_chef_magasin")
-                + rec._dss_group_emails("dss_v2.group_dss_magasin"),
-            )
-
-    # ------------------------------------------------------------------
     # AM-04 : RUPTURE DE STOCK SIGNALÉE AU MAGASIN
     # ------------------------------------------------------------------
     @api.multi

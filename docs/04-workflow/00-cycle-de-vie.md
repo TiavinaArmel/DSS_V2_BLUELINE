@@ -16,10 +16,8 @@ attente_validation_finale --Validation finale Basculement + sortie + BL--> atten
 attente_validation_finale --Retour au Magasin (motif obligatoire)--> valide_magasin
 approuve --Cloture--> cloture
 
-# Stock insuffisant, depuis 2.28 et révisé en 2.29
-brouillon --Scinder la demande--> valide_chef (soumission) + reliquat valide_chef
-valide_chef --Scinder la demande--> valide_chef + reliquat valide_chef
-valide_magasin --Scinder la demande--> valide_magasin + reliquat valide_chef
+# Stock insuffisant, depuis 2.34 : aucune transition supplémentaire
+brouillon --Soumettre alors qu'une ligne manque--> refus (reste brouillon)
 
 # Basculement client uniquement, depuis 2.19
 valide_magasin --Sortie initiale + BL (sans double validation)--> attente_retour
@@ -68,7 +66,6 @@ Le groupe Sécurité ne forme pas une étape du circuit de `dss.request`. Le cir
 | `rejete` | `brouillon` | `action_renvoyer_demandeur()` | Vérifie l'état et l'identité par `_dss_role_actor("chef_service")` : Chef assigné ou suppléant actif, titulaire d'une délégation active refusé (2.27). |
 | `brouillon` | `valide_magasin` | `action_auto_valider_chef()` (assistant) ou `action_soumettre()` (Chef demandeur) | Le Chef du service valide sa propre demande : état brouillon, au moins une ligne, utilisateur = demandeur = Chef, hors délégation active. Les deux entrées passent par `_dss_valider_par_chef_demandeur()`, seul chemin qui contourne la séparation des tâches. |
 | `approuve` | `cloture` | `DssClotureWizard.action_confirmer()` | Clôture normale par le demandeur d'origine ou exceptionnelle par le Chef avec motif; état et acteur vérifiés côté serveur. |
-| Aucun (scission) | Nouvelle DSS `valide_chef`; origine inchangée, ou `valide_chef` si elle était en `brouillon` | `action_scinder()` | Depuis 2.29 : exige `brouillon`, `valide_chef` ou `valide_magasin`, refuse un retour de matériel, relit le stock au clic, ramène ou déplace les lignes au disponible réel et rattache la nouvelle DSS par `dss_origine_id`. Le reliquat naît en Validation Chef et son Chef DSS reçoit le courriel de soumission (`_dss_notify_submission()`); sa validation Stock reste refusée tant que le stock manque. |
 
 ## 4. Cas particuliers
 
@@ -76,11 +73,11 @@ Le rejet conserve son motif dans `motif_rejet`. Le renvoi retourne l'état à `b
 
 L'auto-validation (`2.27`) est un chemin court réservé au Chef qui est lui-même le demandeur : la demande passe de `brouillon` à `valide_magasin` sans étape Chef, avec `auto_validee_chef = True`, la signature du Chef et le courriel dédié `chef_auto_validation` vers le groupe Magasin. Deux entrées y mènent, toutes deux contrôlées côté serveur et partagées par `_dss_valider_par_chef_demandeur()` : le bouton « Valider ma propre demande » (assistant de confirmation) et `Soumettre`, qui enchaîne la soumission puis l'auto-validation. `action_valider_chef()` applique le même chemin à une demande du Chef restée en `valide_chef` : cette impasse ne peut donc plus bloquer un dossier. Pour les deux types d'intervention de sens `Sortie`, la clôture impose `qty_installee + qty_retour = qty_sortie`; les retours positifs sont transférés à l'emplacement source d'origine.
 
-Le stock insuffisant (`2.28`, révisé en `2.29`) ne crée pas d'état supplémentaire. Une demande peut être enregistrée avec une quantité supérieure au stock ; elle n'est signalée qu'après enregistrement (`a_scinder`, `resume_alerte`) et peut alors être scindée. Le reliquat naît directement en `valide_chef`, marqué `is_reliquat`, relié à l'origine par `dss_origine_id`, et son Chef DSS reçoit le courriel de soumission sans que la transition soit rejouée. Tant que `stock_suffisant` est faux, sa validation Stock est refusée ; dès le réapprovisionnement, la tâche planifiée quotidienne prévient le Chef Magasin une seule fois (`notifie_stock`). Depuis 2.30, `stock_suffisant` déduit le stock encore promis à la DSS d'origine : la quantité manquante du reliquat augmente donc bien du reste transféré (`5` et non `0` après une scission à 5 disponibles), au lieu de rester à zéro.
+Le stock insuffisant (`2.34`) ne crée pas d'état supplémentaire. Une demande peut être enregistrée avec une quantité supérieure au stock ; elle est signalée après enregistrement (`a_manque_stock`, `resume_alerte`) et l'envoi est refusé tant que le stock manque, avec le même message. Aucune scission, aucun reliquat, aucune attente de réapprovisionnement. À la validation Stock, la sortie est simplement plafonnée au disponible.
 
 Depuis 2.31, une rupture propre à une demande engagée déclenche aussi `rupture_stock_<rang>_<empreinte>` vers Magasin et Chef Magasin, sans créer d'état de workflow. Cette notification liée à la DSS est distincte de la surveillance AM-12 (2.32) : son cron horaire suit les niveaux de stock par article et emplacement, indépendamment des transitions de demande. Voir [courriels et SMTP](../06-integrations/01-email-smtp.md) et [notifications du workflow](../02-models/06-dss-notifications.md).
 
-Le traitement AM-04 du stock insuffisant, les alertes sur les lignes et la création d'un reliquat lié à l'origine sont expliqués dans le guide [fonctionnement AM-04](fonctionnement_am04_stock_insuffisant.md).
+Le traitement AM-04 du stock insuffisant, l'alerte sur les lignes et le blocage de l'envoi sont expliqués dans le guide [fonctionnement AM-04](fonctionnement_am04_stock_insuffisant.md).
 
 ## 5. Fiche de mémorisation
 
@@ -90,5 +87,5 @@ Le traitement AM-04 du stock insuffisant, les alertes sur les lignes et la créa
 | Rejet | Depuis les boutons Chef ou Magasin, puis renvoi éventuel au brouillon par un Chef. |
 | Auto-validation | Réservée au Chef demandeur, hors délégation active : `brouillon` → `valide_magasin` avec `auto_validee_chef`, par l'assistant ou par `Soumettre`, qui enchaîne la transition. |
 | Étape sécurité | Absente du workflow `dss.request`. |
-| Reliquat | Depuis 2.29, `action_scinder()` crée une DSS en `valide_chef` liée à l'origine et notifie son Chef DSS; sa validation Stock attend le réapprovisionnement, puis se déroule normalement. |
+| Stock insuffisant | Depuis 2.34, aucune scission ni reliquat : la demande reste en `brouillon` tant que l'envoi est refusé, puis suit le circuit normal une fois les quantités corrigées. |
 | Sources | [`dss_request.py`](../../models/dss_request.py), [`dss_request_workflow.py`](../../models/dss_request_workflow.py), wizards dans `models/`. |

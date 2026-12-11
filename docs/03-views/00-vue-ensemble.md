@@ -24,7 +24,7 @@ Le module utilise des vues Form, Tree et Search ainsi que des formulaires de wiz
 
 ## 2. Formulaire principal
 
-La vue de demande comprend l'en-tête d'actions, les informations administratives, l'onglet Articles et le chatter. Les boutons sont documentés dans [la fiche formulaire](01-vues-form.md); les champs des lignes utilisent le modèle [`dss.request.line`](../02-models/02-dss-request-line.md). Depuis la simplification AM-02, l'onglet Articles est un tableau à pleine largeur ; le champ déroulant `template_id` est placé au-dessus du tableau. Depuis le correctif de figeage, l'onglet « Stock à la validation » apparaît après la validation Magasin ; voir [le figeage du stock](../04-workflow/05-stock-fige-validation-magasin.md).
+La vue de demande comprend l'en-tête d'actions, les informations administratives, l'onglet Articles et le chatter. Les boutons sont documentés dans [la fiche formulaire](01-vues-form.md); les champs des lignes utilisent le modèle [`dss.request.line`](../02-models/02-dss-request-line.md). Depuis la simplification AM-02, l'onglet Articles est un tableau à pleine largeur ; le champ déroulant `template_id` est placé au-dessus du tableau. Depuis 2.34, l'onglet « Stock à la validation » est supprimé : la quantité figée s'affiche dans la colonne « Qté dispo » de l'onglet Articles ; voir [le figeage du stock](../04-workflow/05-stock-fige-validation-magasin.md).
 
 ## 3. Assets
 

@@ -3,10 +3,9 @@
     <!--
         COMPLÉMENT D'AFFICHAGE DU FORMULAIRE DSS.
 
-        La règle qui rendait qty_sortie modifiable par le seul groupe Magasin
-        a été retirée avec la colonne qty_sortie de l'onglet Articles. Les
-        quantités sortie et installée se consultent dans l'onglet
-        « Stock à la validation ».
+        L'onglet « Stock à la validation » est retiré par AM-04 : les
+        quantités sortie et installée se consultent directement dans
+        l'onglet unique « Articles ».
 
         Le champ masqué is_magasin_user reste exposé dans la liste des lignes.
     -->

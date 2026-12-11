@@ -228,7 +228,7 @@ Vérifications : `py_compile` des modèles et analyse XML des vues et du rapport
   notifications) : traité en 2.24 pour le circuit nominal et en 2.26 pour le
   rejet final.
 
-## 9. AM-04 — stock insuffisant, scission et reliquat (version 2.28, révisée en 2.29)
+## 9. AM-04 — stock insuffisant, scission et reliquat (version 2.28, révisée en 2.29) — historique, remplacé en 2.34
 
 Le blocage à la validation Stock est remplacé par une alerte non bloquante, une scission en reliquat et un suivi du réapprovisionnement.
 
@@ -246,7 +246,7 @@ Le blocage à la validation Stock est remplacé par une alerte non bloquante, un
 
 Vérifications : `py_compile` des modèles concernés et analyse XML des vues, du cron et du template (OK). Aucune exécution de la suite `--test-enable` pour les raisons de schéma décrites au § 5; le filtre SQL n'a pas été mesuré par `EXPLAIN` sur une base réelle.
 
-## 9 bis. AM-04 — alerte écrite à la sauvegarde, scission relue et reliquat soumis (version 2.29)
+## 9 bis. AM-04 — alerte écrite à la sauvegarde, scission relue et reliquat soumis (version 2.29) — historique
 
 L'alerte ne s'affiche plus pendant la saisie : elle est écrite à la sauvegarde, et le reliquat entre dans le circuit à l'étape Validation Chef.
 
@@ -261,7 +261,7 @@ L'alerte ne s'affiche plus pendant la saisie : elle est écrite à la sauvegarde
 
 Vérifications : `py_compile` des trois modèles et analyse XML de la vue (OK). Rien n'a été exécuté dans une instance Odoo (pas de base disponible pour `-u dss_v2`) : rendu du bandeau, absence de récursion et envoi du courriel restent à confirmer.
 
-## 9 ter. AM-04 — réserve du stock de l'origine (version 2.30)
+## 9 ter. AM-04 — réserve du stock de l'origine (version 2.30) — historique
 
 | Élément | Comportement | Fichier |
 |---|---|---|
@@ -295,14 +295,32 @@ Le manque de stock n'est plus seulement visible dans le bandeau : le magasin re�
 | Mise à jour et cron | `-u dss_v2` a terminé avec `Modules loaded.`. Exécution manuelle sous le super-utilisateur : `{'bas': 5, 'rupture': 8, 'mails': 2}`. Les deux mails AM-12 ont été envoyés (`sent`); la file traitée est vide et aucune exception mail n’est restée. | `__manifest__.py`, `data/dss_stock_alert_cron.xml` |
 | Vérifications | Vues chargées par l’ORM; un utilisateur hors groupes n’a ni menu ni ACL de lecture; rendu Unicode vérifié avec un article et un emplacement accentués. La suite lancée a exécuté 29 tests, dont 7 échecs et 6 erreurs : elle n’est donc pas verte. | `views/dss_stock_alert_views.xml`, `models/dss_stock_alert.py` |
 
-Le manifeste est en version `2.33` depuis AM-03. Les notifications AM-04 restent en place; la suite de régression des courriels doit être réexaminée avant de la déclarer validée. La fiche du modèle est dans [10-dss-stock-alert.md](02-models/10-dss-stock-alert.md).
+Le manifeste est en version `2.34` depuis AM-04 (2/2). Le courriel de rupture 2.31 reste en place; la suite de régression des courriels doit être réexaminée avant de la déclarer validée. La fiche du modèle est dans [10-dss-stock-alert.md](02-models/10-dss-stock-alert.md).
 
-## 10. Points ouverts après la 2.29
-- Mesurer le filtre `stock_suffisant` par `EXPLAIN` sur une base de production (usage attendu de l'index de `stock_quant.location_id`).
-- Confirmer avec le métier le sort du reliquat si la demande d'origine est rejetée ou renvoyée après scission : aucun lien d'annulation n'est posé aujourd'hui.
-- La tâche planifiée n'alerte qu'une fois par reliquat (`notifie_stock`) : un second réapprovisionnement partiel n'émet pas de nouvelle alerte.
-- Confirmer dans une instance réelle que `_rafraichir_alerte_stock()` ne se rappelle pas (clé `dss_alerte_stock_refresh`) et que le formulaire s'ouvre : le bandeau ne réutilise plus `line_ids`.
-- Confirmer la réception du courriel de soumission du reliquat par le Chef DSS, y compris lorsque le service a été rattaché après la création.
+## 9 sexies. AM-04 (2/2) — alerte et blocage de l'envoi (version 2.34)
+
+La scission et le reliquat sont supprimés : le stock insuffisant est signalé après enregistrement, et l'envoi est refusé tant que le stock manque.
+
+| Bloc | Contenu livré | Fichiers |
+|---|---|---|
+| Calcul | `_dss_qty_disponible_ligne()` (stock de l'emplacement exact, `sudo()`), `_dss_lignes_en_manque()` (manque et disponible par ligne) et `_dss_message_manque()` (une phrase par article, puis un conseil unique au singulier ou au pluriel). | `models/dss_request_stock.py` |
+| Envoi | `_dss_controles_avant_envoi()` appelée par `action_soumettre()` : `ValidationError` avec le message exact du bandeau, stock relu au clic, demande laissée en `brouillon`. | `models/dss_request_workflow.py`, `models/dss_request_stock.py` |
+| Alerte | `_rafraichir_alerte_stock()` réécrit `manque_enreg` / `alerte_enreg` et `a_manque_stock` / `resume_alerte` ; recalcul après l'envoi conservé jusqu'au figeage Magasin pour le courriel de rupture 2.31. | `models/dss_request.py` |
+| Suppressions | `action_scinder()`, `_dss_check_stock_suffisant()`, `_compute_stock_suffisant()`, `_search_stock_suffisant()`, `_dss_qty_attendue_origine()`, `_dss_cron_notifier_reliquats()`, `_dss_notify_reliquat_disponible()`, le cron `ir.cron` et la branche `reliquat_stock_disponible` du template. | `models/`, `data/` |
+| Champs | Supprimés : `qty_manquante`, `stock_alert` (ligne et demande), `qty_demandee_origine`, `stock_suffisant`, `notifie_stock`, `reliquat_ids`, `line_stock_validation_ids`, `qty_dispo_figee_label`. Ajouté : `qty_dispo_affichee`. `dss_origine_id` et `is_reliquat` conservés en lecture seule et masqués (4 DSS de reste en base). | `models/dss_request.py`, `models/dss_request_line.py` |
+| Vues | Onglet Articles unique, huit colonnes (dont Qté retour et Observation), bandeau `resume_alerte` sur `a_manque_stock`, `decoration-danger="manque_enreg > 0 and not stock_fige"`. Bouton « Scinder la demande », onglet « Stock à la validation », onglet « Reliquats » et filtres « Reliquats en attente » / « Stock disponible » retirés. | `views/dss_request_views.xml`, `views/dss_request_search_views.xml` |
+| Base | Le record `ir.cron` id 8 (« DSS - Notification des reliquats réapprovisionnés ») a été supprimé en base : la définition XML en `noupdate="1"` ne le retire pas à la mise à jour. | `DSS_V2_DB` |
+
+Écart assumé sur D5 : le recalcul après envoi est conservé jusqu'au figeage Magasin, parce que le courriel de rupture de la tâche 1 en dépend ; il s'arrête au figement.
+
+Vérifications : `-u dss_v2` terminé (`Modules loaded.`), `fields_view_get` renvoie une seule page `Articles` avec les huit colonnes, scénarios en shell avec `rollback()` (demande 19 pour 18 en stock → bandeau exact et envoi refusé avec le même message ; correction à 18 → envoi accepté en `valide_magasin` ; deux articles → deux phrases et conseil « de ces articles » ; DSS `approuve` → aucun bandeau ; plafond Magasin à 18 ; utilisateur sans droits Inventory sans `AccessError`). Preuve web lue dans le code : `execute_action()` appelle `recursive_save()` avant l'action. La suite complète donne 38 échecs, exactement les mêmes qu'avant (pré-existants). Le rendu navigateur n'a pas été revu, et aucune modification n'a été commitée.
+
+## 10. Points ouverts après la 2.34
+- Vérifier dans le navigateur le bandeau, le rouge des lignes, le message de refus à l'envoi et l'absence des boutons/onglets retirés : seuls `fields_view_get` et des scénarios en shell ont été contrôlés.
+- Confirmer que `_rafraichir_alerte_stock()` ne se rappelle pas (clé `dss_alerte_stock_refresh`) sur les cas limites : ajout de ligne, suppression, changement d'emplacement.
+- Confirmer la réception du courriel de rupture 2.31 après un envoi refusé puis corrigé.
+- Décider du sort des 4 DSS de reste en base : `dss_origine_id` et `is_reliquat` sont conservés en lecture seule, sans règle, et n'apparaissent plus à l'écran.
+- La suite de tests reste rouge sur 38 cas pré-existants (Unicode/assertions), sans lien avec AM-04.
 
 ## 11. AM-03 — numéros de série (version 2.33)
 
@@ -316,7 +334,7 @@ manifeste est passé en `2.33` avec ce lot.
 | Quatre contraintes serveur | Terminé |
 | Contrôle des numéros à la validation Magasin et à la validation finale | Terminé |
 | `restrict_lot_id` et `pack_lot_ids` sur les mouvements | Terminé |
-| Disponibilité par numéro dans `qty_dispo`, `stock_suffisant` et le filtre SQL | Terminé |
+| Disponibilité par numéro dans `qty_dispo` et le refus d'envoi | Terminé |
 | Scission d'une ligne à numéro indisponible | Terminé |
 | Colonne « N° SÉRIE » sur le bon de livraison et tri des lignes | Terminé |
 | Cinq ACL de lecture sur `stock.production.lot` | Terminé |

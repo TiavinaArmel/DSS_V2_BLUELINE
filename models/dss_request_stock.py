@@ -52,11 +52,105 @@ class DssRequestStock(models.Model):
         # renvoyer None (ou False) quand la somme est vide : on force 0.0
         # pour que les comparaisons de stock restent toujours numeriques.
         qty = quants[0].get("qty") or 0.0
-        # Reliquat : le stock deja promis a la DSS d'origine (et a ses
-        # ancetres) ne lui est pas disponible. La quantite manquante du
-        # reliquat augmente donc bien de ce que l'origine va consommer.
-        reserve = self._dss_qty_attendue_origine().get(product.id, 0.0)
-        return max(qty - reserve, 0.0)
+        # AM-04 : la scission est supprimee, donc plus aucune reserve de
+        # reliquat n'est deduite : la ligne voit tout le stock.
+        return max(qty, 0.0)
+
+    # ------------------------------------------------------------------
+    # AM-04 (2/2) : MANQUE DE STOCK, MESSAGE UNIQUE ET BLOCAGE A L'ENVOI
+    # ------------------------------------------------------------------
+    def _dss_qty_disponible_ligne(self, line):
+        """Disponibilité d'UNE ligne, en stock physique.
+
+        Point d'extension prévu pour les numéros de série : une tâche
+        suivante pourra compter le numéro précis de la ligne. Aujourd'hui,
+        comme la demande, on lit le stock de l'article dans l'emplacement
+        exact de la DSS.
+        """
+        self.ensure_one()
+        return self._dss_qty_disponible(line.product_id)
+
+    def _dss_lignes_en_manque(self):
+        """Lignes dont la quantité demandée dépasse le stock disponible.
+
+        Renvoie une liste de dictionnaires, un par ligne en manque :
+        line, product_id, nom, demandee, disponible, manque et message.
+        Le stock est relu en direct, sans les droits Inventory de
+        l'utilisateur. Seules les sorties sont concernées : un retour de
+        matériel fait entrer du stock et n'a jamais de manque.
+        """
+        self.ensure_one()
+        manques = []
+        # Sans emplacement, aucun stock de reference n'existe : on ne
+        # signale rien plutot que d'annoncer un disponible nul trompeur.
+        if not self.location_id:
+            return manques
+        if not self._dss_sortie_consomme_stock():
+            return manques
+        formateur = self._dss_format_quantite
+        for line in self.line_ids:
+            if not line.product_id:
+                continue
+            # Chaque ligne passe par le point d'extension ci-dessus.
+            disponible = self._dss_qty_disponible_ligne(line)
+            demandee = line.qty_demandee
+            manque = demandee - disponible
+            # Même tolérance d'arrondi que partout dans le module.
+            if float_compare(manque, 0.0, precision_digits=2) <= 0:
+                continue
+            manques.append(
+                {
+                    "line": line,
+                    "product_id": line.product_id.id,
+                    "nom": line.product_id.display_name or u"",
+                    "demandee": demandee,
+                    "disponible": disponible,
+                    "manque": manque,
+                    "message": (
+                        u"Le stock n'est pas suffisant pour l'article %s : "
+                        u"la quantité disponible est %s, il manque %s."
+                        % (
+                            line.product_id.display_name or u"",
+                            formateur(disponible),
+                            formateur(manque),
+                        )
+                    ),
+                }
+            )
+        return manques
+
+    def _dss_message_manque(self, manques):
+        """Message unique : une phrase par article, puis un conseil unique."""
+        self.ensure_one()
+        if not manques:
+            return u""
+        phrases = [item["message"] for item in manques]
+        if len(manques) > 1:
+            phrases.append(
+                u"Veuillez modifier la quantité demandée de ces articles si "
+                u"vous voulez quand même faire la demande, ou attendre le "
+                u"réapprovisionnement."
+            )
+        else:
+            phrases.append(
+                u"Veuillez modifier la quantité demandée de cet article si "
+                u"vous voulez quand même faire la demande, ou attendre le "
+                u"réapprovisionnement."
+            )
+        # « \n » : le bandeau l'affiche grace a white-space: pre-line.
+        return u"\n".join(phrases)
+
+    def _dss_controles_avant_envoi(self):
+        """Contrôles bloquants du passage brouillon -> étape suivante.
+
+        Aujourd'hui : le stock insuffisant. Le contrôle relit le stock au
+        moment du clic. Une tâche suivante ajoutera ici les contrôles de
+        numéros de série, comme dans _dss_lignes_en_manque().
+        """
+        self.ensure_one()
+        manques = self._dss_lignes_en_manque()
+        if manques:
+            raise ValidationError(self._dss_message_manque(manques))
 
     def _dss_lignes_series_sortie(self):
         self.ensure_one()
@@ -217,12 +311,10 @@ class DssRequestStock(models.Model):
           - ligne à numéro de série : 1 si ce numéro est présent dans
             l'emplacement source et libre, sinon 0. Le stock total de
             l'article n'est jamais utilisé ;
-          - ligne sans numéro : stock total de l'article, moins ce qui est
-            déjà promis à la DSS d'origine d'un reliquat (règle AM-04).
+          - ligne sans numéro : stock total de l'article.
 
-        Même résultat que qty_dispo, le manque enregistré, le champ
-        stock_suffisant et le filtre SQL : une seule règle, une seule
-        lecture par groupe, aucun appel par ligne.
+        Même résultat que qty_dispo et le manque enregistré : une seule
+        règle, une seule lecture par groupe, aucun appel par ligne.
         """
         self.ensure_one()
         if not self.location_id:
@@ -273,12 +365,9 @@ class DssRequestStock(models.Model):
             stocks = {}
             for groupe in groupes:
                 stocks[groupe["product_id"][0]] = groupe.get("qty") or 0.0
-            reserve = self._dss_qty_attendue_origine()
             for line in lignes_article:
                 resultat[line.id] = max(
-                    stocks.get(line.product_id.id, 0.0)
-                    - reserve.get(line.product_id.id, 0.0),
-                    0.0,
+                    stocks.get(line.product_id.id, 0.0), 0.0
                 )
         return resultat
 
@@ -309,9 +398,9 @@ class DssRequestStock(models.Model):
         self.sudo().with_context(dss_alerte_stock_refresh=True).write(
             {
                 "date_stock_fige": fields.Datetime.now(),
-                "a_scinder": False,
-                # Le bandeau est deja masque par a_scinder ; on vide aussi son
-                # texte pour ne laisser aucune alerte perimee en base.
+                "a_manque_stock": False,
+                # Le bandeau est deja masque par a_manque_stock ; on vide
+                # aussi son texte pour ne laisser aucune alerte perimee.
                 "resume_alerte": False,
             }
         )
@@ -327,7 +416,7 @@ class DssRequestStock(models.Model):
         self.sudo().with_context(dss_alerte_stock_refresh=True).write(
             {
                 "date_stock_fige": False,
-                "a_scinder": False,
+                "a_manque_stock": False,
                 "resume_alerte": False,
             }
         )
@@ -371,68 +460,25 @@ class DssRequestStock(models.Model):
                 body=(
                     u"<b>Stock insuffisant</b><br/>%s<br/>"
                     u"La quantité non servie doit être traitée dans une "
-                    u"nouvelle DSS (bouton « Scinder la demande »)."
+                    u"nouvelle DSS."
                 ) % u"<br/>".join(details),
                 subtype="mail.mt_note",
             )
 
-    def _dss_check_stock_suffisant(self):
+    def _dss_plafonner_avant_validation(self):
         """Contrôle le stock juste avant la validation du Magasin.
 
-        Un reliquat dont le stock manque est refusé : il attend le
-        réapprovisionnement. Une demande ordinaire est plafonnée au stock
-        disponible, afin de ne jamais créer de mouvement au-delà du réel.
+        Les quantités sorties sont plafonnées au stock réellement présent,
+        afin de ne jamais créer de mouvement au-delà du réel. Plus aucun
+        refus : la scission et le reliquat sont supprimés.
         """
         self.ensure_one()
         # Les entrees (retour de materiel) ne consomment pas de stock :
         # il n'y a rien a controler.
         if not self._dss_sortie_consomme_stock():
             return
-        # Stock suffisant : le circuit continue normalement.
-        if self.stock_suffisant:
-            return
-        # ValidationError annule l'action et affiche le message ; la
-        # transaction est annulee, donc aucun picking n'est cree.
-        if self.is_reliquat:
-            raise ValidationError(
-                u"Stock insuffisant : en attente de réapprovisionnement."
-            )
-        # Demande ordinaire : on reduit les quantites au stock reel.
+        # AM-04 : la demande est toujours ramenee au stock reel.
         self._dss_plafonner_sorties()
-
-    @api.model
-    def _dss_cron_notifier_reliquats(self):
-        """Signale une seule fois au Chef de magasin chaque reliquat servi.
-
-        Les reliquats sont traités du plus ancien au plus récent. Le booléen
-        notifie_stock garantit qu'une même DSS n'est annoncée qu'une fois.
-        """
-        reliquats = self.env["dss.request"].search(
-            [
-                ("is_reliquat", "=", True),
-                ("notifie_stock", "=", False),
-                ("state", "not in", ("cloture", "rejete")),
-            ],
-            # order="create_date asc" : du plus ancien au plus recent, pour
-            # traiter d'abord les reliquats qui attendent le plus.
-            order="create_date asc",
-        )
-        for rec in reliquats:
-            # Le stock ne couvre pas encore : on laisse ce reliquat pour une
-            # prochaine execution (continue = passer au tour suivant).
-            if not rec.stock_suffisant:
-                continue
-            # sudo().write : la tache tourne sans utilisateur connecte ;
-            # sudo garantit l'ecriture malgre les droits.
-            rec.sudo().write({"notifie_stock": True})
-            message = u"Le stock est disponible pour la DSS %s." % (
-                rec.name or u""
-            )
-            rec.message_post(
-                body=u"<b>Réapprovisionnement disponible</b><br/>%s" % message,
-                subtype="mail.mt_note",
-            )
-            rec._dss_notify_reliquat_disponible()
 
     def _generer_mouvement_retour_cloture(self):
         """Réintègre les retours de clôture dans l'emplacement source."""
@@ -657,7 +703,7 @@ class DssRequestStock(models.Model):
             return
 
         # AM-04 : la sortie ne dépasse JAMAIS le stock réellement présent.
-        # _dss_check_stock_suffisant() a déjà plafonné les quantités à l'étape
+        # _dss_plafonner_avant_validation() a déjà plafonné les quantités
         # Validation Stock ; ce second contrôle protège les appels directs
         # (script, reprise de données) et interdit tout stock négatif.
         # float_compare(...) > 0 : la quantite sortie depasse le disponible.

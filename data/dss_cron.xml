@@ -54,41 +54,5 @@
             <field name="args">()</field>
             <field name="active" eval="True"/>
         </record>
-        <!-- ============================================================= -->
-        <!-- AM-04 : TÂCHE PLANIFIÉE DES RELIQUATS RÉAPPROVISIONNÉS        -->
-        <!-- ============================================================= -->
-        <!-- Un reliquat (DSS créée pour la quantité qui manquait) ne peut -->
-        <!-- être validé qu'une fois le stock reconstitué. Cette tâche     -->
-        <!-- quotidienne compare la demande au stock réel, puis prévient   -->
-        <!-- le Chef de magasin dès que le reliquat est servable. Le       -->
-        <!-- booléen notifie_stock évite de répéter l'alerte.              -->
-        <!--                                                               -->
-        <!-- record id=... : identifiant technique, préfixé par le nom du  -->
-        <!-- module, donc dss_v2.ir_cron_dss_reliquats_reapprovisionnes.   -->
-        <!-- model="ir.cron" : on crée un enregistrement de tâche planifiée. -->
-        <record id="ir_cron_dss_reliquats_reapprovisionnes" model="ir.cron">
-            <!-- Libellé visible dans Paramètres > Technique > Actions planifiées. -->
-            <field name="name">DSS - Notification des reliquats réapprovisionnés</field>
-            <!-- ref="base.user_root" : la tâche tourne avec l'administrateur, -->
-            <!-- ce qui évite les refus de droits quand aucune session n'est  -->
-            <!-- ouverte (la tâche n'est pas lancée par un utilisateur).      -->
-            <field name="user_id" ref="base.user_root"/>
-            <!-- Toutes les 1 « interval_type » (ici : tous les jours). -->
-            <field name="interval_number">1</field>
-            <field name="interval_type">days</field>
-            <!-- -1 : répétition sans limite; la tâche ne s'arrête jamais. -->
-            <field name="numbercall">-1</field>
-            <!-- False : Odoo ne traite que les échéances dues, sans rattraper -->
-            <!-- en rafale les exécutions manquées pendant un arrêt serveur.  -->
-            <field name="doall" eval="False"/>
-            <!-- Modèle sur lequel la fonction est appelée. -->
-            <field name="model">dss.request</field>
-            <!-- Nom exact de la méthode Python (@api.model) à exécuter. -->
-            <field name="function">_dss_cron_notifier_reliquats</field>
-            <!-- Arguments passés à la méthode, ici aucun. -->
-            <field name="args">()</field>
-            <!-- active=True : la tâche est active dès l'installation. -->
-            <field name="active" eval="True"/>
-        </record>
     </data>
 </odoo>

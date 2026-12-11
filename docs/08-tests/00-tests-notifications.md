@@ -154,11 +154,11 @@ vérifiés en shell Odoo, dans une transaction annulée à la fin :
 
 | Scénario | Résultat |
 |---|---|
-| Numéro libre dans l'emplacement source | `qty_dispo = 1.0`, `stock_suffisant = True`, aucune alerte, filtre SQL identique. |
-| Numéro retiré du stock, puis sauvegarde | `stock_suffisant = False`, `manque_enreg = 1.0`, alerte écrite, `a_scinder = True`. |
+| Numéro libre dans l'emplacement source | `qty_dispo = 1.0`, aucune alerte. |
+| Numéro retiré du stock, puis sauvegarde | `manque_enreg = 1.0`, alerte écrite, `a_manque_stock = True` (2.34 : envoi refusé). |
 | Numéro seulement réservé (`reservation_id` renseigné) | Même résultat que le retrait. |
-| Scission avec un numéro absent | Reliquat d'une ligne, `lot_id` vide, quantité `1` ; origine vide ; message citant le numéro et l'article. |
-| Reliquat avec un numéro, validation Stock | Quant `1.0 → 0.0`, `restrict_lot_id` renseigné, `qty_dispo_figee = 1.0`, état `approuve`. |
+| Scission avec un numéro absent (avant 2.34) | Reliquat d'une ligne, `lot_id` vide, quantité `1` ; origine vide ; message citant le numéro et l'article. Fonction supprimée en 2.34. |
+| Reliquat avec un numéro, validation Stock (avant 2.34) | Quant `1.0 → 0.0`, `restrict_lot_id` renseigné, `qty_dispo_figee = 1.0`, état `approuve`. |
 | Article sans numéro | Disponibilité `3.0`, aucune alerte, comportement inchangé. |
 | DSS déjà validée | Aucune alerte réécrite (figement). |
 | Figeage groupé | Numéro libre : `1.0` ; article simple : `3.0`. |

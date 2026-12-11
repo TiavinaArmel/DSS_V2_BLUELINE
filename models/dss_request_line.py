@@ -62,8 +62,8 @@ class DssRequestLine(
     )
     # ------------------------------------------------------------------
     # AM-04 : STOCK INSUFFISANT
-    # Ces trois champs sont calcules et non stockes : ils relisent toujours
-    # le stock reel, si bien que l'alerte disparait des le reapprovisionnement.
+    # Ces champs sont calcules et non stockes : ils relisent toujours le
+    # stock reel, si bien que l'alerte disparait des le reapprovisionnement.
     # ------------------------------------------------------------------
     # compute="..." : en Odoo 10, on donne le NOM de la méthode sous forme
     # de texte (les versions récentes acceptent la fonction directement).
@@ -74,14 +74,11 @@ class DssRequestLine(
         compute="_compute_qty_dispo",
         store=False,
     )
-    qty_manquante = fields.Float(
-        string=u"Qte manquante",
-        compute="_compute_qty_manquante",
-        store=False,
-    )
-    stock_alert = fields.Char(
-        string=u"Alerte stock",
-        compute="_compute_stock_alert",
+    # Colonne unique de la vue : le stock actuel avant la validation
+    # Magasin, la valeur figee ensuite. Aucune couleur apres le figement.
+    qty_dispo_affichee = fields.Float(
+        string=u"Qté dispo",
+        compute="_compute_qty_dispo_affichee",
         store=False,
     )
     # ------------------------------------------------------------------
@@ -117,22 +114,6 @@ class DssRequestLine(
         string=u"Stock figé",
         compute="_compute_stock_fige",
         store=False,
-    )
-    # Affichage de qty_dispo_figee : un tiret sur une DSS ancienne, ou la
-    # valeur formatee sur une DSS figee par cette version.
-    qty_dispo_figee_label = fields.Char(
-        string=u"Stock à la validation",
-        compute="_compute_qty_dispo_figee_label",
-        store=False,
-    )
-    # Quantite demandee AVANT la scission : elle sert au message du
-    # chatter (« demande X, servi Y, reste Z ») une fois la ligne ramenee
-    # au stock disponible.
-    qty_demandee_origine = fields.Float(
-        string=u"Qte demandée d'origine",
-        default=0.0,
-        readonly=True,
-        copy=False,
     )
     # champ de type décimal, pour la saisie de la quantité demandée en sortie/retour
     qty_demandee = fields.Float(string="Qte Demandee")
@@ -243,27 +224,10 @@ class DssRequestLine(
             request = line.request_id
             line.stock_fige = bool(request and request._dss_stock_fige())
 
-    @api.depends("qty_dispo_figee", "request_id.state", "request_id.date_stock_fige")
-    def _compute_qty_dispo_figee_label(self):
-        """Affiche le stock fige, ou un tiret sur une DSS ancienne.
-
-        Une DSS figee par cette version porte date_stock_fige : un zero y est
-        une vraie valeur. Sans date, la ligne est ancienne et qty_dispo_figee
-        n'a jamais ete rempli : on affiche « - ».
-        """
-        formateur = self.env["dss.request"]._dss_format_quantite
-        for line in self:
-            if not line.request_id.date_stock_fige:
-                line.qty_dispo_figee_label = u"-"
-                continue
-            line.qty_dispo_figee_label = formateur(line.qty_dispo_figee)
-
     @api.depends(
         "product_id",
         "lot_id",
         "request_id.location_id",
-        "request_id.is_reliquat",
-        "request_id.dss_origine_id",
     )
     def _compute_qty_dispo(self):
         """Disponibilité réelle de la ligne dans l'emplacement source.
@@ -271,8 +235,8 @@ class DssRequestLine(
         Le calcul est delegue a dss.request._dss_disponibilites_lignes() :
         une ligne a numero de serie vaut 1 si CE numero est present et libre
         a la source, sinon 0 (jamais le stock total de l'article) ; une ligne
-        sans numero garde le stock total de l'article, moins la reserve d'un
-        reliquat. Les quants sont lus une seule fois, par groupes.
+        sans numero garde le stock total de l'article. Les quants sont lus
+        une seule fois, par groupes.
         """
         for request in self.mapped("request_id"):
             lignes = self.filtered(lambda l: l.request_id == request)
@@ -283,49 +247,22 @@ class DssRequestLine(
         for line in self.filtered(lambda l: not l.request_id or not l.product_id):
             line.qty_dispo = 0.0
 
-    @api.depends("qty_demandee", "qty_dispo")
-    def _compute_qty_manquante(self):
-        """max(0, qty_demandee - qty_dispo)."""
-        for line in self:
-            manque = line.qty_demandee - line.qty_dispo
-            # float_compare(a, b) renvoie -1, 0 ou 1. Il vaut mieux que
-            # « manque > 0 » : il ignore les minuscules erreurs d'arrondi
-            # des nombres a virgule (0.30000000000000004 par exemple).
-            # Ici : si le manque est positif, on le garde, sinon on met 0.
-            line.qty_manquante = (
-                manque
-                if float_compare(manque, 0.0, precision_digits=2) > 0
-                else 0.0
-            )
+    @api.depends(
+        "qty_dispo",
+        "request_id.date_stock_fige",
+    )
+    def _compute_qty_dispo_affichee(self):
+        """Qté dispo affichee : stock actuel, puis valeur figee.
 
-    @api.depends("qty_manquante", "qty_dispo")
-    def _compute_stock_alert(self):
-        """Message d'alerte non bloquant, vide quand le stock suffit."""
-        # _dss_format_quantite est une methode @api.model : elle s'appelle
-        # sur le modele, sans avoir besoin d'une demande precise. On la
-        # garde dans une variable pour ne pas la rechercher a chaque tour.
-        formateur = self.env["dss.request"]._dss_format_quantite
+        Avant la validation Magasin, la ligne montre le stock reel. Apres,
+        elle montre qty_dispo_figee, fige au moment de la validation : la
+        sortie de stock ne fait donc pas chuter la colonne a zero.
+        """
         for line in self:
-            # Sans emplacement source, aucune disponibilité ne peut être
-            # annoncée : pas d'alerte tant que la DSS n'est pas située.
-            if not line.request_id.location_id or not line.product_id:
-                line.stock_alert = False
-                continue
-            # False (et non "") est la convention Odoo pour un Char vide.
-            if float_compare(line.qty_manquante, 0.0, precision_digits=2) <= 0:
-                line.stock_alert = False
-                continue
-            # %s est remplace, dans l'ordre, par les deux valeurs du tuple.
-            # Le « u » devant le texte signifie « Unicode » : Odoo 10 tourne
-            # en Python 2, ou les accents exigent ce prefixe.
-            line.stock_alert = (
-                u"Seulement %s dispo. Veuillez créer une nouvelle DSS "
-                u"pour le reste (%s)"
-                % (
-                    formateur(line.qty_dispo),
-                    formateur(line.qty_manquante),
-                )
-            )
+            if line.request_id.date_stock_fige:
+                line.qty_dispo_affichee = line.qty_dispo_figee
+            else:
+                line.qty_dispo_affichee = line.qty_dispo
 
     @api.depends("request_id.sens_mouvement", "request_id.type_intervention")
     def _compute_is_sortie_only(self):
@@ -548,7 +485,8 @@ class DssRequestLine(
             vals["motif_ecart"] = False
         line = super(DssRequestLine, self).create(vals)
         # Le stock est controle APRES l'enregistrement, jamais pendant la
-        # saisie : c'est ce qui arme manque_enreg, alerte_enreg et a_scinder.
+        # saisie : c'est ce qui arme manque_enreg, alerte_enreg et
+        # a_manque_stock.
         line.mapped("request_id")._rafraichir_alerte_stock()
         return line
 
@@ -610,7 +548,7 @@ class DssRequestLine(
     def unlink(self):
         """Recontrole le stock APRES la suppression d'une ligne.
 
-        Sans ce rafraichissement, a_scinder pouvait rester vrai sur une
+        Sans ce rafraichissement, a_manque_stock pouvait rester vrai sur une
         demande dont la ligne en manque venait d'etre supprimee.
         """
         # mapped() est lu AVANT le unlink : les lignes n'existent plus apres.

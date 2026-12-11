@@ -104,7 +104,7 @@ Détail des étapes :
 |---|---|
 | `_perimetre_couples()` | Couples issus des lignes de DSS créées pendant les `_get_jours()` derniers jours (défaut `90`), pour un article de type `product`, un emplacement `internal`, un sens qui consomme du stock (`Sortie`, `Transfert`, `Sortie + Entree`) et une demande non rejetée. Une seule requête SQL. |
 | `_calculer_stocks(couples)` | Somme `stock.quant.qty` par couple, avec `read_group` en `sudo()`. Emplacement exact, sans sous-emplacements, sans déduction des DSS en attente ni des réservations. Un couple sans quant vaut `0.0`. |
-| `_dss_en_attente(couples)` | Références des DSS qui consomment du stock et dont l'état n'est ni `brouillon` ni `rejete`, ni un état après validation Magasin (`attente_validation_finale`, `attente_retour`, `saisie_retour`, `retour_effectue`, `approuve`, `cloture`). Une seule requête SQL ; les reliquats comptent. Voir [le figeage du stock](../04-workflow/05-stock-fige-validation-magasin.md). |
+| `_dss_en_attente(couples)` | Références des DSS qui consomment du stock et dont l'état n'est ni `brouillon` ni `rejete`, ni un état après validation Magasin (`attente_validation_finale`, `attente_retour`, `saisie_retour`, `retour_effectue`, `approuve`, `cloture`). Une seule requête SQL. Voir [le figeage du stock](../04-workflow/05-stock-fige-validation-magasin.md). |
 | `_traiter_couple(couple, qty, seuil, dss_refs, alerte=None, noms=None)` | Met à jour la ligne existante, ou la crée dans un savepoint si elle manque. N'écrit que si une valeur change. Ne touche pas `niveau_notifie` pour un couple à signaler. |
 | `run_check()` | Orchestration. Chaque couple est traité dans un `savepoint` : une erreur n'arrête pas les autres. |
 
