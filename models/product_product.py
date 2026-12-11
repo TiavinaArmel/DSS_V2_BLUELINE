@@ -11,6 +11,22 @@ class ProductProduct(models.Model):
     # modèle, on ajoute/modifie du comportement sur un modèle existant
 
     @api.model
+    def _dss_product_ids_at_location(self, location_id):
+        """Articles ayant une quantité strictement positive à cet emplacement."""
+        if not location_id:
+            return []
+        quants = self.env["stock.quant"].read_group(
+            [("location_id", "=", location_id)],
+            ["product_id", "qty"],
+            ["product_id"],
+        )
+        return [
+            quant["product_id"][0]
+            for quant in quants
+            if quant["product_id"] and quant["qty"] > 0
+        ]
+
+    @api.model
     def name_search(self, name="", args=None, operator="ilike", limit=100):
         """
         Surcharge de name_search() pour filtrer les articles proposés
@@ -40,18 +56,7 @@ class ProductProduct(models.Model):
                 # article ne doit être proposé par défaut.
                 args = args + [("id", "in", [0])]
             else:
-                # Si on sait dans quel emplacement on travaille, on demande
-                # quels articles sont réellement disponibles à cet endroit.
-                Quant = self.env["stock.quant"]
-                quants = Quant.read_group(
-                    [("location_id", "=", location_id)],
-                    ["product_id", "qty"],
-                    ["product_id"],
-                )
-                product_ids = []
-                for q in quants:
-                    if q["product_id"] and q["qty"] > 0:
-                        product_ids.append(q["product_id"][0])
+                product_ids = self._dss_product_ids_at_location(location_id)
                 args = args + [("id", "in", product_ids)]
         return super(ProductProduct, self).name_search(
             name=name, args=args, operator=operator, limit=limit

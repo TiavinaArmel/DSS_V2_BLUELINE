@@ -537,6 +537,12 @@ class DssRequestLine(
         Sans ce rafraichissement, a_manque_stock pouvait rester vrai sur une
         demande dont la ligne en manque venait d'etre supprimee.
         """
+        for line in self:
+            if line.request_id.state != "brouillon":
+                raise AccessError(
+                    u"Un article ne peut être supprimé que sur une demande "
+                    u"en brouillon."
+                )
         # mapped() est lu AVANT le unlink : les lignes n'existent plus apres.
         requests = self.mapped("request_id")
         result = super(DssRequestLine, self).unlink()

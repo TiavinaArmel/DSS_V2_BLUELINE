@@ -32,7 +32,8 @@
                     </group>
                     <field name="line_ids">
                         <tree editable="bottom">
-                            <field name="product_id"/>
+                            <field name="product_id"
+                                context="{'dss_location_id': parent.location_id}"/>
                             <field name="tracking" invisible="1"/>
                             <field name="quantity"/>
                         </tree>

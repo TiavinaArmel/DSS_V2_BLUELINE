@@ -39,6 +39,7 @@ class TestDssSecurity(common.TransactionCase):
         self.Request = self.env["dss.request"]
         self.Service = self.env["dss.service"]
         self.Product = self.env["product.product"]
+        self.Line = self.env["dss.request.line"]
 
         # Identifiants des groupes DSS, récupérés par leur nom XML externe.
         self.group_chef = self.ref("dss_v2.group_dss_chef")
@@ -256,6 +257,34 @@ class TestDssSecurity(common.TransactionCase):
         # c'est donc bien le contrôle d'étape qui doit refuser.
         with self.assertRaises(ValidationError):
             wizard.action_valider()
+
+    def test_requester_can_delete_only_draft_request_lines(self):
+        """Le demandeur supprime ses lignes brouillon, mais pas une ligne soumise."""
+        product = self.Product.create({
+            "name": "DSS Suppression Ligne",
+            "type": "product",
+        })
+        requester_env = self._env_for(self.requester_a)
+        draft = self._request_as(self.requester_a)
+        draft_line = self.Line.with_env(requester_env).create({
+            "request_id": draft.id,
+            "product_id": product.id,
+        })
+
+        draft_line.unlink()
+        self.assertFalse(draft_line.exists())
+
+        submitted = self._request_as(self.requester_a)
+        submitted_line = self.Line.with_env(requester_env).create({
+            "request_id": submitted.id,
+            "product_id": product.id,
+        })
+        submitted.sudo()._dss_set_state("valide_chef")
+        submitted_line = self.Line.with_env(requester_env).browse(
+            submitted_line.id
+        )
+        with self.assertRaises(AccessError):
+            submitted_line.unlink()
 
     # ------------------------------------------------------------------
     # 7. Séparation des tâches (Chef demandeur)

@@ -282,7 +282,7 @@
                             </group>
                             <field name="line_ids"
                                 attrs="{'readonly': [('state', '!=', 'brouillon')]}">
-                                <tree editable="bottom"
+                                <tree editable="bottom" delete="true"
                                     decoration-danger="manque_enreg > 0 and not stock_fige"
                                     decoration-warning="dss_doublon">
                                     <field name="product_id"

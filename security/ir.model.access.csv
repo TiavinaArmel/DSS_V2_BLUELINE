@@ -4,7 +4,7 @@ access_dss_request_chef,dss.request chef,model_dss_request,group_dss_chef,1,1,0,
 access_dss_request_magasin,dss.request magasin,model_dss_request,group_dss_magasin,1,1,0,0
 access_dss_request_securite,dss.request securite,model_dss_request,group_dss_securite,1,0,0,0
 access_dss_request_system,dss.request system,model_dss_request,base.group_system,1,1,1,1
-access_dss_request_line,dss.request.line demandeur,model_dss_request_line,group_dss_demandeur,1,1,1,0
+access_dss_request_line,dss.request.line demandeur,model_dss_request_line,group_dss_demandeur,1,1,1,1
 access_dss_request_line_chef,dss.request.line chef,model_dss_request_line,group_dss_chef,1,1,0,0
 access_dss_request_line_magasin,dss.request.line magasin,model_dss_request_line,group_dss_magasin,1,1,1,0
 access_dss_request_line_securite,dss.request.line securite,model_dss_request_line,group_dss_securite,1,0,0,0

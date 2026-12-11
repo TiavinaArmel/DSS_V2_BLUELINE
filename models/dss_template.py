@@ -132,6 +132,11 @@ class DssTemplate(models.Model):
                     )
         return super(DssTemplate, self).write(vals)
 
+    @api.constrains("location_id")
+    def _check_location_for_lines(self):
+        for template in self:
+            template.line_ids._check_product_in_template_location()
+
     @api.multi
     def unlink(self):
         """Réserve la suppression au créateur, au Chef du service ou admin."""
@@ -237,3 +242,30 @@ class DssTemplateLine(models.Model):
                     u"quantité doit être un entier."
                     % line.product_id.display_name
                 )
+
+    @api.multi
+    def _check_product_in_template_location(self):
+        Product = self.env["product.product"]
+        for line in self:
+            template = line.template_id
+            if not template.location_id:
+                raise ValidationError(
+                    u"Veuillez sélectionner un emplacement avant d'ajouter "
+                    u"un article au template."
+                )
+            product_ids = Product._dss_product_ids_at_location(
+                template.location_id.id
+            )
+            if line.product_id.id not in product_ids:
+                raise ValidationError(
+                    u"L'article %s n'a pas de stock positif dans "
+                    u"l'emplacement %s."
+                    % (
+                        line.product_id.display_name,
+                        template.location_id.display_name,
+                    )
+                )
+
+    @api.constrains("template_id", "product_id")
+    def _check_product_location(self):
+        self._check_product_in_template_location()
