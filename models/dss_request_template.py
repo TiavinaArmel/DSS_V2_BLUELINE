@@ -139,7 +139,15 @@ class DssRequestTemplate(models.Model):
                 ajoutees += 1
 
         for line_id, quantite in cumul.items():
-            commandes.append((1, line_id, {"qty_demandee": quantite}))
+            if isinstance(line_id, models.NewId):
+                # Ligne non enregistree (saisie en cours) : la commande
+                # (1, NewId, vals) est ignoree par l'ORM d'Odoo 10. On ecrit
+                # directement la quantite dans le cache du formulaire.
+                self.line_ids.filtered(
+                    lambda l: l.id == line_id
+                ).qty_demandee = quantite
+            else:
+                commandes.append((1, line_id, {"qty_demandee": quantite}))
 
         vals = {}
         if commandes:

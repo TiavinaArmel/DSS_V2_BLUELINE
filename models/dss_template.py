@@ -198,16 +198,17 @@ class DssTemplateLine(models.Model):
 
     @api.multi
     def write(self, vals):
-        if not self._dss_is_admin():
-            self._dss_check_droit_lignes("modifier")
+        # Pas de self._dss_is_admin() : cette methode n'existe que sur
+        # dss.template. _dss_check_droit_lignes la couvre deja, car
+        # _dss_peut_gerer() autorise l'administrateur.
+        self._dss_check_droit_lignes("modifier")
         return super(DssTemplateLine, self).write(vals)
 
     @api.multi
     def unlink(self):
-        # La suppression en cascade du template supprime ses lignes : le
-        # controle du parent a deja ete fait, et le parent porte le droit.
-        if not self._dss_is_admin():
-            self._dss_check_droit_lignes("modifier")
+        # La suppression en cascade du template supprime ses lignes :
+        # template_id est alors vide, donc aucun controle n'est leve.
+        self._dss_check_droit_lignes("modifier")
         return super(DssTemplateLine, self).unlink()
 
     @api.constrains("quantity")
