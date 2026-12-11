@@ -109,23 +109,19 @@ class DssRequestTemplate(models.Model):
                 continue
             quantite = ligne_template.quantity
             if product.tracking == "serial":
-                # AM-03 : un article serialise se sort a l'unite, une ligne
-                # par unite, sans numero choisi. Ces lignes ne fusionnent
-                # JAMAIS avec une ligne existante.
-                unites = int(round(quantite)) if quantite > 0 else 0
-                for _unite in range(unites):
-                    commandes.append(
-                        (0, 0, {
-                            "product_id": product.id,
-                            "qty_demandee": 1.0,
-                            "lot_id": False,
-                        })
-                    )
-                    ajoutees += 1
+                # Une seule ligne porte la quantité totale ; les numéros
+                # sont sélectionnés ensuite par le demandeur.
+                commandes.append(
+                    (0, 0, {
+                        "product_id": product.id,
+                        "qty_demandee": quantite,
+                    })
+                )
+                ajoutees += 1
                 continue
             # Article non serialise : une ligne existante recoit la quantite.
             existante = self.line_ids.filtered(
-                lambda l: l.product_id == product and not l.lot_id
+                lambda l: l.product_id == product and not l.lot_ids
             )[:1]
             if existante:
                 cumul[existante.id] = (

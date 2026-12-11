@@ -66,8 +66,8 @@ Le parcours utilisateur de l'alerte et du blocage est décrit dans le guide [AM-
 | `_dss_qty_disponible_lot(line)` | `1` si le numéro est présent et libre à l'emplacement source, sinon `0`. |
 | `_dss_disponibilites_lignes(lines)` | Disponibilité de toutes les lignes en deux `read_group` au plus : quants libres par lot, puis stock par article. Même règle que `qty_dispo` et `manque_enreg`. |
 | `_dss_figer_stock_validation_magasin()` | Écrit `qty_dispo_figee` avec le helper groupé : `1` ou `0` pour une ligne à numéro, stock total sinon. |
-| `_dss_renseigner_lots_operations(picking)` | Reporte les numéros réservés sur `pack_operation_ids` (`pack_lot_ids`) et renseigne `qty_done` avant `action_done()`. |
-| `restrict_lot_id` | Renseigné sur le `stock.move` dans `_generer_mouvement_sortie()` et `_generer_mouvement_transfert()` pour une ligne `serial` hors complément de retour. |
+| `_dss_renseigner_lots_operations(picking)` | Reporte un numéro par opération de stock (`pack_lot_ids`) et renseigne `qty_done` avant `action_done()`. |
+| `restrict_lot_id` | Un `stock.move` par numéro sérialisé dans `_generer_mouvement_sortie()` et `_generer_mouvement_transfert()`. |
 
 Le parcours complet est décrit dans
 [le guide AM-03](../04-workflow/fonctionnement_am03_numeros_de_serie.md).
@@ -79,7 +79,7 @@ Le parcours complet est décrit dans
 | `stock.quant` | Agrège le champ `qty` par emplacement et article avant sortie/transfert. |
 | `stock.picking.type` | Recherche un type par code `outgoing`, `incoming` ou `internal`. |
 | `stock.picking` | Porte l'en-tête du transfert et ses emplacements. |
-| `stock.move` | Un mouvement est créé pour chaque ligne retenue. |
+| `stock.move` | Pour un article sérialisé, un mouvement de quantité 1 est créé par numéro sélectionné; les autres produits gardent un mouvement par ligne. |
 | `stock.location` | Définit les emplacements source et destination. |
 
 ## 5. Cycle d'un picking
@@ -104,7 +104,7 @@ Le picking est confirmé, affecté, puis terminé dans chacune des trois méthod
 | Sortie/transfert | Utilisent `qty_sortie` et contrôlent la quantité agrégée du stock source. |
 | Stock insuffisant | Depuis 2.34, l'envoi est refusé tant qu'une ligne manque de stock ; aucun mouvement ne dépasse le disponible : plafond à la validation Stock, rejoué dans les générateurs, avec une note de chatter. Aucun reliquat. |
 | Entrée | Utilise `qty_retour`; aucun contrôle de disponibilité source n'est effectué par cette méthode. |
-| Numéro de série | Depuis 2.33, la sortie et le transfert portent `restrict_lot_id`; le numéro est vérifié et figé par les méthodes décrites au § 3 ter. |
+| Numéro de série | Depuis 2.35, la sortie et le transfert portent un `restrict_lot_id` par numéro; le nombre est vérifié à l'envoi et revalidé avant mouvement. |
 | Retour clôture | Réservé aux interventions de sens `Sortie`, de sens `Transfert` et au `depannage`; un picking `incoming` (client) ou `internal` (destination distante) réintègre les articles dans `location_id`. |
 | Sortie + entrée | Deux appels successifs peuvent créer deux pickings; `picking_id` est réaffecté à chaque appel et ne conserve donc que le dernier lien. |
 | Source | [`models/dss_request_stock.py`](../../models/dss_request_stock.py). |

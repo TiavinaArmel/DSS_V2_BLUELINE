@@ -329,11 +329,11 @@ manifeste est passé en `2.33` avec ce lot.
 
 | Point | État |
 |---|---|
-| Champs `tracking` et `lot_id` sur `dss.request.line` | Terminé |
+| Champs `tracking` et `lot_ids` Many2many sur `dss.request.line` | Terminé (2.35) |
 | Filtrage des numéros par emplacement source | Terminé |
 | Quatre contraintes serveur | Terminé |
 | Contrôle des numéros à la validation Magasin et à la validation finale | Terminé |
-| `restrict_lot_id` et `pack_lot_ids` sur les mouvements | Terminé |
+| Un `stock.move` et une opération par numéro (`restrict_lot_id`, `pack_lot_ids`) | Terminé (2.35) |
 | Disponibilité par numéro dans `qty_dispo` et le refus d'envoi | Terminé |
 | Scission d'une ligne à numéro indisponible | Terminé |
 | Colonne « N° SÉRIE » sur le bon de livraison et tri des lignes | Terminé |

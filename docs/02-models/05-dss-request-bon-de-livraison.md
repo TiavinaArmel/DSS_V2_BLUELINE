@@ -10,7 +10,7 @@
 |---|---|---|
 | `_generer_bon_livraison()` | Validation Stock après passage à `approuve`, ou impression manuelle si déjà approuvée | Génère le PDF QWeb, l'encode en Base64, puis crée ou met à jour un `ir.attachment`. |
 | `action_imprimer_bon_livraison()` | Bouton visible sur une demande approuvée | Régénère le PDF si l'état vaut `approuve`, puis retourne `report.get_action(...)`. |
-| `_get_lines_bon_livraison()` | Template du bon de livraison | Retourne les lignes triées par `_dss_cle_tri_serie()` : celles avec `tracking == 'serial'` et `lot_id` d'abord, les autres ensuite, ordre d'origine conservé dans chaque groupe. |
+| `_get_lines_bon_livraison()` | Template du bon de livraison | Retourne les lignes triées par `_dss_cle_tri_serie()` : celles avec `tracking == 'serial'` et `lot_ids` d'abord, les autres ensuite, ordre d'origine conservé dans chaque groupe. |
 
 ## 3. Format papier dans le contexte
 

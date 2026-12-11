@@ -291,7 +291,8 @@
                                     <!-- Colore en jaune une ligne dont l'article
                                          figure deja sur une autre ligne. -->
                                     <field name="dss_doublon" invisible="1" />
-                                    <field name="lot_id" string="N° de série"
+                                    <field name="lot_ids" string="N° de série"
+                                        widget="many2many_tags"
                                         attrs="{'invisible': ['|', ('tracking', '!=', 'serial'), ('is_retour_materiel', '=', True)]}" />
                                     <!-- Champs techniques : ils portent les attrs
                                          et la decoration rouge, donc ils restent

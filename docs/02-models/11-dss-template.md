@@ -111,7 +111,7 @@ suivent leur chemin normal après l'écriture des lignes.
 | Emplacement déjà renseigné | Jamais écrasé. |
 | Article non sérialisé déjà présent | Quantité additionnée sur la ligne existante sans numéro de série. |
 | Article non sérialisé absent | Nouvelle ligne avec `qty_demandee` du template. |
-| Article `serial`, quantité N | N lignes de quantité 1, `lot_id` vide : le demandeur choisit les numéros avant validation (AM-03). |
+| Article `serial`, quantité N | Une ligne de quantité N sans `lot_ids`; le demandeur choisit N numéros dans la même ligne (AM-03). |
 | Article archivé, supprimé ou de type `service` | Ignoré, listé dans un avertissement à l'écran et dans l'historique. |
 | Champ `template_id` | Vidé après l'application : le même template peut être réutilisé. |
 | Lien vers le template | Aucun champ de `dss.request.line` ne pointe vers un template. |
@@ -179,7 +179,7 @@ templates. Il est visible des groupes Demandeur, Chef et Magasin. Voir
 | Nature | `dss.template` = kit d'articles d'un service ; les lignes copiées ne gardent aucun lien. |
 | Service | Forcé à la création, immuable hors administrateur, filtré par quatre `ir.rule`. |
 | Contraintes | Titre unique par service, article unique par template, quantité > 0, entier si `serial`. |
-| Application | Champ `template_id` + onchange → `appliquer_template()` : ajout seulement, brouillon et hors retour matériel, N lignes de 1 pour les séries, emplacement non écrasé, champ vidé. |
+| Application | Champ `template_id` + onchange → `appliquer_template()` : ajout seulement, brouillon et hors retour matériel, une ligne de quantité N sans `lot_ids` pour les séries, emplacement non écrasé, champ vidé. |
 | Droits | Création : tout utilisateur du service. Modification et suppression : créateur, Chef du même service ou administrateur. |
 | Message | « Template X utilisé : N ligne(s) ajoutée(s) » et « Articles ignorés : … ». |
 | Interface | Champ déroulant simple, tableau à pleine largeur, plus de panneau ni d'assistant ; gestion dans DSS › Templates. |

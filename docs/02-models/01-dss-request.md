@@ -57,7 +57,7 @@ Les champs métiers de soumission ne portent pas `required=True` dans le modèle
 | `_default_service_demandeur` | `@api.model` | Préremplit le service de l'utilisateur courant via `_dss_service_for_user()`, s'il en a un. |
 | `write` | `@api.multi` | Réserve la modification du service au superuser/administrateur, trace les changements après soumission et refuse toute écriture hors brouillon (verrou d'état, voir § 5 ter). |
 | `_onchange_location_id_qty_standard` | `@api.onchange('location_id')` | Recalcule la disponibilité des articles pour l'emplacement sélectionné. |
-| `_onchange_location_id_lot_id` | `@api.onchange('location_id')` | Depuis 2.33, vide les numéros de série absents du nouvel emplacement source. |
+| `_onchange_location_id_lot_ids` | `@api.onchange('location_id')` | Depuis 2.35, retire les numéros absents du nouvel emplacement source. |
 | `_dss_format_quantite` | `@api.model` | Formate une quantité sans décimale inutile (`64.0` devient `64`) pour les messages d'alerte. |
 | `_rafraichir_alerte_stock` | `@api.multi` | Écrit `manque_enreg` et `alerte_enreg` des lignes, puis `a_manque_stock` et `resume_alerte` de la demande, en `sudo()` et sous la clé de contexte `dss_alerte_stock_refresh`. Le calcul vient de `_dss_lignes_en_manque()` et le texte de `_dss_message_manque()`. Appelée à la fin de `create()` et `write()` de `dss.request`, à la fin de `create()`, `write()` et `unlink()` de `dss.request.line`. Depuis 2.31, elle appelle aussi `_dss_notify_rupture_stock()` quand une demande engagée manque de stock. |
 

@@ -14,7 +14,7 @@ from odoo.exceptions import AccessError, ValidationError
 # float_compare : compare deux décimaux en respectant une précision donnée.
 # Indispensable ici, car comparer des flottants avec < 0 peut refuser -0.001
 # à cause des arrondis internes de Python.
-from odoo.tools.float_utils import float_compare
+from odoo.tools.float_utils import float_compare, float_is_zero
 
 
 class DssRequestLine(
@@ -45,12 +45,14 @@ class DssRequestLine(
         string="Suivi",
         readonly=True,
     )
-    # Numero de serie exact a sortir. Une ligne = une unite.
-    lot_id = fields.Many2one(
+    # Numéros de série exacts à sortir. Un numéro est unique par ligne.
+    lot_ids = fields.Many2many(
         "stock.production.lot",
-        string=u"Numéro de série",
+        "dss_request_line_lot_rel",
+        "line_id",
+        "lot_id",
+        string=u"Numéros de série",
         copy=False,
-        ondelete="restrict",
     )
 
     # champ de type décimal CALCULÉ (compute=...) : sa valeur n'est pas saisie
@@ -226,17 +228,15 @@ class DssRequestLine(
 
     @api.depends(
         "product_id",
-        "lot_id",
+        "lot_ids",
         "request_id.location_id",
     )
     def _compute_qty_dispo(self):
         """Disponibilité réelle de la ligne dans l'emplacement source.
 
         Le calcul est delegue a dss.request._dss_disponibilites_lignes() :
-        une ligne a numero de serie vaut 1 si CE numero est present et libre
-        a la source, sinon 0 (jamais le stock total de l'article) ; une ligne
-        sans numero garde le stock total de l'article. Les quants sont lus
-        une seule fois, par groupes.
+        une ligne         une ligne serialisee compte les numeros disponibles pour l'article ;
+        une ligne non serialisee garde le stock total de l'article.
         """
         for request in self.mapped("request_id"):
             lignes = self.filtered(lambda l: l.request_id == request)
@@ -319,63 +319,49 @@ class DssRequestLine(
         }
 
     def _dss_lots_disponibles(self):
-        """Lots du produit presents dans l'emplacement source, non reserves."""
+        """Numéros présents à la source, non réservés ni retenus ailleurs."""
         self.ensure_one()
         if (
             not self.product_id
             or self.product_id.tracking != "serial"
-            or not self.request_id.location_id
+            or not self.request_id
         ):
             return self.env["stock.production.lot"]
-        quants = self.env["stock.quant"].sudo().search(
-            [
-                ("product_id", "=", self.product_id.id),
-                ("location_id", "=", self.request_id.location_id.id),
-                ("lot_id", "!=", False),
-                ("qty", ">", 0),
-                ("reservation_id", "=", False),
-            ]
-        )
-        lots = quants.mapped("lot_id")
-        if not lots:
-            return lots
-        lots_utilises = self.env["dss.request.line"].sudo().search(
-            [
-                ("lot_id", "in", lots.ids),
-                ("id", "!=", self.id or 0),
-                ("request_id", "!=", False),
-                ("request_id.state", "not in", ("rejete", "cloture")),
-            ]
-        ).mapped("lot_id")
-        return lots - lots_utilises
-
-    def _dss_lot_est_disponible(self, lot):
-        """Vrai si le lot est encore disponible dans l'emplacement source."""
-        self.ensure_one()
-        if not lot:
-            return False
-        return lot.id in self._dss_lots_disponibles().ids
+        return self.request_id._dss_lots_disponibles(self.product_id)
 
     @api.onchange("product_id")
-    def _onchange_product_id_lot_id(self):
-        """Vide un lot incompatible et force une unite pour un serial."""
-        if self.lot_id and (
-            not self.product_id or self.lot_id.product_id != self.product_id
-        ):
-            self.lot_id = False
+    def _onchange_product_id_lot_ids(self):
+        """Vide les numéros incompatibles et renvoie le domaine disponible."""
         if not self.product_id or self.product_id.tracking != "serial":
-            self.lot_id = False
-            return {"domain": {"lot_id": [("id", "in", [])]}}
+            self.lot_ids = [(5, 0, 0)]
+            return {"domain": {"lot_ids": [("id", "in", [])]}}
         if (
             not self.is_retour_complement
             and self.request_id
             and self.request_id._dss_sortie_consomme_stock()
         ):
-            self.qty_demandee = 1.0
+            if not self.lot_ids:
+                self.qty_demandee = 1.0
         lots = self._dss_lots_disponibles()
-        if self.lot_id and self.lot_id.id not in lots.ids:
-            self.lot_id = False
-        return {"domain": {"lot_id": [("id", "in", lots.ids)]}}
+        self.lot_ids = self.lot_ids & lots
+        return {"domain": {"lot_ids": [("id", "in", lots.ids)]}}
+
+    @api.onchange("lot_ids")
+    def _onchange_lot_ids_qty_demandee(self):
+        """Aligne la quantité demandée sur les numéros cochés."""
+        for line in self:
+            if (
+                line.lot_ids
+                and line.product_id
+                and line.product_id.tracking == "serial"
+                and not line.is_retour_complement
+                and line.request_id
+                and line.request_id._dss_sortie_consomme_stock()
+            ):
+                line.qty_demandee = len(line.lot_ids)
+            if line.product_id and line.product_id.tracking == "serial":
+                lots = line._dss_lots_disponibles()
+                return {"domain": {"lot_ids": [("id", "in", lots.ids)]}}
 
     # ------------------------------------------------------------------
     # PROTECTION DU RETOUR BASCULEMENT
@@ -622,8 +608,8 @@ class DssRequestLine(
                     )
 
     @api.constrains("product_id", "qty_demandee")
-    def _check_serial_quantity_is_one(self):
-        """Un article suivi par numero de serie se sort par unite."""
+    def _check_serial_quantity_is_positive_integer(self):
+        """Une ligne serialisée demande une quantité entière positive."""
         for line in self:
             if (
                 not line.product_id
@@ -633,75 +619,77 @@ class DssRequestLine(
                 or not line.request_id._dss_sortie_consomme_stock()
             ):
                 continue
-            if float_compare(line.qty_demandee, 1.0, precision_digits=2) != 0:
+            if (
+                float_compare(line.qty_demandee, 0.0, precision_digits=2) <= 0
+                or not float_is_zero(
+                    line.qty_demandee - round(line.qty_demandee),
+                    precision_digits=6,
+                )
+            ):
                 raise ValidationError(
                     u"L'article %s est suivi par numéro de série : la ligne "
-                    u"doit demander exactement 1 unité (numéro %s, DSS %s)."
+                    u"doit demander une quantité entière positive."
                     % (
                         line.product_id.name,
-                        line.lot_id.name or u"sans numéro",
-                        line.request_id.name or u"sans référence",
                     )
                 )
 
-    @api.constrains("product_id", "lot_id")
-    def _check_lot_matches_product(self):
-        """Le numero de serie doit appartenir a l'article de la ligne."""
+    @api.constrains("product_id", "lot_ids")
+    def _check_lots_match_product(self):
+        """Chaque numéro de série doit appartenir à l'article de la ligne."""
         for line in self:
-            if line.lot_id and line.lot_id.product_id != line.product_id:
-                raise ValidationError(
-                    u"Le numéro de série %s appartient à l'article %s, "
-                    u"pas à l'article %s (DSS %s)."
-                    % (
-                        line.lot_id.name,
-                        line.lot_id.product_id.name or u"sans article",
-                        line.product_id.name or u"sans article",
-                        line.request_id.name or u"sans référence",
+            for lot in line.lot_ids:
+                if lot.product_id != line.product_id:
+                    raise ValidationError(
+                        u"Le numéro de série %s appartient à l'article %s, "
+                        u"pas à l'article %s (DSS %s)."
+                        % (
+                            lot.name,
+                            lot.product_id.name or u"sans article",
+                            line.product_id.name or u"sans article",
+                            line.request_id.name or u"sans référence",
+                        )
                     )
-                )
 
-    @api.constrains("product_id", "lot_id")
-    def _check_lot_requires_serial_tracking(self):
-        """Un numero de serie est interdit sur un article non suivi."""
+    @api.constrains("product_id", "lot_ids")
+    def _check_lots_require_serial_tracking(self):
+        """Les numéros de série sont interdits sans suivi par numéro."""
         for line in self:
-            if line.lot_id and (
+            if line.lot_ids and (
                 not line.product_id or line.product_id.tracking != "serial"
             ):
                 raise ValidationError(
-                    u"Le numéro de série %s ne peut pas être renseigné pour "
+                    u"Un numéro de série ne peut pas être renseigné pour "
                     u"l'article %s, qui n'est pas suivi par numéro de série "
                     u"(DSS %s)."
                     % (
-                        line.lot_id.name,
                         line.product_id.name or u"sans article",
                         line.request_id.name or u"sans référence",
                     )
                 )
 
-    @api.constrains("lot_id", "request_id")
-    def _check_lot_is_unique_on_open_request(self):
-        """Un numero ne peut figurer que sur une seule DSS ouverte."""
+    @api.constrains("lot_ids", "request_id")
+    def _check_lots_are_unique_on_request(self):
+        """Un numéro ne peut figurer qu'une fois dans la même DSS."""
         for line in self:
-            if not line.lot_id or not line.request_id:
-                continue
-            if line.request_id.state in ("rejete", "cloture"):
+            if not line.lot_ids or not line.request_id:
                 continue
             autre = self.sudo().search(
                 [
-                    ("lot_id", "=", line.lot_id.id),
+                    ("lot_ids", "in", line.lot_ids.ids),
                     ("id", "!=", line.id),
-                    ("request_id.state", "not in", ("rejete", "cloture")),
+                    ("request_id", "=", line.request_id.id),
                 ],
                 limit=1,
             )
             if autre:
+                lot = (line.lot_ids & autre.lot_ids)[:1]
                 raise ValidationError(
-                    u"Le numéro de série %s est déjà utilisé sur la DSS %s "
-                    u"(article %s). Un numéro ne peut figurer que sur une "
-                    u"seule DSS ouverte."
+                    u"Le numéro de série %s figure déjà sur une autre ligne "
+                    u"de la DSS %s (article %s)."
                     % (
-                        line.lot_id.name,
-                        autre.request_id.name or u"sans référence",
+                        lot.name or u"sans numéro",
+                        line.request_id.name or u"sans référence",
                         line.product_id.name or u"sans article",
                     )
                 )

@@ -502,11 +502,11 @@ class DssRequest(models.Model):
             line._compute_qty_standard()
 
     @api.onchange("location_id")
-    def _onchange_location_id_lot_id(self):
-        """Vide les lots absents du nouvel emplacement source."""
+    def _onchange_location_id_lot_ids(self):
+        """Retire les numéros absents du nouvel emplacement source."""
         for line in self.line_ids:
-            if line.lot_id and not line._dss_lot_est_disponible(line.lot_id):
-                line.lot_id = False
+            if line.lot_ids:
+                line.lot_ids = line.lot_ids & line._dss_lots_disponibles()
 
     # ------------------------------------------------------------------
     # AM-04 : ALERTE STOCK INSUFFISANT ET SUIVI DU RELIQUAT
@@ -654,6 +654,9 @@ class DssRequest(models.Model):
                     <= 0,
                 }
                 for item in manques
+                if float_compare(
+                    item["manque"], 0.0, precision_digits=2
+                ) > 0
             ]
             # Le magasin doit preparer un reapprovisionnement des qu'une
             # demande engagee manque de stock. Un brouillon est ignore : rien

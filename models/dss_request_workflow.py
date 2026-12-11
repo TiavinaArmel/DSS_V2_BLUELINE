@@ -343,7 +343,7 @@ class DssRequestWorkflow(models.Model):
             if rec.state != "valide_magasin":
                 raise ValidationError("La demande doit etre en Validation Stock.")
 
-            rec._dss_verifier_series_avant_validation()
+            rec._dss_verifier_series_avant_validation(verifier_sortie=True)
 
             # Stock fige AVANT tout mouvement et dans la meme transaction :
             # la fiche gardera le stock d'avant la sortie, sans alerte.
@@ -366,8 +366,6 @@ class DssRequestWorkflow(models.Model):
 
             # Prépare les quantités et calcule l'écart avant le mouvement.
             rec._prepare_quantities_before_stock_validation()
-            rec._dss_verifier_series_avant_validation(verifier_sortie=True)
-
             # ------------------------------------------------------------------
             # DOUBLE VALIDATION : le magasinier ne peut pas approuver seul
             # ------------------------------------------------------------------

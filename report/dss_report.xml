@@ -122,8 +122,8 @@
                                         <span t-field="line.product_id.name" />
                                     </td>
                                     <td class="dss-product-serie">
-                                        <t t-if="line.tracking == 'serial' and line.lot_id">
-                                            <span t-field="line.lot_id.name" />
+                                        <t t-if="line.tracking == 'serial' and line.lot_ids">
+                                            <span t-esc="', '.join(line.lot_ids.mapped('name'))" />
                                         </t>
                                     </td>
                                     <td class="dss-cell-center">

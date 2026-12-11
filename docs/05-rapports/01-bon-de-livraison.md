@@ -10,7 +10,7 @@ Le rapport rend une demande `dss.request` en document PDF intitulé « BON DE LI
 |---|---|
 | En-tête du layout | Logo de la société active du rapport (100 × 50 px), titre « BON DE LIVRAISON », `name` et `bci`, sans cadres autour des références. |
 | Informations de livraison | Tableau sans bordure à deux colonnes : destinataire/date, lieu/type d'intervention, puis emplacement sur toute la largeur. Les libellés complets « DATE D'INTERVENTION » et « TYPE D'INTERVENTION » sont utilisés. |
-| Articles | `product_id.name`, `lot_id.name` (colonne « N° SÉRIE »), `qty_demandee`, `qty_sortie`, `qty_installee`, `qty_retour`, `observation`. |
+| Articles | `product_id.name`, tous les noms de `lot_ids` (colonne « N° SÉRIE »), `qty_demandee`, `qty_sortie`, `qty_installee`, `qty_retour`, `observation`. |
 | Signataires | Demandeur/date de soumission, Chef/date de validation, Magasin/date de validation. |
 | Auto-validation (2.27) | Si la case DEMANDEUR est vide (`signataire_demandeur_id` absent), l'auto-validation du Chef y écrit son nom et la date de l'auto-validation (`date_soumission`). Une demande déjà soumise conserve sa signature et sa date. |
 | Validation finale (2.27) | Si `signataire_validation_finale_id` est renseigné, la case MAGASINIER ajoute sous la signature du magasinier « Chef Magasin : [signataire] » et la date de validation finale, dans la même case. |
@@ -21,7 +21,7 @@ Le rapport rend une demande `dss.request` en document PDF intitulé « BON DE LI
 
 Les cases DEMANDEUR et MAGASINIER peuvent donc porter deux signatures, chacune avec son horodatage. Une validation finale par suppléant affiche son nom dans la case ; la mention « à la place de » reste la ligne dédiée avant l'état. Sur un emplacement sans double validation, `signataire_validation_finale_id` reste vide et aucun bloc n'est ajouté. Le rendu n'a pas été vérifié visuellement en PDF (le moteur de rapport local échoue sur un encodage Python 2, indépendamment du template) ; le HTML QWeb, lui, a été contrôlé.
 
-La colonne « N° SÉRIE » n'est remplie que si `line.tracking == 'serial'` et `line.lot_id` est renseigné ; la cellule reste vide sinon. Les lignes sont triées par `_get_lines_bon_livraison()` : celles avec numéro de série d'abord, les autres ensuite, et l'ordre d'origine est conservé dans chaque groupe (`sorted()` est stable).
+La colonne « N° SÉRIE » affiche les numéros de `line.lot_ids` si `line.tracking == 'serial'`; elle reste vide sinon. Les lignes sont triées par `_get_lines_bon_livraison()` : celles avec numéro de série d'abord, les autres ensuite, et l'ordre d'origine est conservé dans chaque groupe (`sorted()` est stable).
 
 Le template ajoute une ligne vide après les articles. Il conserve toutes les lignes et le tableau peut continuer sur les pages suivantes; l'en-tête personnalisé est répété, sans pied de page standard. Les cases du demandeur, du Chef et du Magasin sont liées à la présence de leur signataire. « État DSS » est présenté sur une seule ligne alignée à gauche.
 

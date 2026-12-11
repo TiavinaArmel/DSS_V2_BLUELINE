@@ -19,15 +19,15 @@ dss.request.line_ids (One2many) -> dss.request.line
 |---|---|---|---|
 | `request_id` | `Many2one` | Non | Demande parente; suppression en cascade. |
 | `product_id` | `Many2one(product.product)` | Non | Article; `required=True`. |
-| `tracking` | `Selection` | Non (lié) | Depuis 2.33, suivi de l'article, lié à `product_id.tracking`, lecture seule. Masqué dans la vue; pilote l'affichage de `lot_id`. |
-| `lot_id` | `Many2one(stock.production.lot)` | Non | Depuis 2.33, numéro de série exact à sortir. `copy=False`, `ondelete='restrict'`. Visible seulement pour un article `serial`, hors retour matériel. Voir [le guide AM-03](../04-workflow/fonctionnement_am03_numeros_de_serie.md). |
+| `tracking` | `Selection` | Non (lié) | Depuis 2.33, suivi de l'article, lié à `product_id.tracking`, lecture seule. Masqué dans la vue; pilote l'affichage de `lot_ids`. |
+| `lot_ids` | `Many2many(stock.production.lot)` | Non | Depuis 2.35, numéros exacts à sortir. `copy=False`, relation `dss_request_line_lot_rel`. Visible seulement pour un article `serial`, hors retour matériel. Voir [le guide AM-03](../04-workflow/fonctionnement_am03_numeros_de_serie.md). |
 | `qty_standard` | `Float` | Oui, stocké | Somme des `stock.quant.qty` de l'article dans l'emplacement exact de la demande; vaut `0.0` sans article ou sans emplacement. |
-| `qty_dispo` | `Float` | Oui, non stocké | Somme des `stock.quant.qty` de l'article dans l'emplacement source, **relue à chaque calcul** (contrairement à `qty_standard`, mémorisé à la saisie). Lecture en `sudo()` : un demandeur sans droits Inventory n'obtient pas d'`AccessError`. Le calcul est délégué à `dss.request._dss_disponibilites_lignes()` ; une ligne à numéro de série vaut `1` si ce numéro est libre à l'emplacement source, sinon `0`. |
+| `qty_dispo` | `Float` | Oui, non stocké | Stock relu à chaque calcul. Pour `serial`, nombre de numéros libres dans la source, en `sudo()` et sans droits Inventory requis; les numéros retenus par la DSS courante restent comptés. |
 | `qty_dispo_affichee` | `Float` | Oui, non stocké | Depuis 2.34, colonne unique « Qté dispo » : `qty_dispo` avant la validation Magasin, `qty_dispo_figee` ensuite. Aucune couleur sur cette colonne. |
-| `qty_dispo_figee` | `Float` | Non, stocké | Stock disponible de l'article dans l'emplacement source, au moment de la validation Magasin, avant la sortie. Rempli par `_dss_figer_stock_validation_magasin()`, avec la même règle que `qty_dispo` (emplacement exact). Depuis 2.33, une ligne à numéro de série fige `1` ou `0` selon la disponibilité de ce seul numéro. `copy=False`. |
+| `qty_dispo_figee` | `Float` | Non, stocké | Disponibilité de l'article avant mouvement; pour `serial`, nombre de numéros disponibles à la source. `copy=False`. |
 | `stock_fige` | `Boolean` | Oui, non stocké | Vrai si la demande parente a figé son stock : `date_stock_fige` renseignée ou état après la validation Magasin. Pilote le choix de la valeur affichée par `qty_dispo_affichee` et masque `manque_enreg`. |
 | `manque_enreg` | `Float` | Non, stocké | Depuis 2.29, quantité manquante **écrite à la sauvegarde** par `dss.request._rafraichir_alerte_stock()`; reste à `0.0` pendant la saisie. Porte `decoration-danger` de la liste des lignes. |
-| `alerte_enreg` | `Char` | Non, stocké | Depuis 2.34, phrase « Le stock n'est pas suffisant pour l'article X : la quantité disponible est N, il manque M. » écrite à la sauvegarde, vide sinon. Masqué dans la liste ; le bandeau utilise `resume_alerte`. |
+| `alerte_enreg` | `Char` | Non, stocké | Message de manque de stock et/ou d'écart entre quantité demandée et numéros sélectionnés; écrit à la sauvegarde. |
 | `qty_demandee` | `Float` | Non | Quantité demandée. |
 | `qty_sortie` | `Float` | Non | Quantité effectivement sortie ou déplacée par le flux DSS. |
 | `qty_installee` | `Float` | Non | Quantité déclarée installée lors de la clôture. |
@@ -47,12 +47,11 @@ dss.request.line_ids (One2many) -> dss.request.line
 | `_compute_is_sortie_only` | `@api.depends('request_id.sens_mouvement', 'request_id.type_intervention')` | Active les règles de clôture calculée : sens `Sortie`, sens `Transfert` et `depannage`. La règle est centralisée dans `dss.request._closure_uses_complement_quantities()`. |
 | `_check_quantities_are_not_negative` | `@api.constrains('qty_demandee', 'qty_sortie', 'qty_installee', 'qty_retour')` | Refuse toute quantité négative, à la création comme à la modification, avec `float_compare(..., precision_digits=2)`. Le zéro reste autorisé pour permettre d'ajouter une ligne vide puis de la remplir. |
 | `_onchange_product_id_qty_demandee_readonly` | `@api.onchange('product_id')` | Si la ligne a une demande parente, reflète le type `retour_materiel` dans `qty_demandee_readonly`. |
-| `_onchange_product_id_lot_id` | `@api.onchange('product_id')` | Depuis 2.33, vide un numéro incompatible, force `qty_demandee = 1.0` pour une ligne qui consomme du stock, et renvoie le domaine des numéros libres. |
-| `_dss_lots_disponibles` | `@api.multi` | Numéros présents dans l'emplacement source (`qty > 0`, `reservation_id = False`), moins ceux déjà posés sur une autre DSS ni rejetée ni clôturée. |
-| `_dss_lot_est_disponible` | `@api.multi` | Vrai si le numéro figure dans `_dss_lots_disponibles()`. |
+| `_onchange_product_id_lot_ids` | `@api.onchange('product_id')` | Depuis 2.35, retire les numéros incompatibles et renvoie le domaine des numéros disponibles. |
+| `_onchange_lot_ids_qty_demandee` | `@api.onchange('lot_ids')` | Peut aligner `qty_demandee` sur le nombre de numéros cochés. |
 | `_compute_stock_fige` | `@api.depends('request_id.state', 'request_id.date_stock_fige')` | Vrai si la demande a figé son stock à la validation Magasin. |
 | `_compute_qty_dispo_affichee` | `@api.depends('qty_dispo', 'request_id.date_stock_fige')` | Depuis 2.34, renvoie `qty_dispo_figee` quand la demande a une date de figeage, sinon `qty_dispo`. |
-| `_compute_qty_dispo` | `@api.depends('product_id', 'request_id.location_id', 'lot_id')` | Somme les quants de l'article dans l'emplacement source de la DSS, sans sous-emplacements; vaut `0.0` sans article, sans emplacement ou hors demande. Délègue à `dss.request._dss_disponibilites_lignes()` et applique la règle du numéro (1 ou 0). |
+| `_compute_qty_dispo` | `@api.depends('product_id', 'request_id.location_id', 'lot_ids')` | Délègue à `dss.request._dss_disponibilites_lignes()`; pour un produit `serial`, compte les numéros disponibles. |
 | `create` / `write` / `unlink` | `@api.model` / `@api.multi` | Après `super()`, appellent `dss.request._rafraichir_alerte_stock()` sur la demande parente, puis renvoient le résultat du `super()`. `unlink()` lit `request_id` avant la suppression, car les lignes n'existent plus ensuite. |
 
 Le modèle parent met également à jour cet indicateur lors du changement du type d'intervention. L'`onchange` agit sur le formulaire; il ne constitue pas à lui seul une contrainte de sécurité serveur.
@@ -81,21 +80,21 @@ Une quantité demandée supérieure au stock disponible est **enregistrée norma
 
 À la validation Magasin, `dss.request._dss_figer_stock_validation_magasin()` écrit `qty_dispo_figee` sur chaque ligne, puis remet `manque_enreg` à `0` et vide `alerte_enreg`. La ligne n'est plus comparée au stock actuel : la colonne « Qté dispo » affiche la valeur figée via `qty_dispo_affichee`, et la décoration rouge est désactivée (`not stock_fige`). L'onglet « Stock à la validation » est supprimé depuis 2.34. Le retour au magasin et le rejet final effacent ce figeage. Voir [le figeage du stock](../04-workflow/05-stock-fige-validation-magasin.md).
 
-## 4 quater. Numéros de série (2.33)
+## 4 quater. Numéros de série (2.35)
 
-Une ligne d'article `serial` peut porter un numéro de série. Quatre contraintes
+Une ligne d'article `serial` peut porter plusieurs numéros de série. Les contraintes
 serveur s'exécutent à chaque `create()` et `write()` :
 
 | Contrainte | Règle et message |
 |---|---|
-| `_check_serial_quantity_is_one` | Une ligne qui consomme du stock doit demander exactement `1`. |
-| `_check_lot_matches_product` | Le numéro doit appartenir à l'article de la ligne. |
-| `_check_lot_requires_serial_tracking` | Un numéro est interdit sur un article non `serial`. |
-| `_check_lot_is_unique_on_open_request` | Un numéro ne peut figurer que sur une seule DSS dont l'état n'est ni `rejete` ni `cloture`. |
+| `_check_serial_quantity_is_positive_integer` | Une ligne qui consomme du stock doit demander un entier positif. |
+| `_check_lots_match_product` | Chaque numéro doit appartenir à l'article de la ligne. |
+| `_check_lots_require_serial_tracking` | Les numéros sont interdits sur un article non `serial`. |
+| `_check_lots_are_unique_on_request` | Un numéro ne peut figurer deux fois dans la même DSS; plusieurs brouillons peuvent le partager. |
 
 Aucune contrainte ne vérifie la présence du numéro en stock : ce contrôle a
-lieu à la validation Magasin. Le parcours complet, la disponibilité par
-numéro et la scission sont décrits dans
+lieu à l'envoi et de nouveau à la validation Magasin. Le parcours complet et
+la disponibilité par numéro sont décrits dans
 [le guide AM-03](../04-workflow/fonctionnement_am03_numeros_de_serie.md).
 
 ## 5. Fiche de mémorisation
@@ -108,5 +107,5 @@ numéro et la scission sont décrits dans
 | Signe des quantités | Aucune quantité ne peut être négative (contrainte serveur depuis 2.15). Une quantité sortie négative rendait la clôture impossible, le contrôle imposant `0 ≤ saisie ≤ quantité sortie`. |
 | Retour de matériel | `qty_retour` est la seule quantité métier; les quantités demandée, sortie et installée sont normalisées à zéro à la soumission et à la validation Stock. |
 | Stock insuffisant | `qty_dispo` et `qty_dispo_affichee` sont calculés à la lecture. Depuis 2.34, `manque_enreg` et `alerte_enreg` sont écrits à la sauvegarde et portent seuls la couleur et l'alerte ; l'envoi est refusé tant que le stock manque, et aucun mouvement ne dépasse le stock. |
-| Numéro de série | Depuis 2.33, `lot_id` porte le numéro exact ; une ligne vaut une unité, le numéro doit être libre à l'emplacement source et unique sur les DSS ouvertes. Le disponible d'une telle ligne vaut `1` ou `0`. |
+| Numéro de série | Depuis 2.35, `lot_ids` porte les numéros exacts ; la quantité entière positive est égale à leur nombre à l'envoi et à `qty_sortie` avant mouvement. |
 | Source | [`models/dss_request_line.py`](../../models/dss_request_line.py). |

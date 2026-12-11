@@ -88,7 +88,7 @@ class DssRequestBonLivraison(models.Model):
     # ------------------------------------------------------------------
     def _dss_cle_tri_serie(self, line):
         """Place les lignes à numéro de série avant les autres."""
-        return 0 if (line.tracking == "serial" and line.lot_id) else 1
+        return 0 if (line.tracking == "serial" and line.lot_ids) else 1
 
     def _get_lines_bon_livraison(self):
         """Lignes du bon : numéros de série d'abord, ordre d'origine ensuite."""

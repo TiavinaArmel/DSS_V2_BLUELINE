@@ -1,9 +1,10 @@
+# -*- coding: utf-8 -*-
 {
     # Nom lisible du module affiché dans la liste des applications Odoo
     "name": "DSS V2 - Demande de Sortie de Stock",
 
     # Version du module DSS
-    "version": "2.34",
+    "version": "2.35",
 
     # Dépendances Odoo :
     # - web   : assets et rapports QWeb
@@ -91,5 +92,6 @@
         "tests/test_dss_basculement_retour.py",
         "tests/test_dss_double_validation.py",
         "tests/test_dss_stock_alert.py",
+        "tests/test_dss_serial_multi.py",
     ],
 }

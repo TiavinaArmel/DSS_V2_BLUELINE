@@ -1,16 +1,23 @@
 # Fonctionnement AM-03 : numéros de série sur une ligne de DSS
 
-Ce guide décrit le circuit des numéros de série ajouté en version `2.33`. Il
+Ce guide décrit le circuit des numéros de série depuis la version `2.35`. Il
 s'adresse à une personne qui découvre le module : il part du besoin, suit une
 demande de bout en bout, puis donne le détail technique et les limites.
 
 ## 1. En 30 secondes
 
-1. Un article suivi par numéro de série est demandé **unité par unité**.
-2. La ligne porte le numéro exact à sortir dans `lot_id`.
-3. Le numéro doit être présent dans l'emplacement source et ne pas être réservé.
-4. Le même numéro ne peut figurer que sur une seule DSS ouverte.
-5. Le mouvement de stock sort ce numéro, et non un autre.
+1. Une ligne sérialisée porte une quantité entière positive et autant de
+   numéros dans `lot_ids`.
+2. L'égalité stricte est vérifiée à l'envoi puis avec `qty_sortie` avant le
+   mouvement.
+3. Les numéros proposés sont dans la source, non réservés et non retenus par
+   une autre DSS envoyée.
+4. Les brouillons peuvent partager un numéro; l'envoi du second est refusé avec
+   la référence de la DSS qui l'a retenu.
+5. Un `stock.move` distinct sort chaque numéro sélectionné.
+
+La rétention par une DSS envoyée est un blocage logique du module, pas une
+réservation Odoo. Un rejet libère automatiquement les numéros.
 
 Les produits sans suivi et les produits suivis par lot ne changent pas de
 comportement.
@@ -19,7 +26,7 @@ comportement.
 
 | Situation | Règle appliquée |
 |---|---|
-| `product_id.tracking == 'serial'` | La ligne peut porter `lot_id`, et doit en porter un avant la validation Stock. |
+| `product_id.tracking == 'serial'` | La ligne porte `lot_ids`; le compte doit égaler `qty_demandee` à l'envoi et `qty_sortie` à la validation Stock. |
 | Sens `Sortie`, `Transfert` ou `Sortie + Entree` (`_DSS_SENS_QUI_CONSOMMENT`) | Le numéro est contrôlé et sorti. |
 | Type `retour_materiel` (sens `Entree`) | Aucune règle de numéro : `_dss_lignes_series_sortie()` renvoie un ensemble vide. |
 | Ligne `is_retour_complement` (supplément du retour Basculement) | Exclue des contrôles de sortie ; le numéro n'est pas repris par le mouvement de retour. |
@@ -30,19 +37,19 @@ même liste de sens pour AM-04, les alertes et les numéros de série.
 
 ## 3. Règles de gestion
 
-1. **Une ligne, une unité.** Une ligne à numéro de série d'une demande qui
-   consomme du stock doit demander exactement `1` (`_check_serial_quantity_is_one`).
-2. **Numéro libre à la source.** Le numéro doit exister dans l'emplacement
-   source exact, avec `qty > 0` et `reservation_id = False`.
-3. **Un numéro, une DSS ouverte.** Un numéro déjà présent sur une DSS dont
-   l'état n'est ni `rejete` ni `cloture` est refusé.
-4. **Numéro obligatoire avant la validation Magasin.** Le contrôle a lieu dans
-   `action_valider_magasin()`, avant le figeage du stock et avant tout
-   mouvement. Le champ `lot_id` n'est pas `required=True` dans le modèle : la
-   ligne peut être enregistrée incomplète, pas validée.
-5. **Le mouvement sort ce numéro.** `restrict_lot_id` est renseigné sur le
-   `stock.move` ; les opérations de transfert reçoivent le lot
-   (`pack_lot_ids`) avant `action_done()`.
+1. **Quantité entière positive.** Chaque ligne sérialisée demandant du stock
+   exige une quantité entière supérieure à zéro.
+2. **Égalité stricte.** Le bandeau et l'envoi signalent « Article X : N numéros
+   demandés, M sélectionnés » si les comptes diffèrent. L'envoi est bloqué.
+3. **Disponibilité.** Chaque numéro doit avoir un quant positif non réservé à
+   l'emplacement source; les numéros retenus par d'autres DSS envoyées sont
+   exclus.
+4. **Unicité dans la demande.** Le même numéro peut exister sur plusieurs
+   brouillons, mais pas deux fois dans une même DSS.
+5. **Revalidation avant écriture.** Le Magasin revérifie chaque numéro, son
+   produit, sa rétention et ses quants verrouillés avant de créer un picking.
+6. **Mouvement exact.** Chaque numéro retenu a son propre `stock.move` avec
+   `restrict_lot_id`; les opérations portent un numéro chacune.
 
 ## 4. Parcours, étape par étape
 
@@ -50,10 +57,11 @@ même liste de sens pour AM-04, les alertes et les numéros de série.
 
 | Moment | Contrôle ou effet |
 |---|---|
-| Choix de l'article | `_onchange_product_id_lot_id()` vide un numéro incompatible, force `qty_demandee = 1.0` pour une ligne qui consomme du stock, et renvoie le domaine des numéros disponibles. |
-| Liste des numéros | `_dss_lots_disponibles()` lit les `stock.quant` de l'emplacement source (`lot_id` non vide, `qty > 0`, `reservation_id = False`) et retire les numéros déjà posés sur une autre DSS ouverte. |
-| Changement d'emplacement source | `dss.request._onchange_location_id_lot_id()` vide un numéro absent du nouvel emplacement. |
-| Enregistrement | Les quatre contraintes de `dss.request.line` contrôlent l'unité, l'article du numéro, le suivi de l'article et l'unicité. Aucune vérification de présence en stock à ce stade. |
+| Choix de l'article | `_onchange_product_id_lot_ids()` vide les numéros incompatibles et renvoie le domaine; la ligne peut utiliser `many2many_tags`. |
+| Liste des numéros | `_dss_lots_disponibles()` lit les quants positifs non réservés de la source et retire ceux retenus par une autre DSS envoyée. |
+| Nombre coché | `_onchange_lot_ids_qty_demandee()` peut aligner la quantité sur le nombre de numéros sélectionnés. |
+| Changement d'emplacement source | `dss.request._onchange_location_id_lot_ids()` retire les numéros absents du nouvel emplacement. |
+| Enregistrement | Les contraintes vérifient quantité entière positive, article, suivi sérial et unicité dans la DSS; l'égalité de nombre est une alerte, pas une contrainte bloquant la sauvegarde. |
 
 Les `onchange` agissent dans le formulaire seulement. Les contraintes et les
 contrôles de validation sont côté serveur.
@@ -68,17 +76,15 @@ numéro en stock ni sa réservation : le stock peut changer avant le Magasin.
 `action_valider_magasin()` exécute les étapes dans cet ordre :
 
 1. contrôle du rôle Magasin et de l'état `valide_magasin` ;
-2. `_dss_verifier_series_avant_validation()` : présence du numéro, quantité
-   demandée à `1`, article du numéro, unicité sur les autres DSS ouvertes,
-   puis verrouillage et contrôle du quant libre (`FOR UPDATE`) ;
+2. `_dss_verifier_series_avant_validation(verifier_sortie=True)` : compte
+   exact des numéros, produit, rétention, quants non réservés et verrouillage
+   `FOR UPDATE` ;
 3. `_dss_figer_stock_validation_magasin()` : `qty_dispo_figee` par ligne
    (voir § 8) ;
 4. signature et date du magasinier ;
 5. `_prepare_quantities_before_stock_validation()` : reprise des quantités,
    contrôle de stock AM-04, calcul de l'écart ;
-6. `_dss_verifier_series_avant_validation(verifier_sortie=True)` : la quantité
-   de sortie doit aussi valoir `1` ;
-7. emplacement sans double validation : `_generer_mouvements_selon_sens()` ;
+6. emplacement sans double validation : `_generer_mouvements_selon_sens()` ;
    emplacement à double validation : état `attente_validation_finale`, aucun
    mouvement.
 
@@ -93,8 +99,8 @@ alors refusée. Le figeage, lui, a déjà eu lieu à la validation du magasinier
 
 | Élément | Effet |
 |---|---|
-| `stock.move.restrict_lot_id` | Reçoit `line.lot_id` pour un article `serial`, hors ligne de complément (`_generer_mouvement_sortie`, `_generer_mouvement_transfert`). |
-| `stock.move` créé | Un mouvement par ligne retenue, avec la quantité sortie. |
+| `stock.move.restrict_lot_id` | Reçoit un seul numéro de `line.lot_ids` sur chaque mouvement. |
+| `stock.move` créé | Un mouvement de quantité 1 par numéro retenu, en Sortie et Transfert. |
 | `action_confirm()` puis `action_assign()` | Réserve le stock standard Odoo. |
 | `_dss_renseigner_lots_operations(picking)` | Reporte les numéros réservés sur `pack_operation_ids` (`pack_lot_ids`) et renseigne `qty_done`. |
 | `action_done()` | Termine le transfert : le quant du numéro quitte l'emplacement source. |
@@ -104,10 +110,10 @@ Les mouvements de retour (clôture, Basculement) ne portent pas de
 
 ### 4.6 Figeage du stock
 
-À la validation Magasin, `_dss_disponibilites_lignes()` calcule toutes les
-lignes en une lecture groupée. Une ligne à numéro de série reçoit `1.0` si son
-quant est libre, sinon `0.0`. La valeur est écrite dans `qty_dispo_figee` et
-les alertes de la ligne sont remises à zéro. Voir
+À la validation Magasin, `_dss_disponibilites_lignes()` calcule le stock avant
+le mouvement. Une ligne sérialisée reçoit le nombre de numéros disponibles
+pour l'article (y compris ceux retenus par cette DSS). La valeur est écrite
+dans `qty_dispo_figee` et les alertes sont remises à zéro. Voir
 [le figeage du stock](05-stock-fige-validation-magasin.md).
 
 ## 5. Schémas
@@ -174,62 +180,60 @@ enregistré, le message du bandeau et le refus d'envoi.
 
 | Élément | Calcul pour une ligne à numéro |
 |---|---|
-| Disponibilité | `1` si le numéro est présent à l'emplacement source exact avec `qty > 0` et `reservation_id = False`, sinon `0`. Jamais le stock total de l'article. |
-| `qty_dispo` et `qty_dispo_affichee` | Résultat de `dss.request._dss_disponibilites_lignes()`, une lecture groupée par lot. |
-| `manque_enreg` et `a_manque_stock` | `_rafraichir_alerte_stock()` lit la même table de disponibilités. `a_manque_stock` passe à vrai dès qu'une ligne en manque porte un `lot_id`, même à disponible nul. |
-| Message et refus d'envoi | `_dss_lignes_en_manque()` applique la même disponibilité ; `_dss_message_manque()` cite l'article et le manque, et `action_soumettre()` refuse l'envoi. |
+| Disponibilité | Nombre de numéros distincts présents à la source, avec `qty > 0` et `reservation_id = False`, moins ceux retenus par une autre DSS envoyée. |
+| `qty_dispo` et `qty_dispo_affichee` | Nombre de numéros disponibles; les numéros retenus par la DSS courante restent comptés. |
+| `manque_enreg` et `a_manque_stock` | `_rafraichir_alerte_stock()` persiste le manque de stock et le message d'égalité; le bandeau apparaît aussi si le compte sélectionné diffère. |
+| Message et refus d'envoi | `_dss_lignes_en_manque()` produit le message de stock et/ou « Article X : N numéros demandés, M sélectionnés »; `_dss_controles_avant_envoi()` refuse le même résultat. |
 
-Un quant réservé par un autre mouvement est donc traité comme absent ; c'est
-la même règle que la validation Stock, qui refuse un numéro réservé.
+Un quant réservé par un autre mouvement est donc traité comme indisponible;
+la validation Magasin refait le contrôle avec verrouillage.
 
 Les lignes sans numéro suivent le stock total de l'article.
 
 ## 7. Numéro indisponible : refus de l'envoi
 
-Aucune scission n'existe plus depuis 2.34. Un numéro absent ou réservé se
-traite comme un manque de stock ordinaire.
+Aucune scission n'existe plus depuis 2.34. Un numéro absent ou réservé compte
+comme indisponible. Les numéros sélectionnés doivent aussi égaler exactement
+la quantité demandée pour l'envoi.
 
 | Situation | Résultat |
 |---|---|
-| Le numéro est libre | `qty_dispo = 1`, aucun manque : l'envoi passe. |
-| Le numéro est absent ou réservé | Ligne rouge, message de manque citant l'article (disponible `0`, manque `1`) et refus de l'envoi par `action_soumettre()`. |
-| Plusieurs numéros indisponibles | Une phrase par article dans le bandeau, puis le conseil au pluriel. |
+| Les numéros sont libres et le compte est exact | Disponibilité égale au nombre de numéros libres; l'envoi passe. |
+| Le compte sélectionné est faux | Message dans le bandeau et refus de l'envoi; l'enregistrement reste autorisé. |
+| Un numéro est absent ou réservé | Le disponible diminue; l'envoi est bloqué si la quantité demandée dépasse le nombre disponible. |
+| Un numéro est retenu par une autre DSS envoyée | Le domaine l'exclut et l'envoi cite la référence de cette autre DSS. |
 
-Pour envoyer la demande, le demandeur choisit un numéro libre ou retire la
-ligne ; attendre un réapprovisionnement n'ajoute aucun état de workflow.
-
-Le reliquat respecte les contraintes du bloc 1 : quantité `1`, numéro du bon
-article s'il est renseigné, unicité. Son numéro est vide : le demandeur en
-choisit un nouveau quand le stock revient.
+Un brouillon peut partager un numéro avec un autre brouillon; seul l'envoi
+réserve logiquement la sélection. Rejet et clôture libèrent cette rétention.
 
 ## 8. Cas particuliers et interactions
 
 | Sujet | Comportement |
 |---|---|
 | Double validation | Le figeage et le premier contrôle ont lieu à la validation du magasinier ; un second contrôle du numéro a lieu à la validation finale, avant le mouvement. |
-| Stock figé | `qty_dispo_figee` vaut `1` ou `0` par ligne à numéro. Les alertes ne sont plus recalculées après le figeage. |
+| Stock figé | `qty_dispo_figee` vaut le nombre de numéros disponibles par article sérialisé. Les alertes ne sont plus recalculées après le figeage. |
 | AM-12 | Inchangée : `dss.stock.alert` surveille la quantité par article et emplacement, sans notion de numéro. |
 | AM-06 | La double validation et ses délégations ne changent pas ; seul l'ordre des contrôles de numéro est ajouté. |
-| Sens `Sortie` | Numéro contrôlé, mouvement sortant avec `restrict_lot_id`. |
-| Sens `Transfert` | Même contrôle ; le mouvement interne porte `restrict_lot_id`. |
+| Sens `Sortie` | Chaque numéro contrôlé produit un mouvement sortant distinct avec `restrict_lot_id`. |
+| Sens `Transfert` | Même contrôle ; un mouvement interne par numéro. |
 | Sens `Sortie + Entree` (dépannage) | La sortie porte le numéro ; l'entrée de clôture n'en porte pas. |
 | Basculement | Sortie initiale avec le numéro ; retour différé sans numéro. Une ligne `is_retour_complement` est exclue des contrôles. |
-| `retour_materiel` | Aucun numéro affiché (vue) et aucun contrôle ; la colonne `lot_id` est masquée. |
+| `retour_materiel` | Aucun numéro affiché (vue) et aucun contrôle ; la colonne `lot_ids` est masquée. |
 
 ## 9. Messages d'erreur
 
 | Message exact du code | Quand | Que faire |
 |---|---|---|
-| « L'article %s est suivi par numéro de série : la ligne doit demander exactement 1 unité (numéro %s, DSS %s). » | Contrainte `_check_serial_quantity_is_one`, à l'enregistrement. | Mettre `qty_demandee` à `1`. |
-| « Le numéro de série %s appartient à l'article %s, pas à l'article %s (DSS %s). » | Contrainte `_check_lot_matches_product`. | Choisir un numéro de l'article de la ligne. |
-| « Le numéro de série %s ne peut pas être renseigné pour l'article %s, qui n'est pas suivi par numéro de série (DSS %s). » | Contrainte `_check_lot_requires_serial_tracking`. | Vider le numéro ou changer d'article. |
-| « Le numéro de série %s est déjà utilisé sur la DSS %s (article %s). Un numéro ne peut figurer que sur une seule DSS ouverte. » | Contrainte `_check_lot_is_unique_on_open_request`. | Choisir un autre numéro ou clôturer l'autre DSS. |
+| « Article %s : %s numéros demandés, %s sélectionnés. » | Bandeau et envoi lorsque les comptes diffèrent. | Sélectionner ou retirer des numéros, ou corriger la quantité. |
+| « L'article %s est suivi par numéro de série : la ligne doit demander une quantité entière positive. » | Contrainte `_check_serial_quantity_is_positive_integer`. | Corriger la quantité demandée. |
+| « Le numéro de série %s appartient à l'article %s, pas à l'article %s (DSS %s). » | Contrainte `_check_lots_match_product`. | Choisir un numéro de l'article de la ligne. |
+| « Le numéro de série %s figure déjà sur une autre ligne de la DSS %s (article %s). » | Contrainte `_check_lots_are_unique_on_request`. | Retirer le doublon dans cette demande. |
+| « Le numéro de série %s est déjà retenu par la DSS %s. » | Envoi, numéro sélectionné par une autre DSS envoyée. | Retirer le numéro ou attendre le rejet/la clôture de l'autre DSS. |
 | « Un emplacement source est requis pour vérifier les numéros de série de la DSS %s. » | Validation Magasin, sans emplacement. | Renseigner l'emplacement. |
 | « Numéro de série manquant pour l'article %s (DSS %s). » | Validation Magasin, ligne sans numéro. | Choisir un numéro disponible. |
-| « L'article %s doit avoir une quantité demandée de 1 pour le numéro de série %s (DSS %s). » | Validation Magasin, quantité demandée différente de 1. | Corriger la quantité. |
-| « L'article %s doit sortir en quantité 1 pour le numéro de série %s (DSS %s). » | Validation Magasin, après préparation des quantités. | Rétablir une quantité sortie de 1. |
+| « Article %s : %s numéros sélectionnés, mais la quantité à sortir est %s. » | Validation Magasin, nombre différent de `qty_sortie`. | Corriger la quantité de sortie avant validation. |
 | « Le numéro de série %s ne correspond pas à l'article %s (DSS %s). » | Validation Magasin, numéro d'un autre article. | Choisir le bon numéro. |
-| « Le numéro de série %s est déjà utilisé sur la DSS %s (article %s). » | Validation Magasin, numéro pris par une autre DSS ouverte. | Choisir un autre numéro. |
+| « Le numéro de série %s est retenu par la DSS %s. » | Validation Magasin, numéro pris par une autre DSS envoyée. | Choisir un autre numéro. |
 | « Le numéro de série %s de l'article %s n'est plus disponible dans l'emplacement source de la DSS %s. » | Validation Magasin, quant absent, nul ou réservé. | Réapprovisionner ou choisir un numéro libre. |
 | « Les numéros de série réservés ne correspondent pas aux quantités du transfert %s. » | `_dss_renseigner_lots_operations`, incohérence des lots réservés. | Vérifier le transfert et les réservations Odoo. |
 
@@ -238,23 +242,24 @@ choisit un nouveau quand le stock revient.
 | Élément | Fichier | Nom exact | Rôle |
 |---|---|---|---|
 | Champ suivi | `models/dss_request_line.py` | `tracking` | `Selection` lié à `product_id.tracking`, lecture seule. |
-| Champ numéro | `models/dss_request_line.py` | `lot_id` | `Many2one(stock.production.lot)`, `copy=False`, `ondelete='restrict'`. |
-| Calcul de disponibilité | `models/dss_request_line.py` | `_compute_qty_dispo` | Délègue au helper de la demande, dépend de `lot_id`. |
-| Onchange article | `models/dss_request_line.py` | `_onchange_product_id_lot_id` | Vide un numéro incompatible, force l'unité, renvoie le domaine. |
-| Liste des numéros | `models/dss_request_line.py` | `_dss_lots_disponibles` | Quants libres de la source, moins les numéros des autres DSS ouvertes. |
-| Test d'un numéro | `models/dss_request_line.py` | `_dss_lot_est_disponible` | Appartenance au résultat précédent. |
-| Contraintes | `models/dss_request_line.py` | `_check_serial_quantity_is_one`, `_check_lot_matches_product`, `_check_lot_requires_serial_tracking`, `_check_lot_is_unique_on_open_request` | Contrôles serveur à l'enregistrement. |
-| Onchange emplacement | `models/dss_request.py` | `_onchange_location_id_lot_id` | Vide les numéros absents du nouvel emplacement. |
+| Champ numéro | `models/dss_request_line.py` | `lot_ids` | `Many2many(stock.production.lot)`, `copy=False`, table `dss_request_line_lot_rel`. |
+| Calcul de disponibilité | `models/dss_request_line.py` | `_compute_qty_dispo` | Dépend de `lot_ids`; compte les numéros disponibles de l'article. |
+| Onchange article | `models/dss_request_line.py` | `_onchange_product_id_lot_ids` | Vide les numéros incompatibles et renvoie le domaine. |
+| Liste des numéros | `models/dss_request_line.py` | `_dss_lots_disponibles` | Quants libres de la source, moins les numéros retenus par d'autres DSS envoyées. |
+| Onchange numéros | `models/dss_request_line.py` | `_onchange_lot_ids_qty_demandee` | Peut aligner la quantité demandée sur le nombre de numéros cochés. |
+| Contraintes | `models/dss_request_line.py` | `_check_serial_quantity_is_positive_integer`, `_check_lots_match_product`, `_check_lots_require_serial_tracking`, `_check_lots_are_unique_on_request` | Quantité entière positive, bon produit/suivi, unicité dans la demande. |
+| Onchange emplacement | `models/dss_request.py` | `_onchange_location_id_lot_ids` | Retire les numéros absents du nouvel emplacement. |
 | Sens qui consomment | `models/dss_request_stock.py` | `_dss_sortie_consomme_stock`, `_DSS_SENS_QUI_CONSOMMENT` | Décide si la demande retire du stock. |
 | Lignes concernées | `models/dss_request_stock.py` | `_dss_lignes_series_sortie` | Lignes `serial` hors retour matériel et hors complément. |
-| Contrôle avant validation | `models/dss_request_stock.py` | `_dss_verifier_series_avant_validation` | Contrôles listés au § 5.2, puis `FOR UPDATE` sur `stock_quant`. |
-| Disponibilité d'un numéro | `models/dss_request_stock.py` | `_dss_qty_disponible_lot` | `1` ou `0` selon le quant libre. |
-| Disponibilités groupées | `models/dss_request_stock.py` | `_dss_disponibilites_lignes` | Deux `read_group` au plus : lots, puis articles. Même règle que les alertes. |
+| Contrôle d'envoi | `models/dss_request_stock.py` | `_dss_verifier_series_avant_envoi` | Verrouille les numéros et vérifie leur rétention logique. |
+| Contrôle avant validation | `models/dss_request_stock.py` | `_dss_verifier_series_avant_validation` | Revalide chaque numéro et verrouille les lots et quants par `FOR UPDATE`. |
+| Disponibilité des numéros | `models/dss_request_stock.py` | `_dss_qty_disponible_lot` | Nombre de numéros libres pour l'article. |
+| Disponibilités | `models/dss_request_stock.py` | `_dss_disponibilites_lignes` | Applique la même règle de compte des numéros que les alertes. |
 | Figeage | `models/dss_request_stock.py` | `_dss_figer_stock_validation_magasin` | Écrit `qty_dispo_figee` avec le helper groupé. |
 | Lots des opérations | `models/dss_request_stock.py` | `_dss_renseigner_lots_operations` | `pack_lot_ids` et `qty_done` avant `action_done()`. |
-| Mouvement | `models/dss_request_stock.py` | `restrict_lot_id` dans `_generer_mouvement_sortie` et `_generer_mouvement_transfert` | Force le numéro du mouvement. |
+| Mouvement | `models/dss_request_stock.py` | `restrict_lot_id` dans `_generer_mouvement_sortie` et `_generer_mouvement_transfert` | Un `stock.move` distinct par numéro. |
 | Appels | `models/dss_request_workflow.py` | `action_valider_magasin`, `action_valider_validation_finale` | Ordre des contrôles décrit au § 4. |
-| Vue | `views/dss_request_views.xml` | `tracking`, `lot_id` | `tracking` masqué ; `lot_id` visible si `tracking == 'serial'` et hors retour matériel. |
+| Vue | `views/dss_request_views.xml` | `tracking`, `lot_ids` | `tracking` masqué ; `lot_ids` avec `many2many_tags`, visible si `tracking == 'serial'` et hors retour matériel. |
 | Droits | `security/ir.model.access.csv` | `access_stock_production_lot_*` | Lecture seule de `stock.production.lot` pour les cinq groupes DSS. |
 
 ### Verrouillage des quants
@@ -275,27 +280,27 @@ groupes DSS n'ont pas d'`implied_ids` entre eux : chaque groupe a sa ligne.
 ### Changements de vue
 
 Dans l'onglet Articles, `tracking` est présent mais masqué (`invisible="1"`).
-`lot_id` est masqué si l'article n'est pas `serial` ou si la demande est un
-retour matériel. Le champ n'est pas `required` dans la vue : l'obligation est
-serveur, à la validation Magasin.
+`lot_ids` utilise `many2many_tags` et est masqué si l'article n'est pas
+`serial` ou si la demande est un retour matériel. L'égalité de compte est
+contrôlée côté serveur, sans rendre le champ obligatoire à la sauvegarde.
 
 ## 11. Tests
 
-### Scénarios exécutés
+### Scénarios historiques exécutés avant la version 2.35
 
-Vérifications en shell Odoo, transaction annulée à la fin, sur la base
-`DSS_V2_DB` :
+Ces résultats documentent les versions antérieures et ne valident pas la
+nouvelle sélection multiple :
 
 | Scénario | Résultat observé |
 |---|---|
-| Article à 3 numéros, DSS avec SN-001 libre | `qty_dispo=1.0`, aucune alerte. |
-| SN-001 retiré du stock puis sauvegarde | `manque_enreg=1.0`, alerte écrite, `a_manque_stock=True` (2.34 : envoi refusé). |
+| Article à 3 numéros, DSS avec SN-001 libre | Ancienne règle : `qty_dispo=1.0`, aucune alerte. |
+| SN-001 retiré du stock puis sauvegarde | Ancienne règle : `manque_enreg=1.0`, alerte écrite, `a_manque_stock=True`. |
 | SN-002 seulement réservé | Même résultat que le retrait. |
 | Scission avec SN-001 absent (avant 2.34) | Reliquat : une ligne, `lot_id` vide, quantité `1` ; origine vide ; message citant SN-001 et l'article. Fonction supprimée en 2.34. |
 | Reliquat avec SN-003, validation Stock (avant 2.34) | Quant `1.0 → 0.0`, `restrict_lot_id=SN-003`, `qty_dispo_figee=1.0`, état `approuve`. |
 | Article sans numéro | Disponibilité `3.0`, aucune alerte, comportement inchangé. |
 | DSS validée puis rafraîchie | Aucune alerte réécrite (figement). |
-| Figeage groupé | Numéro libre : `qty_dispo_figee=1.0` ; article simple : `3.0`. |
+| Figeage groupé | Ancienne règle : numéro libre `qty_dispo_figee=1.0` ; article simple `3.0`. |
 | ACL par groupe | Les cinq groupes lisent un numéro sans `stock.group_stock_user`. |
 
 ### Scénarios non exécutés (non vérifié)
@@ -303,14 +308,12 @@ Vérifications en shell Odoo, transaction annulée à la fin, sur la base
 - **Validations simultanées** sur le même numéro : le verrou `FOR UPDATE` est
   lu dans le code, mais aucun test de concurrence à deux transactions n'a été
   lancé.
-- **Rendu navigateur** : le menu déroulant `lot_id`, la colonne dans la liste
-  éditable et l'ouverture de la fiche par un demandeur sans droits Inventory
-  n'ont pas été contrôlés dans un navigateur.
+- **Rendu navigateur** : `many2many_tags` dans la liste éditable, « Rechercher
+  plus » et le domaine onchange n'ont pas été contrôlés dans un navigateur.
 - **PDF et bon de livraison** avec un numéro de série : non vérifiés. Le template porte une colonne « N° SÉRIE » et trie les lignes à numéro en premier (`_get_lines_bon_livraison()`), mais aucun PDF avec numéro n'a été rendu pendant la rédaction.
-- **Tests automatiques** : aucun fichier de test ne couvre les numéros de
-  série. La suite du module s'exécute désormais en post-installation, mais
-  reste rouge sur des cas sans rapport avec AM-03 (voir
-  [les tests](../08-tests/00-tests-notifications.md)).
+- **Tests automatiques 2.35** : `test_dss_serial_multi.py` couvre la quantité
+  entière, les doublons en brouillon et le blocage d'un compte incorrect;
+  l'exécution Odoo reste à effectuer.
 
 ## 12. Limites connues et dépannage
 
@@ -321,7 +324,7 @@ Vérifications en shell Odoo, transaction annulée à la fin, sur la base
 | Le numéro proposé n'apparaît plus après sauvegarde. | Un autre mouvement l'a réservé ou sorti. | Choisir un autre numéro ; l'envoi est refusé tant que le numéro manque. |
 | « n'est plus disponible dans l'emplacement source ». | Quant absent, quantité nulle ou réservé. | Réapprovisionner ou libérer la réservation. |
 | Le numéro reste affiché après un changement d'emplacement. | Changement fait hors formulaire (import, RPC) : l'`onchange` ne s'exécute pas. | Corriger la ligne ; la validation Magasin refusera un numéro absent. |
-| La ligne à numéro ne peut pas être scindée partiellement. | Une ligne vaut une unité. | Le numéro indisponible part en entier dans le reliquat. |
+| L'envoi est bloqué avec un écart de numéros. | Le nombre sélectionné diffère de la quantité demandée. | Aligner les numéros cochés et la quantité demandée. |
 
 ## 13. Historique
 
@@ -336,13 +339,12 @@ Vérifications en shell Odoo, transaction annulée à la fin, sur la base
 
 | Repère | À retenir |
 |---|---|
-| Champ | `lot_id` sur `dss.request.line`, visible si `tracking == 'serial'`. |
-| Unité | Une ligne à numéro demande exactement `1`. |
-| Disponibilité | `1` si le numéro est libre à l'emplacement source, sinon `0` ; jamais le stock total. |
-| Unicité | Un numéro sur une seule DSS ni rejetée ni clôturée. |
-| Obligation | Contrôle serveur à la validation Magasin, pas à l'enregistrement. |
-| Mouvement | `restrict_lot_id` sur le `stock.move`, lots sur les opérations de transfert. |
-| Alertes | Même règle dans `qty_dispo`, `manque_enreg` et le refus d'envoi. |
-| Envoi | Numéro indisponible : refus avec le message du bandeau, aucune scission depuis 2.34. |
-| Verrou | `SELECT ... FOR UPDATE` sur `stock_quant` avant le figeage. |
+| Champ | `lot_ids` Many2many sur `dss.request.line`, widget `many2many_tags`. |
+| Quantité | Entier positif, strictement égale au nombre de numéros à l'envoi. |
+| Disponibilité | Nombre de numéros libres à l'emplacement source, jamais le stock total. |
+| Rétention | Blocage logique à partir de l'envoi; rejet/clôture libèrent. Ce n'est pas une réservation Odoo. |
+| Mouvement | Un `stock.move` par numéro avec `restrict_lot_id`. |
+| Alertes | Même disponibilité dans `qty_dispo`, `manque_enreg`, le bandeau et le refus d'envoi. |
+| Validation | Revalidation des numéros, de leur compte par rapport à `qty_sortie` et des quants verrouillés. |
+| Verrou | `SELECT ... FOR UPDATE` sur les numéros retenus et les quants avant le mouvement. |
 | Source | [`dss_request_line.py`](../../models/dss_request_line.py), [`dss_request_stock.py`](../../models/dss_request_stock.py), [`dss_request_workflow.py`](../../models/dss_request_workflow.py), [`dss_request_views.xml`](../../views/dss_request_views.xml). |
