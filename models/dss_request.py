@@ -163,6 +163,11 @@ class DssRequest(models.Model):
         "request_id",
         string="Lignes",
     )
+    has_duplicate_lines = fields.Boolean(
+        string=u"Articles en doublon",
+        compute="_compute_has_duplicate_lines",
+        store=False,
+    )
     # Seconde vue, en lecture seule, des memes lignes : elle alimente
     # l'onglet « Stock à la validation », affiche seulement apres la
     # validation Magasin.
@@ -492,6 +497,17 @@ class DssRequest(models.Model):
         }
         for rec in self:
             rec.sens_mouvement = mapping.get(rec.type_intervention, "")
+
+    @api.depends("line_ids.dss_doublon")
+    def _compute_has_duplicate_lines(self):
+        for rec in self:
+            rec.has_duplicate_lines = any(
+                rec.line_ids.mapped("dss_doublon")
+            )
+
+    @api.onchange("line_ids")
+    def _onchange_line_ids_duplicates(self):
+        self._compute_has_duplicate_lines()
 
     @api.onchange("type_intervention")
     def _onchange_type_intervention_lines(self):

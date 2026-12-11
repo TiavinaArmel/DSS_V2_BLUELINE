@@ -43,6 +43,36 @@ class TestDssQuantities(common.TransactionCase):
         line.qty_retour = qty_retour
         return request, line
 
+    def test_request_duplicate_banner_state_tracks_untracked_products(self):
+        request = self.Request.create({"state": "brouillon"})
+        self.assertFalse(request.has_duplicate_lines)
+
+        self.Line.create({
+            "request_id": request.id,
+            "product_id": self.product.id,
+        })
+        self.assertFalse(request.has_duplicate_lines)
+
+        self.Line.create({
+            "request_id": request.id,
+            "product_id": self.product.id,
+        })
+        request._onchange_line_ids_duplicates()
+        self.assertTrue(request.has_duplicate_lines)
+
+        serial_product = self.Product.create({
+            "name": "DSS Quantity Test Serial Product",
+            "type": "product",
+            "tracking": "serial",
+        })
+        serial_request = self.Request.create({"state": "brouillon"})
+        for unused in range(2):
+            self.Line.create({
+                "request_id": serial_request.id,
+                "product_id": serial_product.id,
+            })
+        self.assertFalse(serial_request.has_duplicate_lines)
+
     def test_default_quantity_is_copied_at_stock_validation(self):
         """Sans wizard, la sortie reprend la demande et aucun retour n'est créé."""
         request, line = self._request_with_line()

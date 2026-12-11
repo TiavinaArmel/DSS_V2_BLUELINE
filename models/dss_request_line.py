@@ -171,6 +171,46 @@ class DssRequestLine(
         readonly=True,
         copy=False,
     )
+    # ------------------------------------------------------------------
+    # DOUBLONS D'ARTICLES
+    # Un article sans suivi (ni lot, ni numero de serie) n'a besoin que
+    # d'une seule ligne : la quantite se corrige sur cette ligne. Ce champ
+    # calcule (non stocke) vaut vrai des qu'une autre ligne de la meme DSS
+    # porte le meme article ; la vue colore alors la ligne en jaune. Aucun
+    # blocage.
+    # Un article suivi par lot ou par numero de serie reste hors du
+    # controle : plusieurs lignes du meme article y sont normales
+    # (AM-02, AM-03).
+    # ------------------------------------------------------------------
+    dss_doublon = fields.Boolean(
+        string=u"Article en doublon",
+        compute="_compute_dss_doublon",
+    )
+
+    def _dss_autres_lignes_meme_article(self):
+        """Autres lignes de la DSS qui portent le meme article.
+
+        Renvoie un ensemble vide si la ligne n'a pas d'article, pas de
+        demande, ou si l'article est suivi par lot ou numero de serie.
+        """
+        self.ensure_one()
+        if (
+            not self.product_id
+            or not self.request_id
+            or self.product_id.tracking != "none"
+        ):
+            return self.env["dss.request.line"]
+        # id != self.id ecarte la ligne elle-meme, y compris une ligne non
+        # enregistree (NewId) pendant la saisie.
+        return self.request_id.line_ids.filtered(
+            lambda l: l.id != self.id and l.product_id == self.product_id
+        )
+
+    @api.depends("product_id", "request_id.line_ids.product_id")
+    def _compute_dss_doublon(self):
+        """Vrai si le meme article figure deja sur une autre ligne."""
+        for line in self:
+            line.dss_doublon = bool(line._dss_autres_lignes_meme_article())
 
     # Décorateur @api.depends : recalcule la disponibilité quand l'article ou
     # l'emplacement source de la demande change.
@@ -323,6 +363,23 @@ class DssRequestLine(
             self.qty_demandee_readonly = (
                 self.request_id.type_intervention == "retour_materiel"
             )
+
+    @api.onchange("product_id")
+    def _onchange_product_id_doublon(self):
+        """Avertit, sans bloquer, si l'article existe deja sur une autre ligne."""
+        if not self._dss_autres_lignes_meme_article():
+            return
+        return {
+            "warning": {
+                "title": u"Article déjà ajouté",
+                "message": (
+                    u"Vous avez déjà ajouté cet article plus haut : « %s ». "
+                    u"Si vous voulez plus de quantité, veuillez juste "
+                    u"modifier la quantité demandée de cette ligne."
+                    % self.product_id.display_name
+                ),
+            }
+        }
 
     def _dss_lots_disponibles(self):
         """Lots du produit presents dans l'emplacement source, non reserves."""

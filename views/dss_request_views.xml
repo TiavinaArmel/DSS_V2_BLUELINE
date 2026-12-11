@@ -205,6 +205,14 @@
                         <field name="resume_alerte" readonly="1"
                             nolabel="1" style="white-space: pre-line;" />
                     </div>
+                    <field name="has_duplicate_lines" invisible="1" />
+                    <div class="alert alert-warning"
+                        attrs="{'invisible': [('has_duplicate_lines', '=', False)]}">
+                        <strong>Article déjà ajouté</strong><br />
+                        Un même article apparaît sur plusieurs lignes. Pour demander
+                        une quantité supplémentaire, modifiez la quantité demandée
+                        sur la ligne existante.
+                    </div>
                     <!-- Numéro de la DSS d'origine : affiché uniquement sur un  -->
                     <!-- reliquat (sinon le champ vaut False, donc invisible).   -->
                     <field name="dss_origine_id" readonly="1"
@@ -312,10 +320,14 @@
                             <field name="line_ids"
                                 attrs="{'readonly': [('state', '!=', 'brouillon')]}">
                                 <tree editable="bottom"
-                                    decoration-danger="manque_enreg > 0 and not stock_fige">
+                                    decoration-danger="manque_enreg > 0 and not stock_fige"
+                                    decoration-warning="dss_doublon">
                                     <field name="product_id"
                                         context="{'dss_location_id': parent.location_id}" />
                                     <field name="tracking" invisible="1" />
+                                    <!-- Colore en jaune une ligne dont l'article
+                                         figure deja sur une autre ligne. -->
+                                    <field name="dss_doublon" invisible="1" />
                                     <field name="lot_id" string="N° de série"
                                         attrs="{'invisible': ['|', ('tracking', '!=', 'serial'), ('is_retour_materiel', '=', True)]}" />
                                     <field name="stock_fige" invisible="1" />
