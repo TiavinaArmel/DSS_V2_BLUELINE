@@ -329,45 +329,42 @@ PDF/BL avec un numéro, absence de test automatique dédié. Documentation :
 
 <!-- dispatché vers : 09-maintenance/00-depannage.md, 04-workflow/00-cycle-de-vie.md, 26/11/2026 -->
 
-## 12. AM-02 — templates de matériel (version 2.33)
+## 12. AM-02 — templates de matériel (simplification du 11/12/2026)
 
-Les trois blocs demandés sont en place : modèles et sécurité, application
-d'un template, panneau dans l'onglet « Articles ». Aucun commit n'a été fait
-pour ce lot.
+Décision de l'encadreur : le panneau de cartes est supprimé. Les templates
+deviennent un champ déroulant `template_id` sur la DSS ; choisir un titre
+ajoute ses lignes. La création, la modification et la suppression d'un
+template se font uniquement dans le menu DSS › Templates.
 
 | Point | État |
 |---|---|
-| `dss.template` et `dss.template.line` | Terminé |
-| Service forcé à la création, immuable hors administrateur | Terminé |
-| Quatre règles d'enregistrement par service | Terminé |
-| Contraintes : titre unique par service, article unique, quantité > 0, entier si série | Terminé |
-| `appliquer_template()` : addition, N lignes de 1 pour les séries, emplacement non écrasé | Terminé |
-| Message dans l'historique avec lignes ajoutées et articles ignorés | Terminé |
-| Panneau en deux colonnes (60 % / 40 %, empilement sous 992 px), cards, boutons Utiliser/Modifier/Supprimer | Terminé |
-| Assistant de confirmation de suppression (`confirm` absent des cards Odoo 10) | Terminé |
-| Menu « Templates » | Terminé |
-| Colonnes de l'onglet Articles : 6 visibles, `manque_enreg` et `motif_ecart` masqués | Terminé |
-| Message « Aucun template pour votre service. » (`dss_a_des_templates`) | Terminé |
-| Panneau sans bouton de création : renvoi au menu DSS › Templates (repli) | Terminé |
+| `dss.template` et `dss.template.line`, contraintes et règles par service | Conservés, terminés |
+| Champ `template_id` (Many2one, `copy=False`) avec `no_create` et `no_open` | Terminé |
+| Masquage hors brouillon et pour `retour_materiel` | Terminé |
+| `@api.onchange('template_id')` : ajout, addition, séries, emplacement, vidage | Terminé |
+| Articles archivés ignorés avec avertissement qui les liste | Terminé |
+| `appliquer_template()` réutilisé, sans duplication | Terminé |
+| Création libre pour tout utilisateur du service | Terminé |
+| Modification et suppression : créateur, Chef du même service ou administrateur | Terminé |
+| Panneau, cards, `template_ids`, `dss_a_un_service`, `dss_a_des_templates` | Supprimés |
+| `resume_articles`, `action_utiliser`, `action_nouveau_template` et actions de card | Supprimés |
+| Assistant `dss.template.supprimer.wizard` et sa vue | Supprimés |
+| CSS de la disposition 60 % / 40 % (`dss_articles_split`) | Supprimé |
+| Menu « Templates » et onglet Articles à pleine largeur | Conservés |
 
-Contrôles exécutés : `-u dss_v2` sans erreur, `fields_view_get` du formulaire,
-sous-vue kanban chargée (3 champs, 3 boutons), visibilité et actions testées
-en shell avec de vrais utilisateurs de deux services, puis rollback.
+Contrôles exécutés : `-u dss_v2` sans erreur (« Modules loaded. »),
+`fields_view_get` de la DSS sans erreur, et un test shell de 30 contrôles avec
+de vrais utilisateurs (deux services, un Chef, un créateur, un autre
+utilisateur du service, un utilisateur sans service), puis `rollback`.
+Résultats : 30 OK, 0 échec. Le test couvre la visibilité par service,
+l'onchange (addition 5 + 2, lignes sérialisées sans numéro, article archivé,
+emplacement vide rempli et emplacement rempli non écrasé, champ vidé),
+les droits de modification et de suppression, et l'absence de règle comparée
+à un service vide. Le cas d'une DSS non enregistrée a aussi été vérifié :
+Odoo 10 refuse `write()` sur un `NewId`, l'onchange écrit donc dans le cache
+du formulaire.
 
-Deuxième passe (disposition et boutons) : `fields_view_get` contient
-`dss_articles_split` et `dss_a_des_templates`, plus aucun `col-md-8`.
-Troisième passe (rafraîchissement du panneau) : le bouton « + Nouveau
-Template » et la méthode `action_nouveau_template()` sont retirés ; la vue
-contient le renvoi au menu DSS › Templates et plus aucun `special`.
-`fields_view_get` ne contient ni `action_nouveau_template` ni `special`,
-le panneau garde ses trois boutons de card. Création, modification et suppression d'un template laissent
-`dss.request` à 94 enregistrements. `default_get` de `dss_a_des_templates`
-vaut `False` sans template et `True` avec. Deux services et deux utilisateurs
-ne voient que leurs templates ; un template d'un autre service est refusé par
-`AccessError`. La base a été laissée propre (94 DSS, 0 template).
-
-Non vérifié : rendu navigateur du panneau et des cards, disposition 60/40 sans
-défilement horizontal, clic réel sur un bouton de card, apparition de la card
-après création par le menu (elle dépend d'un chargement de la DSS), tests
-automatiques (aucun test livré pour AM-02). Documentation :
-[la fiche des templates](02-models/11-dss-template.md).
+Non vérifié : rendu navigateur du champ déroulant et de son masquage,
+clic réel dans l'interface, tests automatiques (aucun test livré pour AM-02).
+Documentation : [la fiche des templates](02-models/11-dss-template.md) et
+[la vue formulaire](03-views/01-vues-form.md).

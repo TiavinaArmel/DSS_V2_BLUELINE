@@ -296,16 +296,19 @@
                     <!-- notebook crée des onglets ; cette page contient les articles de la demande. -->
                     <notebook>
                         <page string="Articles">
-                            <!-- Champs techniques : message "aucun service" et
-                                 message "aucun template". -->
-                            <field name="dss_a_un_service" invisible="1" />
-                            <field name="dss_a_des_templates" invisible="1" />
-                            <!-- Disposition 60 % / 40 % : les deux blocs sont
-                                 cote a cote et s'empilent sous 992 px. Les
-                                 styles sont dans static/src/css/dss_chatter.css
-                                 (classes dss_articles_split). -->
-                            <div class="dss_articles_split">
-                            <div class="dss_articles_table">
+                            <!-- AM-02 : champ deroulant des templates.
+                                 Le champ est dans un <group> : Odoo 10
+                                 n'affiche le label implicite que pour un
+                                 enfant direct d'un group.
+                                 Visible seulement en brouillon et hors retour
+                                 de materiel. no_create et no_open : le
+                                 template se cree et se modifie uniquement
+                                 dans le menu DSS › Templates. -->
+                            <group attrs="{'invisible': ['|', ('state', '!=', 'brouillon'),
+                                    ('type_intervention', '=', 'retour_materiel')]}">
+                                <field name="template_id" string="Template"
+                                    options="{'no_create': True, 'no_open': True}" />
+                            </group>
                             <field name="line_ids"
                                 attrs="{'readonly': [('state', '!=', 'brouillon')]}">
                                 <tree editable="bottom"
@@ -340,81 +343,6 @@
                                     <field name="observation" />
                                 </tree>
                             </field>
-                            </div>
-                            <!-- Panneau des templates du service (AM-02).
-                                 Masque hors brouillon et pour un retour de
-                                 materiel : la DSS ne consomme pas de stock. -->
-                            <div class="dss_articles_panel"
-                                attrs="{'invisible': ['|', ('state', '!=', 'brouillon'),
-                                        ('type_intervention', '=', 'retour_materiel')]}">
-                                <h4>Templates de mon service</h4>
-                                <div attrs="{'invisible': [('dss_a_un_service', '=', True)]}">
-                                    <p class="text-muted">Aucun service n'est rattaché à votre compte</p>
-                                </div>
-                                <div attrs="{'invisible': ['|', ('dss_a_un_service', '=', False),
-                                        ('dss_a_des_templates', '=', True)]}">
-                                    <p class="text-muted">Aucun template pour votre service.</p>
-                                </div>
-                                <field name="template_ids" mode="kanban"
-                                    context="{'dss_id': active_id}"
-                                    attrs="{'invisible': [('dss_a_un_service', '=', False)]}">
-                                    <!-- create/delete natifs desactives : sur un
-                                         Many2many, ils ecrivent sur la DSS.
-                                         La suppression passe par l'assistant. -->
-                                    <kanban create="false" delete="false" quick_create="false">
-                                        <templates>
-                                            <t t-name="kanban-box">
-                                                <div class="oe_kanban_card">
-                                                    <div class="o_kanban_card_header">
-                                                        <strong><field name="name" /></strong>
-                                                    </div>
-                                                    <div>
-                                                        <field name="resume_articles" invisible="1" />
-                                                        <t t-raw="record.resume_articles.raw_value" />
-                                                    </div>
-                                                    <div class="text-muted">
-                                                        <i class="fa fa-map-marker" />
-                                                        <field name="location_id" />
-                                                    </div>
-                                                    <div class="text-right">
-                                                        <button type="object" name="action_utiliser"
-                                                            class="btn btn-xs btn-primary" string="Utiliser"
-                                                            title="Utiliser">
-                                                            <i class="fa fa-play" />
-                                                        </button>
-                                                        <!-- type="open" : ouvre le
-                                                             formulaire du template
-                                                             dans une fenetre, sans
-                                                             enregistrer la DSS. -->
-                                                        <button type="open"
-                                                            class="btn btn-xs btn-default" string="Modifier"
-                                                            title="Modifier">
-                                                            <i class="fa fa-pencil" />
-                                                        </button>
-                                                        <button type="object" name="action_demander_suppression"
-                                                            class="btn btn-xs btn-danger" string="Supprimer"
-                                                            title="Supprimer">
-                                                            <i class="fa fa-trash" />
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            </t>
-                                        </templates>
-                                    </kanban>
-                                </field>
-                                <!-- Creation depuis le panneau retiree : en
-                                     Odoo 10, aucune fenetre ne recharge le
-                                     formulaire a sa fermeture, et le champ
-                                     template_ids est calcule non stocke. La
-                                     creation passe par le menu DSS >
-                                     Templates. -->
-                                <p class="text-muted small"
-                                    attrs="{'invisible': [('dss_a_un_service', '=', False)]}">
-                                    Pour créer un template, ouvrez le menu
-                                    DSS › Templates, puis revenez à cette DSS.
-                                </p>
-                            </div>
-                            </div>
                         </page>
                         <page string="Stock à la validation"
                             attrs="{'invisible': [('state', 'not in', ['attente_validation_finale', 'attente_retour', 'saisie_retour', 'retour_effectue', 'approuve', 'cloture'])]}">

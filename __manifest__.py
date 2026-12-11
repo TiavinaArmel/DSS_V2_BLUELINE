@@ -63,7 +63,6 @@
         "views/dss_menu.xml",
         # Templates de matériel par service (AM-02).
         "views/dss_template_views.xml",
-        "views/dss_template_supprimer_wizard_views.xml",
         "views/dss_stock_alert_views.xml",
         "views/dss_group_menus.xml",
         # Délégations (suppléance) : après dss_menu.xml, dont elles utilisent le menu racine.

@@ -18,8 +18,8 @@ serait interprétée comme un droit. La documentation joue donc ce rôle.
 
 ## 2. État du fichier
 
-`security/ir.model.access.csv` contient **54 lignes ACL** (hors en-tête),
-toutes rattachées à un groupe, pour 19 modèles. Le fichier ne déclare pas de
+`security/ir.model.access.csv` contient **50 lignes ACL** (hors en-tête),
+toutes rattachées à un groupe, pour 18 modèles. Le fichier ne déclare pas de
 règle d'enregistrement : celles-ci sont décrites dans
 [les règles d'enregistrement](02-regles-enregistrement.md).
 
@@ -81,10 +81,14 @@ n'est accordé. Les autres modèles standards ne sont pas modifiés.
 | `dss.template.line` | DSS / Chef | 1 | 1 | 1 | 1 | `access_dss_template_line_chef` |
 | `dss.template.line` | DSS / Magasin | 1 | 1 | 1 | 1 | `access_dss_template_line_magasin` |
 | `dss.template.line` | Administrateur système | 1 | 1 | 1 | 1 | `access_dss_template_line_system` |
-| `dss.template.supprimer.wizard` | DSS / Demandeur | 1 | 1 | 1 | 1 | `access_dss_template_supprimer_demandeur` |
-| `dss.template.supprimer.wizard` | DSS / Chef | 1 | 1 | 1 | 1 | `access_dss_template_supprimer_chef` |
-| `dss.template.supprimer.wizard` | DSS / Magasin | 1 | 1 | 1 | 1 | `access_dss_template_supprimer_magasin` |
-| `dss.template.supprimer.wizard` | Administrateur système | 1 | 1 | 1 | 1 | `access_dss_template_supprimer_system` |
+
+L'ACL accorde les mêmes droits aux trois groupes, mais le modèle applique
+une règle plus stricte dans `write()` et `unlink()` : seul le **créateur**
+(`create_uid`), le **Chef du même service** ou un **administrateur** peut
+modifier ou supprimer un template. Sinon le serveur lève `AccessError` :
+« Seul le créateur de ce template, le Chef de son service ou un
+administrateur peut le modifier / le supprimer. » Le même contrôle couvre
+les lignes du template.
 
 Le groupe Sécurité et le groupe Chef Magasin n'ont **aucune** ligne : ils ne
 voient pas les templates par ACL. L'ACL ne filtre pas le service ; ce
@@ -169,7 +173,8 @@ système passe par le superutilisateur ou par une des deux lignes ci-dessus.
 | `2.24` | ACL de `dss.validation.finale.retour.wizard`. |
 | `2.27` | ACL de `dss.auto_validation.wizard`. |
 | `2.33` | Cinq ACL de lecture sur `stock.production.lot` (AM-03). |
-| `2.33` | ACL des templates, de leurs lignes et de l'assistant de suppression (AM-02). |
+| `2.33` | ACL des templates et de leurs lignes (AM-02). |
+| `2.33` | Suppression de l'assistant de suppression des templates. Création libre dans le service ; modification et suppression contrôlées dans `write()` et `unlink()` (créateur, Chef du même service, administrateur). |
 
 ## 10. Points d'attention
 
@@ -192,7 +197,7 @@ système passe par le superutilisateur ou par une des deux lignes ci-dessus.
 
 | Repère | À retenir |
 |---|---|
-| Volume | 54 lignes ACL, toutes rattachées à un groupe. |
+| Volume | 50 lignes ACL, toutes rattachées à un groupe. |
 | CRUD | R = lecture, W = écriture, C = création, U = suppression (`perm_unlink`). |
 | Demandes | Aucun rôle métier ne supprime une demande ; le Magasin crée des lignes, pas des demandes. |
 | Chef Magasin | Lit et écrit la demande, lit les lignes seulement. |

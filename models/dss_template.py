@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
 
-from cgi import escape as html_escape
-
 from odoo import SUPERUSER_ID, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tools.float_utils import float_compare, float_is_zero
@@ -37,101 +35,6 @@ class DssTemplate(models.Model):
         string="Lignes",
         copy=True,
     )
-    # Resume pret a afficher dans une card (bloc 3). Non stocke : il suit
-    # toujours les lignes du template.
-    resume_articles = fields.Html(
-        string="Articles",
-        compute="_compute_resume_articles",
-        store=False,
-    )
-
-    @api.depends("line_ids.product_id", "line_ids.quantity")
-    def _compute_resume_articles(self):
-        """Une ligne "Article x quantite" par article, 8 au maximum."""
-        formateur = self.env["dss.request"]._dss_format_quantite
-        for rec in self:
-            lignes = rec.line_ids
-            morceaux = []
-            # Les noms viennent de la base : ils sont echappes avant d'entrer
-            # dans le HTML, sinon un nom contenant du balisage casserait la card.
-            for line in lignes[:8]:
-                morceaux.append(
-                    u"%s x %s"
-                    % (
-                        html_escape(line.product_id.display_name or u""),
-                        formateur(line.quantity),
-                    )
-                )
-            reste = len(lignes) - 8
-            if reste > 0:
-                morceaux.append(u"… et %d autres" % reste)
-            rec.resume_articles = (
-                u"<br/>".join(morceaux) if morceaux else False
-            )
-
-    @api.multi
-    def action_utiliser(self):
-        """Applique ce template a la DSS passee dans le contexte (dss_id)."""
-        self.ensure_one()
-        dss_id = self.env.context.get("dss_id")
-        if not dss_id:
-            # active_id vaut False tant que la DSS n'est pas enregistree.
-            raise ValidationError(
-                u"Enregistrez d'abord la DSS, puis utilisez le template."
-            )
-        request = self.env["dss.request"].browse(dss_id).exists()
-        if not request:
-            raise ValidationError(u"La DSS demandée est introuvable.")
-        request.appliquer_template(self)
-        # Recharge la DSS : lignes ajoutees et panneau relus.
-        return request._dss_action_recharger()
-
-    @api.multi
-    def action_modifier(self):
-        """Ouvre le formulaire du template courant."""
-        self.ensure_one()
-        return {
-            "type": "ir.actions.act_window",
-            "name": u"Modifier le template",
-            "res_model": "dss.template",
-            "res_id": self.id,
-            "view_mode": "form",
-            "target": "current",
-        }
-
-    @api.multi
-    def action_demander_suppression(self):
-        """Ouvre l'assistant de confirmation avant suppression.
-
-        Odoo 10 n'honore pas l'attribut confirm sur un bouton de card
-        kanban : la confirmation passe donc par ce petit assistant.
-        """
-        self.ensure_one()
-        # La lecture du service est deja filtree par la regle d'acces.
-        return {
-            "type": "ir.actions.act_window",
-            "name": u"Supprimer le template",
-            "res_model": "dss.template.supprimer.wizard",
-            "view_mode": "form",
-            "target": "new",
-            "context": {
-                "default_template_id": self.id,
-                "dss_id": self.env.context.get("dss_id") or False,
-            },
-        }
-
-    @api.multi
-    def action_supprimer(self):
-        """Supprime le template apres controle de service."""
-        self.ensure_one()
-        if not self._dss_is_admin():
-            service = self._dss_default_service()
-            if not service or self.service_id.id != service:
-                raise AccessError(
-                    u"Ce template appartient à un autre service."
-                )
-        self.unlink()
-        return True
 
     _sql_constraints = [
         (
@@ -141,6 +44,11 @@ class DssTemplate(models.Model):
         ),
     ]
 
+    # ------------------------------------------------------------------
+    # DROITS : création libre dans son service, modification et
+    # suppression réservées au créateur, au Chef du même service ou à un
+    # administrateur (AM-02, décision de l'encadreur).
+    # ------------------------------------------------------------------
     @api.model
     def _dss_is_admin(self):
         """Vrai pour le superutilisateur ou un membre de base.group_system."""
@@ -148,6 +56,37 @@ class DssTemplate(models.Model):
             self.env.uid == SUPERUSER_ID
             or self.env.user.has_group("base.group_system")
         )
+
+    @api.multi
+    def _dss_est_chef_du_service(self):
+        """Vrai si l'utilisateur est le Chef DSS du service du template."""
+        self.ensure_one()
+        user = self.env.user
+        return bool(
+            user.has_group("dss_v2.group_dss_chef")
+            and self.service_id.dss_chef_id == user
+        )
+
+    @api.multi
+    def _dss_peut_gerer(self):
+        """Vrai si l'utilisateur peut modifier ou supprimer ce template."""
+        self.ensure_one()
+        return bool(
+            self._dss_is_admin()
+            or self.create_uid == self.env.user
+            or self._dss_est_chef_du_service()
+        )
+
+    @api.multi
+    def _dss_check_droit_gerer(self, action):
+        """Refuse une modification ou une suppression non autorisée."""
+        libelle = u"modifier" if action == "modifier" else u"supprimer"
+        for rec in self:
+            if not rec._dss_peut_gerer():
+                raise AccessError(
+                    u"Seul le créateur de ce template, le Chef de son "
+                    u"service ou un administrateur peut le %s." % libelle
+                )
 
     @api.model
     def _dss_default_service(self):
@@ -158,7 +97,11 @@ class DssTemplate(models.Model):
 
     @api.model
     def create(self, vals):
-        """Force le service de l'utilisateur à la création."""
+        """Force le service de l'utilisateur à la création.
+
+        Tout utilisateur rattaché à un service peut créer un template :
+        son service lui est imposé, il ne peut pas créer pour un autre.
+        """
         vals = dict(vals)
         if not self._dss_is_admin():
             service = self._dss_default_service()
@@ -176,8 +119,11 @@ class DssTemplate(models.Model):
 
     @api.multi
     def write(self, vals):
-        """Refuse le changement de service hors administrateur."""
+        """Contrôle le droit de modifier, puis le changement de service."""
         vals = dict(vals)
+        # Un administrateur garde la main (maintenance et tests).
+        if not self._dss_is_admin():
+            self._dss_check_droit_gerer("modifier")
         if "service_id" in vals and not self._dss_is_admin():
             for rec in self:
                 if vals["service_id"] != rec.service_id.id:
@@ -185,6 +131,13 @@ class DssTemplate(models.Model):
                         u"Le service d'un template ne peut pas être modifié."
                     )
         return super(DssTemplate, self).write(vals)
+
+    @api.multi
+    def unlink(self):
+        """Réserve la suppression au créateur, au Chef du service ou admin."""
+        if not self._dss_is_admin():
+            self._dss_check_droit_gerer("supprimer")
+        return super(DssTemplate, self).unlink()
 
 
 class DssTemplateLine(models.Model):
@@ -225,6 +178,37 @@ class DssTemplateLine(models.Model):
             u"Cet article est déjà présent dans le template.",
         ),
     ]
+
+    # ------------------------------------------------------------------
+    # DROITS : éditer les lignes d'un template est une modification du
+    # template. Le même contrôle s'applique donc ici.
+    # ------------------------------------------------------------------
+    @api.multi
+    def _dss_check_droit_lignes(self, action):
+        for line in self:
+            template = line.template_id
+            if template and not template._dss_peut_gerer():
+                template._dss_check_droit_gerer(action)
+
+    @api.model
+    def create(self, vals):
+        line = super(DssTemplateLine, self).create(vals)
+        line._dss_check_droit_lignes("modifier")
+        return line
+
+    @api.multi
+    def write(self, vals):
+        if not self._dss_is_admin():
+            self._dss_check_droit_lignes("modifier")
+        return super(DssTemplateLine, self).write(vals)
+
+    @api.multi
+    def unlink(self):
+        # La suppression en cascade du template supprime ses lignes : le
+        # controle du parent a deja ete fait, et le parent porte le droit.
+        if not self._dss_is_admin():
+            self._dss_check_droit_lignes("modifier")
+        return super(DssTemplateLine, self).unlink()
 
     @api.constrains("quantity")
     def _check_quantity_positive(self):

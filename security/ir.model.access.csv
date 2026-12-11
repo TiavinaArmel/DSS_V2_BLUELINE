@@ -27,10 +27,6 @@ access_dss_template_line_demandeur,dss.template.line demandeur,model_dss_templat
 access_dss_template_line_chef,dss.template.line chef,model_dss_template_line,group_dss_chef,1,1,1,1
 access_dss_template_line_magasin,dss.template.line magasin,model_dss_template_line,group_dss_magasin,1,1,1,1
 access_dss_template_line_system,dss.template.line system,model_dss_template_line,base.group_system,1,1,1,1
-access_dss_template_supprimer_demandeur,dss.template.supprimer.wizard demandeur,model_dss_template_supprimer_wizard,group_dss_demandeur,1,1,1,1
-access_dss_template_supprimer_chef,dss.template.supprimer.wizard chef,model_dss_template_supprimer_wizard,group_dss_chef,1,1,1,1
-access_dss_template_supprimer_magasin,dss.template.supprimer.wizard magasin,model_dss_template_supprimer_wizard,group_dss_magasin,1,1,1,1
-access_dss_template_supprimer_system,dss.template.supprimer.wizard system,model_dss_template_supprimer_wizard,base.group_system,1,1,1,1
 access_dss_validation_chef_wizard,dss.validation.chef.wizard,model_dss_validation_chef_wizard,group_dss_chef,1,1,1,1
 access_dss_validation_stock_wizard,dss.validation.stock.wizard,model_dss_validation_stock_wizard,group_dss_magasin,1,1,1,1
 access_dss_qty_sortie_wizard,dss.qty.sortie.wizard,model_dss_qty_sortie_wizard,group_dss_magasin,1,1,1,1

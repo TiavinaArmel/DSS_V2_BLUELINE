@@ -16,7 +16,7 @@
 | One2many | Relation donnant accès à plusieurs enregistrements liés par un Many2one inverse. | `dss.request.line_ids` regroupe les lignes de la demande. |
 | QWeb | Moteur de modèles XML utilisé notamment pour produire des rapports. | `report_bon_livraison_document` compose le BL. |
 | Règle d'enregistrement | Filtre de sécurité appliqué aux enregistrements accessibles; distinct des droits CRUD. | 20 règles : 16 dans `security/dss_record_rules.xml` et 4 pour les templates dans `security/dss_template_rules.xml`. |
-| Kanban | Vue en cartes, utilisée ici en sous-vue d'un champ Many2many dans un formulaire. | Le panneau des templates de l'onglet Articles est un `kanban` du champ `template_ids`. |
+| Kanban | Vue en cartes d'un modèle. | Le module n'en utilise plus aucune : les templates sont un champ Many2one simple. |
 | TransientModel | Modèle temporaire généralement utilisé pour les assistants et fenêtres modales. | `dss.cloture.wizard` collecte les quantités avant clôture. |
 | Vue | Définition XML de l'affichage et des actions disponibles pour un modèle. | `dss_request_views.xml` définit les formulaires et la liste DSS. |
 | Wizard | Assistant temporaire qui guide ou confirme une action utilisateur. | Le wizard de rejet recueille un motif avant d'appeler l'action de rejet. |
@@ -37,7 +37,7 @@
 | Chef Magasin | Rôle chargé de la validation finale d'une demande à double validation. | Groupe `dss_v2.group_dss_chef_magasin`, autonome et sans `implied_ids`. |
 | Double validation | Second contrôle d'une demande portée par un emplacement marqué, au-delà de la validation Stock. | Indicateur `stock.location.double_validation_requise`; état `attente_validation_finale`. Fondations posées en 2.23, sans logique de flux. |
 | Délégation (suppléance) | Remplacement temporaire d'un titulaire pour un rôle, sur une fenêtre de dates. | Modèle `dss.delegation`, rôles `chef_service` et `chef_magasin`. |
-| Template de matériel | Kit d'articles réutilisable, propre à un service DSS. | Modèle `dss.template` et ses `dss.template.line`; le bouton « Utiliser » copie les lignes dans la DSS, sans lien conservé. |
+| Template de matériel | Kit d'articles réutilisable, propre à un service DSS. | Modèle `dss.template` et ses `dss.template.line`; le champ déroulant `template_id` de la DSS copie les lignes, sans lien conservé. |
 
 ## 3. Termes techniques
 

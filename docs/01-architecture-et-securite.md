@@ -74,7 +74,7 @@ Les fondations de 2.23 (groupe, champs, ACL, règles et verrous) sont complété
 
 ## 5. Droits CRUD
 
-Toutes les lignes de `security/ir.model.access.csv` portent un groupe depuis la version `2.14`. Le tableau donne les droits déclarés par rôle, en 2.33 ; `L` = lire, `É` = écrire, `C` = créer, `S` = supprimer. Le détail ligne par ligne des 54 lignes ACL est dans [les droits CRUD](07-securite/01-droits-crud.md).
+Toutes les lignes de `security/ir.model.access.csv` portent un groupe depuis la version `2.14`. Le tableau donne les droits déclarés par rôle, en 2.33 ; `L` = lire, `É` = écrire, `C` = créer, `S` = supprimer. Le détail ligne par ligne des 50 lignes ACL est dans [les droits CRUD](07-securite/01-droits-crud.md).
 
 | Modèle | Demandeur | Chef | Magasin | Sécurité | Chef Magasin | Administrateur |
 |---|---|---|---|---|---|---|
@@ -83,7 +83,6 @@ Toutes les lignes de `security/ir.model.access.csv` portent un groupe depuis la 
 | `dss.service` | L | L É C S | L | L | — | L É C S |
 | `dss.template` | L É C S | L É C S | L É C S | — | — | L É C S |
 | `dss.template.line` | L É C S | L É C S | L É C S | — | — | L É C S |
-| `dss.template.supprimer.wizard` | L É C S | L É C S | L É C S | — | — | L É C S |
 | `stock.production.lot` | L | L | L | L | L | — |
 | `dss.delegation` | — | L É C | — | — | L É C | L É C S |
 | `dss.validation.chef.wizard` | — | L É C S | — | — | — | — |
@@ -96,7 +95,7 @@ Toutes les lignes de `security/ir.model.access.csv` portent un groupe depuis la 
 | `dss.stock.alert` | — | — | L | — | L | — |
 | `dss.notification.log` | — | — | — | — | — | L É C |
 
-Aucun rôle métier ne supprime une demande : la suppression est réservée à l'administrateur système. Un Chef ne supprime un `dss.service` que s'il en est le Chef affecté (contrôle dans `unlink()`, depuis `2.20`), et les suppléants agissent par `_dss_role_actor()` sans ACL propre. Les lignes `base.group_system` couvrent `dss.request`, `dss.request.line`, `dss.service`, `dss.delegation`, `dss.notification.log`, les templates et trois assistants ; `dss.stock.alert` n'en a aucune. Le superutilisateur ignore de toute façon les ACL. Le détail ligne par ligne figure dans [les droits CRUD](07-securite/01-droits-crud.md).
+Aucun rôle métier ne supprime une demande : la suppression est réservée à l'administrateur système. Un Chef ne supprime un `dss.service` que s'il en est le Chef affecté (contrôle dans `unlink()`, depuis `2.20`), et les suppléants agissent par `_dss_role_actor()` sans ACL propre. Les lignes `base.group_system` couvrent `dss.request`, `dss.request.line`, `dss.service`, `dss.delegation`, `dss.notification.log`, les templates et trois assistants ; `dss.stock.alert` n'en a aucune. Le superutilisateur ignore de toute façon les ACL. Pour les templates, `write()` et `unlink()` réservent en plus la modification et la suppression au créateur, au Chef du même service ou à un administrateur. Le détail ligne par ligne figure dans [les droits CRUD](07-securite/01-droits-crud.md).
 
 Les droits effectifs peuvent aussi dépendre des ACL des autres modules et des groupes hérités de l'utilisateur. Les restrictions `groups`, `attrs` et les vues en lecture seule ne remplacent pas les contrôles serveur ; Odoo 10 n'applique pas les ACL aux `TransientModel`, donc les assistants doivent contrôler leurs actions dans leurs méthodes.
 

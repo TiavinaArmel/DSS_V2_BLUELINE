@@ -17,10 +17,8 @@ from . import stock_location  # indicateur « double validation requise »
 from . import dss_stock_alert  # AM-12 : etat de stock surveille par article/emplacement
 from . import dss_service  # services du workflow DSS
 from . import dss_template  # AM-02 : templates de matériel par service
-from . import dss_template_supprimer_wizard  # AM-02 : confirmation de suppression
 from . import dss_request  # modèles principaux DSS
 from . import dss_request_line  # lignes des demandes DSS
-from . import dss_request_template  # AM-02 : application d'un template
 from . import dss_request_template  # AM-02 : application d'un template
 from . import dss_request_stock  # génération des mouvements de stock
 from . import dss_request_bon_livraison  # génération du bon de livraison

@@ -11,62 +11,40 @@ class DssRequestTemplate(models.Model):
 
     _inherit = "dss.request"
 
-    # Panneau de cards de l'onglet Articles. Non stocke : la liste est relue
-    # a chaque affichage, et la regle d'acces limite deja les services.
-    template_ids = fields.Many2many(
+    # Champ deroulant de l'onglet Articles. La liste est filtree par la
+    # regle d'acces dss.template : seuls les templates du service de
+    # l'utilisateur sont proposes. copy=False : une DSS dupliquee ne doit
+    # pas heriter du template.
+    template_id = fields.Many2one(
         "dss.template",
-        string="Templates du service",
-        compute="_compute_template_ids",
-        store=False,
-    )
-    # Sert a afficher le message "aucun service" a la place des cards.
-    # Champ stocke avec une valeur par defaut : la vue doit pouvoir le lire
-    # aussi sur une DSS non encore enregistree.
-    dss_a_un_service = fields.Boolean(
-        string="Service rattache",
-        default=lambda self: bool(
-            self._dss_service_for_user(self.env.user)
-        ),
-    )
-    # Sert a afficher « Aucun template pour votre service. » quand la liste
-    # lue par _compute_template_ids est vide.
-    # Le default sert aux DSS non enregistrees : default_get ne calcule pas
-    # un champ non stocke. Sur une DSS enregistree, le compute repond.
-    dss_a_des_templates = fields.Boolean(
-        string="Des templates existent",
-        compute="_compute_dss_a_des_templates",
-        default=lambda self: bool(
-            self.env["dss.template"].search([], limit=1)
-        ),
+        string="Template",
+        copy=False,
     )
 
-    @api.multi
-    def _compute_template_ids(self):
-        """Templates visibles par l'utilisateur, tries par sequence."""
-        templates = self.env["dss.template"].search(
-            [], order="sequence, name, id"
-        )
-        for rec in self:
-            rec.template_ids = templates
+    @api.onchange("template_id")
+    def _onchange_template_id(self):
+        """Ajoute les lignes du template choisi, puis vide le champ.
 
-    @api.depends("template_ids")
-    def _compute_dss_a_des_templates(self):
-        """Vrai des qu'au moins un template est visible par l'utilisateur."""
-        for rec in self:
-            rec.dss_a_des_templates = bool(rec.template_ids)
-
-    @api.multi
-    def _dss_action_recharger(self):
-        """Reouvre la DSS pour recharger les lignes et le panneau."""
-        self.ensure_one()
-        return {
-            "type": "ir.actions.act_window",
-            "name": self.display_name,
-            "res_model": "dss.request",
-            "res_id": self.id,
-            "view_mode": "form",
-            "target": "current",
-        }
+        Reutilise appliquer_template() : aucune regle metier n'est
+        dupliquee entre le bouton (supprime) et l'onchange.
+        """
+        template = self.template_id
+        if not template:
+            return
+        resultat = self.appliquer_template(template)
+        # R2 : vider le champ permet de reutiliser le meme template.
+        self.template_id = False
+        if resultat["ignores"]:
+            return {
+                "warning": {
+                    "title": u"Articles ignorés",
+                    "message": (
+                        u"Ces articles archivés ou supprimés n'ont pas été "
+                        u"ajoutés : %s."
+                        % u", ".join(resultat["ignores"])
+                    ),
+                }
+            }
 
     @api.multi
     def appliquer_template(self, template):
@@ -88,7 +66,7 @@ class DssRequestTemplate(models.Model):
                 u"Ce template ne peut être appliqué que sur une DSS en "
                 u"brouillon, avant la validation Magasin."
             )
-        if not self._dss_sortie_consomme_stock():
+        if self.type_intervention == "retour_materiel":
             raise ValidationError(
                 u"Ce template ne s'applique pas à un retour de matériel : "
                 u"cette DSS ne consomme pas de stock."
@@ -131,11 +109,17 @@ class DssRequestTemplate(models.Model):
                 continue
             quantite = ligne_template.quantity
             if product.tracking == "serial":
-                # AM-03 : une ligne par unite, sans numero choisi.
+                # AM-03 : un article serialise se sort a l'unite, une ligne
+                # par unite, sans numero choisi. Ces lignes ne fusionnent
+                # JAMAIS avec une ligne existante.
                 unites = int(round(quantite)) if quantite > 0 else 0
                 for _unite in range(unites):
                     commandes.append(
-                        (0, 0, {"product_id": product.id, "qty_demandee": 1.0})
+                        (0, 0, {
+                            "product_id": product.id,
+                            "qty_demandee": 1.0,
+                            "lot_id": False,
+                        })
                     )
                     ajoutees += 1
                 continue
@@ -157,32 +141,40 @@ class DssRequestTemplate(models.Model):
         for line_id, quantite in cumul.items():
             commandes.append((1, line_id, {"qty_demandee": quantite}))
 
-        if not commandes:
-            raise ValidationError(
-                u"Aucun article du template « %s » ne peut être ajouté à "
-                u"cette DSS." % (template.name or u"")
-            )
+        vals = {}
+        if commandes:
+            vals["line_ids"] = commandes
+            if not self.location_id and template.location_id:
+                # L'emplacement du template ne remplit qu'un champ vide :
+                # un emplacement deja saisi n'est jamais ecrase.
+                vals["location_id"] = template.location_id.id
+        if vals and not isinstance(self.id, models.NewId):
+            self.write(vals)
+        elif vals:
+            # DSS non enregistree (onchange sur une fiche neuve) : write()
+            # ne peut pas s'executer sur un NewId. L'affectation de champ
+            # alimente le cache du formulaire, comme le fait Odoo.
+            for nom, valeur in vals.items():
+                self[nom] = valeur
 
-        vals = {"line_ids": commandes}
-        if not self.location_id and template.location_id:
-            # R5 : l'emplacement du template ne remplit qu'un champ vide.
-            vals["location_id"] = template.location_id.id
-        self.write(vals)
-
-        # R10 : trace dans l'historique. Les noms sont echappes : le corps du
-        # message est du HTML.
-        corps = (
-            u"Template <b>%s</b> utilisé : %s ligne(s) ajoutée(s)"
-            % (html_escape(template.name or u""), ajoutees)
-        )
-        if fusionnees:
-            corps += u", %s article(s) déjà présent(s) additionné(s)" % fusionnees
-        corps += u"."
-        if ignores:
-            corps += u"<br/>Articles ignorés : %s." % u", ".join(
-                html_escape(nom or u"") for nom in ignores
+        # Trace dans l'historique. Un onchange sur une DSS non enregistree
+        # n'a pas de fil de discussion : message_post est alors impossible.
+        if not isinstance(self.id, models.NewId):
+            corps = (
+                u"Template <b>%s</b> utilisé : %s ligne(s) ajoutée(s)"
+                % (html_escape(template.name or u""), ajoutees)
             )
-        self.message_post(body=corps, subtype="mail.mt_note")
+            if fusionnees:
+                corps += (
+                    u", %s article(s) déjà présent(s) additionné(s)"
+                    % fusionnees
+                )
+            corps += u"."
+            if ignores:
+                corps += u"<br/>Articles ignorés : %s." % u", ".join(
+                    html_escape(nom or u"") for nom in ignores
+                )
+            self.message_post(body=corps, subtype="mail.mt_note")
 
         return {
             "ajoutees": ajoutees,

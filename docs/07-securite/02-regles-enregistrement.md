@@ -61,6 +61,11 @@ Un utilisateur sans service, et un utilisateur Magasin qui n'est ni demandeur
 ni chef, ne voient aucun template. Le groupe Sécurité n'a aucune ACL sur ces
 modèles : il ne peut rien lire.
 
+Ces règles filtrent le service. Le droit de modifier ou de supprimer est
+contrôlé dans `write()` et `unlink()` de `dss.template` : seul le créateur
+(`create_uid`), le Chef du même service ou un administrateur y est autorisé.
+Une règle d'enregistrement ne peut pas exprimer cette distinction.
+
 ## 4 bis. Verrou d'état serveur (depuis 2.20)
 
 Une règle d'enregistrement ne dit rien de l'étape d'une demande : un Magasin peut atteindre toutes les DSS, y compris celles déjà approuvées. Le contrôle de l'état est donc porté par `write()` :
