@@ -175,7 +175,7 @@ class TestDssDoubleValidation(common.TransactionCase):
         """
         models = ("dss.qty.sortie.wizard", "dss.validation.stock.wizard")
         acl = self.env["ir.model.access"].search([
-            ("group_id", "=", self.group_chef_magasin.id),
+            ("group_id", "=", self.group_chef_magasin),
             ("model_id.model", "in", models),
         ])
         self.assertFalse(acl)

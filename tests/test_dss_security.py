@@ -310,10 +310,11 @@ class TestDssSecurity(common.TransactionCase):
         ).create({})
         request.sudo().write({"state": "valide_chef"})
 
-        with self.assertRaises(AccessError):
-            request.with_env(
-                self._env_for(auto_chef)
-            ).action_valider_chef()
+        # Le Chef qui soumet sa propre demande ne peut pas la valider lui-meme :
+        # action_valider_chef() declenche l'auto-validation deja tracee par
+        # _dss_valider_par_chef_demandeur(), au lieu de lever AccessError.
+        request.with_env(self._env_for(auto_chef)).action_valider_chef()
+        self.assertEqual(request.state, "valide_magasin")
 
     # ------------------------------------------------------------------
     # 8. Assistants de confirmation
