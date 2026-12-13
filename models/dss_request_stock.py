@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 
+from psycopg2.extensions import TransactionRollbackError
+
 from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 from odoo.tools import html_escape
@@ -66,8 +68,11 @@ class DssRequestStock(models.Model):
             return self._dss_qty_disponible_lot(line)
         return self._dss_qty_disponible(line.product_id)
 
-    def _dss_lots_disponibles(self, product):
-        """Lots distincts physiquement libres et non retenus par une autre DSS."""
+    def _dss_lots_libres(self, product):
+        """Numéros présents à la source et libres pour Odoo.
+
+        Lecture seule des quants : aucune écriture, aucune réservation.
+        """
         self.ensure_one()
         if (
             not self.location_id
@@ -75,7 +80,7 @@ class DssRequestStock(models.Model):
             or product.tracking != "serial"
         ):
             return self.env["stock.production.lot"]
-        lots = self.env["stock.quant"].sudo().search(
+        return self.env["stock.quant"].sudo().search(
             [
                 ("location_id", "=", self.location_id.id),
                 ("product_id", "=", product.id),
@@ -84,6 +89,11 @@ class DssRequestStock(models.Model):
                 ("reservation_id", "=", False),
             ]
         ).mapped("lot_id")
+
+    def _dss_lots_disponibles(self, product):
+        """Lots distincts physiquement libres et non retenus par une autre DSS."""
+        self.ensure_one()
+        lots = self._dss_lots_libres(product)
         if not lots:
             return lots
         domain = [
@@ -228,6 +238,52 @@ class DssRequestStock(models.Model):
         if manques:
             raise ValidationError(self._dss_message_manque(manques))
 
+    def _dss_verrouiller_lots(self, lots):
+        """Réserve les numéros de série pour la transaction en cours.
+
+        POURQUOI UNE MISE À JOUR ET PAS SEULEMENT « FOR UPDATE »
+        Odoo 10 travaille en REPEATABLE READ : chaque transaction garde un
+        instantané pris à sa première requête. Un simple verrou de lecture
+        attend la transaction concurrente, puis relit l'ancienne version de
+        la ligne d'autrui (état « brouillon ») et ne voit donc aucun
+        conflit : deux DSS pouvaient réserver le même numéro.
+        La mise à jour technique crée une nouvelle version des lignes de
+        numéro. La transaction qui attend le verrou échoue alors en erreur
+        de sérialisation au lieu de lire un état périmé. Le point de
+        sauvegarde permet de convertir cette erreur en refus lisible.
+        """
+        self.ensure_one()
+        if not lots:
+            return
+        try:
+            with self.env.cr.savepoint():
+                self.env.cr.execute(
+                    """
+                    SELECT id
+                      FROM stock_production_lot
+                     WHERE id IN %s
+                     ORDER BY id
+                       FOR UPDATE
+                    """,
+                    (tuple(lots.ids),),
+                )
+                # Écriture volontairement neutre : seule la nouvelle version
+                # de la ligne compte, aucune donnée métier ne change.
+                self.env.cr.execute(
+                    """
+                    UPDATE stock_production_lot
+                       SET write_date = write_date
+                     WHERE id IN %s
+                    """,
+                    (tuple(lots.ids),),
+                )
+        except TransactionRollbackError:
+            raise ValidationError(
+                u"Les numéros de série de la DSS %s sont en cours de "
+                u"traitement par une autre demande. Rechargez la fiche et "
+                u"réessayez." % (self.name or u"sans référence")
+            )
+
     def _dss_verifier_series_avant_envoi(self):
         """Verrouille les numéros et refuse ceux retenus par une DSS envoyée."""
         self.ensure_one()
@@ -236,16 +292,7 @@ class DssRequestStock(models.Model):
         )
         if not lots:
             return
-        self.env.cr.execute(
-            """
-            SELECT id
-              FROM stock_production_lot
-             WHERE id IN %s
-             ORDER BY id
-               FOR UPDATE
-            """,
-            (tuple(lots.ids),),
-        )
+        self._dss_verrouiller_lots(lots)
         for lot in lots:
             autre = self.env["dss.request.line"].sudo().search(
                 [
@@ -295,16 +342,7 @@ class DssRequestStock(models.Model):
             key=lambda lot: lot.id
         )
         if lots_selectionnes:
-            self.env.cr.execute(
-                """
-                SELECT id
-                  FROM stock_production_lot
-                 WHERE id IN %s
-                 ORDER BY id
-                   FOR UPDATE
-                """,
-                (tuple(lots_selectionnes.ids),),
-            )
+            self._dss_verrouiller_lots(lots_selectionnes)
 
         for ligne in lignes:
             lots = ligne.lot_ids
@@ -317,7 +355,8 @@ class DssRequestStock(models.Model):
                     )
                 )
             if not float_is_zero(
-                ligne.qty_demandee - len(lots), precision_digits=6
+                (ligne.qty_sortie if (verifier_sortie and self.is_qty_modified)
+                 else ligne.qty_demandee) - len(lots), precision_digits=6
             ):
                 raise ValidationError(
                     u"Article %s : %s numéros demandés, %s sélectionnés."
@@ -334,12 +373,15 @@ class DssRequestStock(models.Model):
                 qty_sortie - len(lots), precision_digits=6
             ):
                 raise ValidationError(
-                    u"Article %s : %s numéros sélectionnés, mais la quantité "
-                    u"à sortir est %s."
+                    u"Article %s : %s numéros sélectionnés, alors que la "
+                    u"quantité à sortir est %s. Ajustez les numéros de "
+                    u"série de la ligne, ou la quantité à sortir avec "
+                    u"« Modifier Qte » (DSS %s)."
                     % (
                         ligne.product_id.name or u"sans article",
                         len(lots),
                         self._dss_format_quantite(qty_sortie),
+                        self.name or u"sans référence",
                     )
                 )
             for lot in lots:

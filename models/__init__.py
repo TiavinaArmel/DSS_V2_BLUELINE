@@ -28,6 +28,7 @@ from . import dss_request_workflow  # actions du workflow DSS
 from . import dss_delegation  # délégations (suppléance) + fonction centrale d'identité
 from . import dss_rejet_wizard  # wizard de rejet DSS
 from . import dss_qty_sortie_wizard  # wizard de quantité à sortir
+from . import dss_serie_wizard  # wizard des numéros de série (AM-03)
 from . import dss_cloture_wizard  # wizard de clôture
 from . import dss_request_display  # modèle d'affichage
 from . import dss_validation_wizard  # wizards de validation

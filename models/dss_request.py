@@ -250,6 +250,14 @@ class DssRequest(models.Model):
         compute="_compute_can_auto_valider_chef",
         store=False,
     )
+    # Vrai lorsque le bouton « Sélectionner les numéros de série » doit
+    # apparaitre : demandeur de la DSS en brouillon, avec au moins une ligne
+    # suivie par numéro hors retour de matériel. Le serveur revérifie tout
+    # dans action_open_modifier_series().
+    peut_choisir_series = fields.Boolean(
+        compute="_compute_peut_choisir_series",
+        store=False,
+    )
     signataire_magasin_id = fields.Many2one(
         "res.users",
         string="Valide par Stock",
@@ -432,6 +440,37 @@ class DssRequest(models.Model):
                 user
             )
             rec.can_auto_valider_chef = not bool(delegation)
+
+    @api.depends(
+        "state",
+        "type_intervention",
+        "demandeur_id",
+        "create_uid",
+        "line_ids.product_id",
+        "line_ids.is_retour_complement",
+    )
+    def _compute_peut_choisir_series(self):
+        """Indique si le bouton des numéros de série est proposé au demandeur.
+
+        Trois conditions : l'utilisateur courant est le demandeur de la DSS,
+        la DSS est en brouillon, et au moins une ligne suit un article par
+        numéro hors retour complémentaire. Le serveur revérifie tout dans
+        action_open_modifier_series().
+        """
+        user = self.env.user
+        for rec in self:
+            demandeur = rec.demandeur_id or rec.create_uid
+            serie = any(
+                line.product_id.tracking == "serial"
+                and not line.is_retour_complement
+                for line in rec.line_ids
+            )
+            rec.peut_choisir_series = bool(
+                rec.state == "brouillon"
+                and demandeur == user
+                and rec.type_intervention != "retour_materiel"
+                and serie
+            )
 
     @api.depends()
     def _compute_current_user_titulaire_absent(self):
@@ -1060,15 +1099,16 @@ class DssRequest(models.Model):
         for request, old_name, new_name in service_changes:
             request.message_post(
                 body=(
-                    "L'administrateur a modifié le service demandeur : "
-                    "%s -> %s." % (html_escape(old_name), html_escape(new_name))
+                    u"L'administrateur a modifié le service demandeur : "
+                    u"%s -> %s."
+                    % (html_escape(old_name), html_escape(new_name))
                 ),
                 subtype="mail.mt_note",
             )
         for request, old_name, new_name in requester_changes:
             request.message_post(
                 body=(
-                    "L'administrateur a modifié le demandeur : %s -> %s."
+                    u"L'administrateur a modifié le demandeur : %s -> %s."
                     % (html_escape(old_name), html_escape(new_name))
                 ),
                 subtype="mail.mt_note",
@@ -1090,5 +1130,6 @@ class DssRequest(models.Model):
             )
             if duplicate:
                 raise ValidationError(
-                    "Le BCI %s est déjà utilisé par une autre demande DSS." % rec.bci
+                    u"Le BCI %s est déjà utilisé par une autre demande DSS."
+                    % rec.bci
                 )

@@ -62,12 +62,21 @@ Le parcours utilisateur de l'alerte et du blocage est décrit dans le guide [AM-
 | Méthode | Rôle |
 |---|---|
 | `_dss_lignes_series_sortie()` | Lignes à contrôler : article `serial`, hors type `retour_materiel`, hors sens sans consommation de stock et hors `is_retour_complement`. |
-| `_dss_verifier_series_avant_validation(verifier_sortie=False)` | Vérifie emplacement, présence du numéro, quantité demandée à `1`, article du numéro et unicité sur les autres DSS ouvertes. Verrouille ensuite les quants libres par `SELECT ... FOR UPDATE` (`stock_quant`, `qty > 0`, `reservation_id IS NULL`). Avec `verifier_sortie=True`, exige aussi `qty_sortie == 1`. |
+| `_dss_verrouiller_lots(lots)` | Réserve les numéros : `SELECT ... FOR UPDATE` puis mise à jour neutre de `stock_production_lot` dans un point de sauvegarde. Une transaction concurrente qui vise le même numéro attend, puis échoue en erreur de sérialisation ; elle reçoit une `ValidationError` lisible. |
+| `_dss_verifier_series_avant_validation(verifier_sortie=False)` | Vérifie emplacement, présence du numéro, quantité demandée à `1`, article du numéro et unicité sur les autres DSS ouvertes. Réserve les numéros par `_dss_verrouiller_lots()`, puis verrouille les quants libres par `SELECT ... FOR UPDATE` (`stock_quant`, `qty > 0`, `reservation_id IS NULL`). Avec `verifier_sortie=True`, exige aussi `qty_sortie == 1`. |
 | `_dss_qty_disponible_lot(line)` | `1` si le numéro est présent et libre à l'emplacement source, sinon `0`. |
 | `_dss_disponibilites_lignes(lines)` | Disponibilité de toutes les lignes en deux `read_group` au plus : quants libres par lot, puis stock par article. Même règle que `qty_dispo` et `manque_enreg`. |
 | `_dss_figer_stock_validation_magasin()` | Écrit `qty_dispo_figee` avec le helper groupé : `1` ou `0` pour une ligne à numéro, stock total sinon. |
 | `_dss_renseigner_lots_operations(picking)` | Reporte un numéro par opération de stock (`pack_lot_ids`) et renseigne `qty_done` avant `action_done()`. |
 | `restrict_lot_id` | Un `stock.move` par numéro sérialisé dans `_generer_mouvement_sortie()` et `_generer_mouvement_transfert()`. |
+
+Odoo 10 ouvre les transactions en `REPEATABLE READ` : un simple verrou de
+lecture ne suffit pas, car la transaction qui attend relit ensuite son
+instantané et voit encore l'autre demande en brouillon. `_dss_verrouiller_lots()`
+ajoute donc une mise à jour neutre de la ligne du numéro. La transaction
+perdante obtient une erreur de sérialisation, convertie en `ValidationError` :
+« Les numéros de série de la DSS … sont en cours de traitement par une autre
+demande. » Un seul envoi réussit pour un numéro donné.
 
 Le parcours complet est décrit dans
 [le guide AM-03](../04-workflow/fonctionnement_am03_numeros_de_serie.md).

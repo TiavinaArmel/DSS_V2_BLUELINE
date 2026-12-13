@@ -206,6 +206,13 @@ la quantité demandée pour l'envoi.
 Un brouillon peut partager un numéro avec un autre brouillon; seul l'envoi
 réserve logiquement la sélection. Rejet et clôture libèrent cette rétention.
 
+Deux envois simultanés sur le même numéro ne peuvent pas réussir. La méthode
+d'envoi verrouille puis met à jour la ligne du numéro : sous l'isolation
+`REPEATABLE READ` d'Odoo 10, la transaction qui attend reçoit une erreur de
+sérialisation au lieu de relire un état périmé. Elle est refusée avec le
+message « Les numéros de série de la DSS … sont en cours de traitement par une
+autre demande. »
+
 ## 8. Cas particuliers et interactions
 
 | Sujet | Comportement |
@@ -229,6 +236,7 @@ réserve logiquement la sélection. Rejet et clôture libèrent cette rétention
 | « Le numéro de série %s appartient à l'article %s, pas à l'article %s (DSS %s). » | Contrainte `_check_lots_match_product`. | Choisir un numéro de l'article de la ligne. |
 | « Le numéro de série %s figure déjà sur une autre ligne de la DSS %s (article %s). » | Contrainte `_check_lots_are_unique_on_request`. | Retirer le doublon dans cette demande. |
 | « Le numéro de série %s est déjà retenu par la DSS %s. » | Envoi, numéro sélectionné par une autre DSS envoyée. | Retirer le numéro ou attendre le rejet/la clôture de l'autre DSS. |
+| « Les numéros de série de la DSS %s sont en cours de traitement par une autre demande. » | Envoi ou validation lancés en même temps depuis deux sessions sur le même numéro. | Recharger la fiche et réessayer : l'autre demande a réservé le numéro. |
 | « Un emplacement source est requis pour vérifier les numéros de série de la DSS %s. » | Validation Magasin, sans emplacement. | Renseigner l'emplacement. |
 | « Numéro de série manquant pour l'article %s (DSS %s). » | Validation Magasin, ligne sans numéro. | Choisir un numéro disponible. |
 | « Article %s : %s numéros sélectionnés, mais la quantité à sortir est %s. » | Validation Magasin, nombre différent de `qty_sortie`. | Corriger la quantité de sortie avant validation. |
@@ -251,7 +259,7 @@ réserve logiquement la sélection. Rejet et clôture libèrent cette rétention
 | Onchange emplacement | `models/dss_request.py` | `_onchange_location_id_lot_ids` | Retire les numéros absents du nouvel emplacement. |
 | Sens qui consomment | `models/dss_request_stock.py` | `_dss_sortie_consomme_stock`, `_DSS_SENS_QUI_CONSOMMENT` | Décide si la demande retire du stock. |
 | Lignes concernées | `models/dss_request_stock.py` | `_dss_lignes_series_sortie` | Lignes `serial` hors retour matériel et hors complément. |
-| Contrôle d'envoi | `models/dss_request_stock.py` | `_dss_verifier_series_avant_envoi` | Verrouille les numéros et vérifie leur rétention logique. |
+| Contrôle d'envoi | `models/dss_request_stock.py` | `_dss_verifier_series_avant_envoi` | Réserve les numéros par `_dss_verrouiller_lots()` et vérifie leur rétention logique. |
 | Contrôle avant validation | `models/dss_request_stock.py` | `_dss_verifier_series_avant_validation` | Revalide chaque numéro et verrouille les lots et quants par `FOR UPDATE`. |
 | Disponibilité des numéros | `models/dss_request_stock.py` | `_dss_qty_disponible_lot` | Nombre de numéros libres pour l'article. |
 | Disponibilités | `models/dss_request_stock.py` | `_dss_disponibilites_lignes` | Applique la même règle de compte des numéros que les alertes. |
@@ -305,9 +313,6 @@ nouvelle sélection multiple :
 
 ### Scénarios non exécutés (non vérifié)
 
-- **Validations simultanées** sur le même numéro : le verrou `FOR UPDATE` est
-  lu dans le code, mais aucun test de concurrence à deux transactions n'a été
-  lancé.
 - **Rendu navigateur** : `many2many_tags` dans la liste éditable, « Rechercher
   plus » et le domaine onchange n'ont pas été contrôlés dans un navigateur.
 - **PDF et bon de livraison** avec un numéro de série : non vérifiés. Le template porte une colonne « N° SÉRIE » et trie les lignes à numéro en premier (`_get_lines_bon_livraison()`), mais aucun PDF avec numéro n'a été rendu pendant la rédaction.

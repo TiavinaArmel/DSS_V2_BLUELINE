@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Assistant « Numéros de série » : le demandeur choisit ses numéros
+         en brouillon, le Magasin les ajuste à l'étape Validation Stock.
+         La liste proposée est celle de _dss_lots_selectionnables() : numéros
+         libres à l'emplacement, plus ceux déjà portés par la ligne. -->
+    <record id="view_dss_serie_wizard_form" model="ir.ui.view">
+        <field name="name">dss.serie.wizard.form</field>
+        <field name="model">dss.serie.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Numéros de série">
+                <field name="request_id" invisible="1"/>
+                <div class="alert alert-info" style="margin-bottom:8px;">
+                    Tapez le début d'un numéro pour réduire la liste.
+                    « Rechercher plus… » ouvre une fenêtre de recherche sur
+                    les autres numéros. Un numéro retenu par une autre DSS
+                    envoyée n'est pas proposé ; la dernière colonne indique
+                    lesquels et par quelle DSS.
+                </div>
+                <field name="line_ids">
+                    <!-- create="0" : aucune ligne ne s'ajoute dans
+                         l'assistant ; les articles viennent de la DSS. -->
+                    <tree editable="bottom" create="0">
+                        <field name="product_id" readonly="1"/>
+                        <field name="qty_cible" readonly="1"/>
+                        <field name="serie_compteur" readonly="1"/>
+                        <field name="serie_etat" readonly="1"/>
+                        <!-- Domaine limité aux numéros proposés pour cette
+                             ligne ; le serveur revalide à la confirmation. -->
+                        <field name="lot_ids" widget="many2many_tags"
+                            domain="[('id', 'in', lot_proposes)]"/>
+                        <field name="lot_proposes" invisible="1"/>
+                        <field name="serie_retenus_info" readonly="1"/>
+                    </tree>
+                </field>
+                <footer>
+                    <button name="action_valider" type="object" string="Valider"
+                        class="oe_highlight"/>
+                    <button string="Annuler" class="oe_link" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

@@ -31,6 +31,10 @@ access_dss_validation_chef_wizard,dss.validation.chef.wizard,model_dss_validatio
 access_dss_validation_stock_wizard,dss.validation.stock.wizard,model_dss_validation_stock_wizard,group_dss_magasin,1,1,1,1
 access_dss_qty_sortie_wizard,dss.qty.sortie.wizard,model_dss_qty_sortie_wizard,group_dss_magasin,1,1,1,1
 access_dss_qty_sortie_wizard_line,dss.qty.sortie.wizard.line,model_dss_qty_sortie_wizard_line,group_dss_magasin,1,1,1,1
+access_dss_serie_wizard,dss.serie.wizard,model_dss_serie_wizard,group_dss_magasin,1,1,1,1
+access_dss_serie_wizard_line,dss.serie.wizard.line,model_dss_serie_wizard_line,group_dss_magasin,1,1,1,1
+access_dss_serie_wizard_demandeur,dss.serie.wizard demandeur,model_dss_serie_wizard,group_dss_demandeur,1,1,1,1
+access_dss_serie_wizard_line_demandeur,dss.serie.wizard.line demandeur,model_dss_serie_wizard_line,group_dss_demandeur,1,1,1,1
 access_dss_rejet_wizard,dss.rejet.wizard chef,model_dss_rejet_wizard,group_dss_chef,1,1,1,1
 access_dss_rejet_wizard_magasin,dss.rejet.wizard magasin,model_dss_rejet_wizard,group_dss_magasin,1,1,1,1
 access_dss_cloture_wizard,dss.cloture.wizard chef,model_dss_cloture_wizard,group_dss_chef,1,1,1,1
@@ -45,7 +49,7 @@ access_dss_validation_finale_retour_wizard_system,dss.validation.finale.retour.w
 access_dss_auto_validation_wizard,dss.auto_validation.wizard chef,model_dss_auto_validation_wizard,group_dss_chef,1,1,1,1
 access_dss_auto_validation_wizard_system,dss.auto_validation.wizard system,model_dss_auto_validation_wizard,base.group_system,1,1,1,1
 access_dss_request_chef_magasin,dss.request chef magasin,model_dss_request,group_dss_chef_magasin,1,1,0,0
-access_dss_request_line_chef_magasin,dss.request.line chef magasin,model_dss_request_line,group_dss_chef_magasin,1,0,0,0
+access_dss_request_line_chef_magasin,dss.request.line chef magasin,model_dss_request_line,group_dss_chef_magasin,1,1,0,0
 access_dss_delegation_admin,dss.delegation admin,model_dss_delegation,base.group_system,1,1,1,1
 access_dss_delegation_chef,dss.delegation chef,model_dss_delegation,group_dss_chef,1,1,1,0
 access_dss_delegation_chef_magasin,dss.delegation chef magasin,model_dss_delegation,group_dss_chef_magasin,1,1,1,0

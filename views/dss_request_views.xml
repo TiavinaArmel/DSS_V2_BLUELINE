@@ -70,6 +70,21 @@
                     <button name="action_open_modifier_qte_sortie" type="object"
                         string="Modifier Qte" groups="dss_v2.group_dss_magasin"
                         attrs="{'invisible': [('state', '!=', 'valide_magasin')]}" />
+                    <!-- AM-03 : la fiche est en edit="0", donc les etiquettes
+                         « N° de série » ne sont pas modifiables directement.
+                         Ce bouton ouvre l'assistant qui fait le changement,
+                         sur le modele de « Modifier Qte ». -->
+                    <button name="action_open_modifier_series" type="object"
+                        string="Modifier N° série" groups="dss_v2.group_dss_magasin"
+                        attrs="{'invisible': ['|', ('state', '!=', 'valide_magasin'),
+                                               ('type_intervention', '=', 'retour_materiel')]}" />
+                    <!-- Demandeur, brouillon : même assistant, mêmes règles
+                         serveur. Le bouton n'apparaît que si une ligne suit un
+                         article par numéro. -->
+                    <button name="action_open_modifier_series" type="object"
+                        string="Sélectionner les numéros de série"
+                        groups="dss_v2.group_dss_demandeur"
+                        attrs="{'invisible': [('peut_choisir_series', '=', False)]}" />
 
                     <!-- NOUVEAU CIRCUIT BASCULEMENT : chaque bouton reprend
                          côté serveur le contrôle du type, de l'état et du groupe. -->
@@ -212,6 +227,7 @@
                             <field name="is_current_user_chef" invisible="1" />
                             <field name="current_user_titulaire_absent" invisible="1" />
                             <field name="can_auto_valider_chef" invisible="1" />
+                            <field name="peut_choisir_series" invisible="1" />
                             <field name="partner_id"
                                 attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <field name="lieu_intervention"
@@ -280,11 +296,28 @@
                                 <field name="template_id" string="Template"
                                     options="{'no_create': True, 'no_open': True}" />
                             </group>
+                            <!-- AM-03 : a Validation Stock, le magasinier peut
+                                 modifier uniquement les numeros de serie. Les
+                                 autres champs sont verrouilles ici et le
+                                 serveur refuse toute autre ecriture. -->
+                            <div attrs="{'invisible': [('state', '!=', 'valide_magasin')]}"
+                                style="background-color:#fdf6e3;border:1px solid #e0c060;
+                                        color:#5b4a15;padding:8px 12px;border-radius:4px;
+                                        margin-bottom:10px;">
+                                À cette étape, seuls les <b>numéros de série</b> sont modifiables.
+                                Le nombre de numéros doit être égal à la quantité à sortir :
+                                ajustez-les si vous avez changé la quantité avec « Modifier Qte ».
+                                Aucun article ne peut être ajouté ni supprimé. </div>
                             <field name="line_ids"
-                                attrs="{'readonly': [('state', '!=', 'brouillon')]}">
+                                attrs="{'readonly': [('state', 'not in', ['brouillon', 'valide_magasin'])]}">
                                 <tree editable="bottom" delete="true"
                                     decoration-danger="manque_enreg > 0 and not stock_fige"
                                     decoration-warning="dss_doublon">
+                                    <!-- Pas d'attrs par colonne ici : Odoo 10
+                                         ne sait pas evaluer « parent.state »
+                                         dans un attrs de ligne. Le verrou
+                                         global est porte par line_ids ; le
+                                         reste est refuse par le serveur. -->
                                     <field name="product_id"
                                         context="{'dss_location_id': parent.location_id}" />
                                     <field name="tracking" invisible="1" />
@@ -312,6 +345,9 @@
                                         attrs="{'readonly': ['|',
                                             ('qty_demandee_readonly', '=', True),
                                             ('is_retour_materiel', '=', True)]}" />
+                                    <!-- La quantite a sortir ne se corrige qu'avec
+                                         l'assistant « Modifier Qte » a Validation
+                                         Stock : la colonne y reste en lecture seule. -->
                                     <field name="qty_sortie" string="Qté sortie"
                                         attrs="{'readonly': [('is_retour_materiel', '=', True)]}" />
                                     <field name="qty_installee" string="Qté installée"

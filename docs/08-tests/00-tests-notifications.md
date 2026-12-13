@@ -77,7 +77,7 @@ Le fichier [`tests/test_dss_security.py`](../../tests/test_dss_security.py) vér
 | Test | Contrôle vérifié |
 |---|---|
 | `test_negative_quantity_is_refused_on_create` | Une quantité négative est refusée dès la création de la ligne (contrainte `@api.constrains`). |
-| `test_negative_quantity_is_refused_on_write` | Une quantité négative est refusée lors d'une modification, et l'écriture est annulée. |
+| `test_negative_quantity_is_refused_on_write` | Une quantité négative est refusée lors d'une modification. Odoo 10 écrit la valeur avant de lancer la contrainte : le test encadre l'écriture d'un point de sauvegarde et vérifie qu'après ce retour en arrière la ligne garde sa valeur d'origine. |
 | `test_zero_quantity_is_accepted_to_allow_empty_line` | Le zéro reste autorisé : on peut ajouter une ligne vide puis la remplir. |
 | `test_submission_requires_positive_demanded_quantity` | Une ligne à quantité demandée nulle bloque la soumission. |
 | `test_submission_requires_positive_return_for_return_material` | Un retour de matériel exige une quantité retournée strictement positive. |

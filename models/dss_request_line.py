@@ -15,6 +15,7 @@ from odoo.exceptions import AccessError, ValidationError
 # Indispensable ici, car comparer des flottants avec < 0 peut refuser -0.001
 # à cause des arrondis internes de Python.
 from odoo.tools.float_utils import float_compare, float_is_zero
+from odoo.tools import html_escape
 
 
 class DssRequestLine(
@@ -329,6 +330,15 @@ class DssRequestLine(
             return self.env["stock.production.lot"]
         return self.request_id._dss_lots_disponibles(self.product_id)
 
+    def _dss_lots_selectionnables(self):
+        """Numéros proposés : les libres, plus ceux déjà portés par la ligne.
+
+        Un numéro déjà coché sur cette ligne reste donc sélectionnable, même
+        s'il n'est plus listé comme libre (AM-03).
+        """
+        self.ensure_one()
+        return self._dss_lots_disponibles() | self.lot_ids
+
     @api.onchange("product_id")
     def _onchange_product_id_lot_ids(self):
         """Vide les numéros incompatibles et renvoie le domaine disponible."""
@@ -342,7 +352,7 @@ class DssRequestLine(
         ):
             if not self.lot_ids:
                 self.qty_demandee = 1.0
-        lots = self._dss_lots_disponibles()
+        lots = self._dss_lots_selectionnables()
         self.lot_ids = self.lot_ids & lots
         return {"domain": {"lot_ids": [("id", "in", lots.ids)]}}
 
@@ -360,7 +370,7 @@ class DssRequestLine(
             ):
                 line.qty_demandee = len(line.lot_ids)
             if line.product_id and line.product_id.tracking == "serial":
-                lots = line._dss_lots_disponibles()
+                lots = line._dss_lots_selectionnables()
                 return {"domain": {"lot_ids": [("id", "in", lots.ids)]}}
 
     # ------------------------------------------------------------------
@@ -377,6 +387,137 @@ class DssRequestLine(
         "qty_retour",
         "motif_ecart",
     )
+
+    # Etat ou le magasinier valide la sortie : seuls les numeros y changent.
+    _DSS_STATE_SERIES_EDITABLE = "valide_magasin"
+
+    def _dss_peut_modifier_series(self):
+        """Vrai pour le Magasin, le Chef Magasin et le superutilisateur."""
+        return bool(
+            self.env.uid == SUPERUSER_ID
+            or self.env.user.has_group("dss_v2.group_dss_magasin")
+            or self.env.user.has_group("dss_v2.group_dss_chef_magasin")
+        )
+
+    def _dss_valeur_inchangee(self, champ, valeur):
+        """Vrai si la valeur transmise est identique a la valeur actuelle."""
+        actuel = self[champ]
+        if hasattr(actuel, "_ids"):
+            # Champ relationnel : la valeur recue est un identifiant.
+            if isinstance(valeur, (list, tuple)):
+                return False
+            return actuel.id == valeur
+        if isinstance(valeur, (list, tuple)):
+            return False
+        return actuel == valeur
+
+    def _check_series_and_state_write(self, vals):
+        """Controle serveur : a Validation Stock, seuls les numeros changent.
+
+        Les attrs de la vue ne protegent rien : un appel RPC, un import ou un
+        script ecrirait directement la ligne. Ce controle refuse donc :
+          - toute modification autre que lot_ids a l'etape Validation Stock ;
+          - toute modification de lot_ids par un utilisateur hors Magasin /
+            Chef Magasin, ainsi que hors brouillon et Validation Stock.
+        Les actions du circuit (assistant Modifier Qte, plafonnement, retour)
+        ecrivent avec le contexte dss_workflow_write et passent sans controle :
+        elles ont deja verifie leur acteur et leur etape.
+        """
+        if self.env.uid == SUPERUSER_ID:
+            return
+        if self.env.context.get("dss_workflow_write"):
+            return
+        # ------------------------------------------------------------------
+        # CHEF MAGASIN : PORTEE MINIMALE
+        # L'ACL Odoo 10 est par MODELE, jamais par champ : autoriser l'ecriture
+        # sur les lignes pour changer lot_ids donne aussi, au niveau ACL,
+        # product_id, observation ou les quantites. Ce controle ramene donc le
+        # droit reel du Chef Magasin a son strict minimum : les numeros de
+        # serie, a Validation Stock, et rien d'autre, dans aucun autre etat.
+        # A Validation Stock, la boucle ci-dessous applique deja la regle
+        # commune (lot_ids seuls, message « Modifier Qte ») : on la laisse
+        # parler pour garder le meme message a tous les acteurs.
+        # Un utilisateur cumulant Chef Magasin et Magasin garde les droits du
+        # Magasin : son role de preparation de sortie ne doit pas regresser.
+        # ------------------------------------------------------------------
+        if self.env.user.has_group(
+            "dss_v2.group_dss_chef_magasin"
+        ) and not self.env.user.has_group("dss_v2.group_dss_magasin"):
+            for line in self:
+                request = line.request_id
+                if not request:
+                    continue
+                if request.state == self._DSS_STATE_SERIES_EDITABLE:
+                    continue
+                raise AccessError(
+                    u"Un utilisateur du groupe DSS / Chef Magasin ne peut "
+                    u"modifier une ligne que pour ses numéros de série, et "
+                    u"uniquement à l'étape Validation Stock. Article %s "
+                    u"(DSS %s) : aucune modification n'est possible dans "
+                    u"l'état actuel."
+                    % (
+                        line.product_id.name or u"sans article",
+                        request.name or u"sans référence",
+                    )
+                )
+        for line in self:
+            request = line.request_id
+            if not request or request.state == "brouillon":
+                continue
+            if request.state == self._DSS_STATE_SERIES_EDITABLE:
+                if "lot_ids" in vals and not line._dss_peut_modifier_series():
+                    raise AccessError(
+                        u"Seul un utilisateur du groupe DSS / Magasin ou "
+                        u"DSS / Chef Magasin peut modifier les numéros de "
+                        u"série à l'étape Validation Stock."
+                    )
+                autres = [
+                    champ
+                    for champ in vals
+                    if champ != "lot_ids"
+                    and not line._dss_valeur_inchangee(champ, vals[champ])
+                ]
+                if autres:
+                    raise AccessError(
+                        u"Article %s : à l'étape Validation Stock, seuls les "
+                        u"numéros de série sont modifiables sur une ligne. "
+                        u"Pour la quantité à sortir, utilisez le bouton "
+                        u"« Modifier Qte ». Aucun article ne peut être ajouté "
+                        u"ni supprimé à cette étape."
+                        % (line.product_id.name or u"sans article")
+                    )
+                continue
+            if "lot_ids" in vals:
+                raise AccessError(
+                    u"Les numéros de série ne sont modifiables qu'en brouillon "
+                    u"ou à l'étape Validation Stock."
+                )
+
+    def _dss_tracer_changement_series(self, anciens, nouveaux):
+        """Poste dans l'historique les numeros remplaces par le magasinier."""
+        self.ensure_one()
+        request = self.request_id
+        if not request:
+            return
+
+        def noms(lots):
+            liste = [lot.name or u"" for lot in lots]
+            return u", ".join(sorted(liste)) or u"aucun"
+
+        request.message_post(
+            body=(
+                u"<b>%s</b> a modifié les numéros de série à la validation "
+                u"Magasin.<br/>Article %s : anciens numéros : %s ; "
+                u"nouveaux numéros : %s."
+                % (
+                    html_escape(self.env.user.name or u""),
+                    html_escape(self.product_id.name or u"sans article"),
+                    html_escape(noms(anciens)),
+                    html_escape(noms(nouveaux)),
+                )
+            ),
+            subtype="mail.mt_note",
+        )
 
     def _dss_write_workflow(self, vals):
         """Écrit une quantité depuis une action interne du circuit.
@@ -442,6 +583,10 @@ class DssRequestLine(
     def create(self, vals):
         """Marque et protège les articles ajoutés pendant le retour."""
         vals = dict(vals)
+        # Le drapeau « ligne supplementaire du retour » appartient au workflow :
+        # un appel RPC ne doit pas pouvoir le poser a la creation. Seule la
+        # branche Basculement ci-dessous le remet, pour la saisie du retour.
+        vals.pop("is_retour_complement", None)
         request = self.env["dss.request"].browse(vals.get("request_id"))
         if (
             request
@@ -469,6 +614,22 @@ class DssRequestLine(
             vals["qty_sortie"] = 0.0
             vals["qty_installee"] = 0.0
             vals["motif_ecart"] = False
+        # Aucun article ne s'ajoute a une demande sortie du brouillon : le
+        # seul cas prevu est la ligne supplementaire du retour Basculement.
+        if (
+            request
+            and request.state != "brouillon"
+            and not (
+                request.type_intervention == "basculement"
+                and request.state == "saisie_retour"
+            )
+            and self.env.uid != SUPERUSER_ID
+            and not self.env.context.get("dss_workflow_write")
+        ):
+            raise AccessError(
+                u"Aucun article ne peut être ajouté à une demande sortie du "
+                u"brouillon (DSS %s)." % (request.name or u"sans référence")
+            )
         line = super(DssRequestLine, self).create(vals)
         # Le stock est controle APRES l'enregistrement, jamais pendant la
         # saisie : c'est ce qui arme manque_enreg, alerte_enreg et
@@ -488,6 +649,8 @@ class DssRequestLine(
             return super(DssRequestLine, self).write(vals)
         # Verrou des quantités après la sortie de stock (faille S1).
         self._check_locked_quantity_write(vals)
+        # AM-03 : a Validation Stock, seuls les numeros de serie changent.
+        self._check_series_and_state_write(vals)
         for line in self:
             request = line.request_id
             if (
@@ -524,7 +687,24 @@ class DssRequestLine(
                     "L'article reste modifiable uniquement sur une nouvelle "
                     "ligne supplémentaire."
                 )
+        # AM-03 : memorise les numeros avant l'ecriture pour tracer un
+        # eventuel changement fait a la validation Magasin.
+        series_avant = {}
+        if "lot_ids" in vals:
+            for line in self:
+                request = line.request_id
+                if (
+                    request
+                    and request.state == self._DSS_STATE_SERIES_EDITABLE
+                    and request.type_intervention != "retour_materiel"
+                ):
+                    series_avant[line.id] = line.lot_ids
         result = super(DssRequestLine, self).write(vals)
+        for line in self:
+            anciens = series_avant.get(line.id)
+            if anciens is None or set(anciens.ids) == set(line.lot_ids.ids):
+                continue
+            line._dss_tracer_changement_series(anciens, line.lot_ids)
         # Quantites enregistrees : le stock est recontrole maintenant, donc
         # l'alerte et la ligne rouge n'apparaissent qu'apres la sauvegarde.
         self.mapped("request_id")._rafraichir_alerte_stock()
@@ -603,13 +783,18 @@ class DssRequestLine(
                 if float_compare(value, 0.0, precision_digits=2) < 0:
                     # _fields[...].string renvoie le libellé du champ
                     # (« Qte Demandee », etc.) : le message reste lisible.
+                    # Message en u"" : sans le préfixe, Python 2 décode la
+                    # chaîne en ASCII et les accents lèvent UnicodeDecodeError.
+                    # Odoo remplaçait alors le refus par un message illisible.
                     raise ValidationError(
-                        "La quantité « %s » ne peut pas être négative "
-                        "pour l'article %s (valeur saisie : %s)."
+                        u"La quantité « %s » ne peut pas être négative "
+                        u"pour l'article %s (valeur saisie : %s)."
                         % (
                             line._fields[field_name].string,
-                            line.product_id.name or "sans article",
-                            value,
+                            line.product_id.name or u"sans article",
+                            line.env["dss.request"]._dss_format_quantite(
+                                value
+                            ),
                         )
                     )
 

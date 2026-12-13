@@ -45,6 +45,7 @@
 
         # Vues des assistants (wizards)
         "views/dss_qty_sortie_wizard_views.xml",     # quantité à sortir
+        "views/dss_serie_wizard_views.xml",          # numéros de série (AM-03)
         "views/dss_rejet_wizard_views.xml",          # rejet de la DSS
         "views/dss_cloture_wizard_views.xml",        # clôture de la DSS
         "views/dss_validation_wizard_views.xml",     # validation de la DSS
@@ -93,5 +94,7 @@
         "tests/test_dss_double_validation.py",
         "tests/test_dss_stock_alert.py",
         "tests/test_dss_serial_multi.py",
+        "tests/test_dss_am03_series_valide_magasin.py",
+        "tests/test_dss_serial_scenarios.py",
     ],
 }

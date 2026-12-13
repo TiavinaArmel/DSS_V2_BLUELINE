@@ -19,9 +19,12 @@ class DssRequestWorkflow(models.Model):
                 if float_compare(
                     line.qty_retour, 0.0, precision_digits=2
                 ) < 0:
+                    # u"" obligatoire : les accents d'une chaîne Python 2
+                    # non Unicode cassent le message du refus.
                     raise ValidationError(
-                        "La quantité retournée ne peut pas être négative "
-                        "pour l'article %s." % line.product_id.name
+                        u"La quantité retournée ne peut pas être négative "
+                        u"pour l'article %s."
+                        % (line.product_id.name or u"sans article")
                     )
                 values = {
                     "qty_demandee": 0.0,
@@ -30,7 +33,7 @@ class DssRequestWorkflow(models.Model):
                 }
                 if clear_motifs:
                     values["motif_ecart"] = False
-                line.write(values)
+                line._dss_write_workflow(values)
             if clear_motifs:
                 request.is_qty_modified = False
                 request.has_ecart = False
@@ -45,7 +48,7 @@ class DssRequestWorkflow(models.Model):
 
         if not self.is_qty_modified:
             for line in self.line_ids:
-                line.write({
+                line._dss_write_workflow({
                     "qty_sortie": line.qty_demandee,
                     "qty_retour": 0.0,
                 })
@@ -75,24 +78,31 @@ class DssRequestWorkflow(models.Model):
             # Le nom de l'article vient de la base : il est echappe avant
             # injection dans le HTML du chatter.
             nom_article = html_escape(line.product_id.name or "")
+            formateur = self.env["dss.request"]._dss_format_quantite
             if self.type_intervention == "retour_materiel":
-                parties.append(u"Qté retour %s" % line.qty_retour)
+                parties.append(u"Qté retour %s" % formateur(line.qty_retour))
                 lignes_detail.append(
                     u"%s : %s" % (nom_article, u", ".join(parties))
                 )
                 continue
             # append() ajoute le texte à la fin de la liste sans remplacer les valeurs existantes.
             if line.qty_demandee:
-                parties.append(u"Qté demandée %s" % line.qty_demandee)
+                parties.append(
+                    u"Qté demandée %s" % formateur(line.qty_demandee)
+                )
             if line.qty_sortie:
-                parties.append(u"Qté sortie %s" % line.qty_sortie)
+                parties.append(u"Qté sortie %s" % formateur(line.qty_sortie))
             if line.qty_installee:
-                parties.append(u"Qté installée %s" % line.qty_installee)
+                parties.append(
+                    u"Qté installée %s" % formateur(line.qty_installee)
+                )
             if line.qty_retour:
-                parties.append(u"Qté retour %s" % line.qty_retour)
+                parties.append(u"Qté retour %s" % formateur(line.qty_retour))
             if not parties:
                 # Si aucune quantité n'est renseignée, conserve malgré tout la quantité demandée dans le résumé.
-                parties.append(u"Qté demandée %s" % line.qty_demandee)
+                parties.append(
+                    u"Qté demandée %s" % formateur(line.qty_demandee)
+                )
             lignes_detail.append(
                 u"%s : %s" % (nom_article, u", ".join(parties))
             )
@@ -131,7 +141,7 @@ class DssRequestWorkflow(models.Model):
                     % (
                         line.product_id.name or u"sans article",
                         line._fields[field_name].string,
-                        value,
+                        self.env["dss.request"]._dss_format_quantite(value),
                     )
                 )
 
@@ -362,7 +372,7 @@ class DssRequestWorkflow(models.Model):
             # écarts. L'état est encore valide_magasin : la protection des
             # lignes propres aux états de retour ne bloque pas cette écriture.
             if rec.type_intervention == "basculement":
-                rec.line_ids.write({"qty_retour": 0.0})
+                rec.line_ids._dss_write_workflow({"qty_retour": 0.0})
 
             # Prépare les quantités et calcule l'écart avant le mouvement.
             rec._prepare_quantities_before_stock_validation()
@@ -1090,6 +1100,80 @@ class DssRequestWorkflow(models.Model):
             "type": "ir.actions.act_window",
             "name": "Modifier Qte",
             "res_model": "dss.qty.sortie.wizard",
+            "view_mode": "form",
+            "target": "new",
+            "context": {"default_request_id": self.id},
+        }
+
+    @api.multi
+    def action_open_modifier_series(self):
+        """Ouvre l'assistant des numéros de série (demandeur ou Magasin).
+
+        Le demandeur choisit ses numéros en brouillon ; le Magasin ajuste
+        les numéros à l'étape Validation Stock, comme avant. Le rôle, l'étape
+        et les quantités sont revérifiés ici, puis dans action_valider() de
+        l'assistant, puis par _check_series_and_state_write() à l'écriture.
+        """
+        self.ensure_one()
+        user = self.env.user
+        est_magasin = user.has_group("dss_v2.group_dss_magasin")
+        est_demandeur = (
+            self.demandeur_id == user or self.create_uid == user
+        )
+        if self.env.uid != SUPERUSER_ID:
+            if est_magasin and self.state == "valide_magasin":
+                pass
+            elif est_demandeur and self.state == "brouillon":
+                pass
+            elif est_magasin or est_demandeur:
+                raise ValidationError(
+                    u"Les numéros de série ne se choisissent qu'en brouillon "
+                    u"(demandeur) ou à l'étape Validation Stock (Magasin)."
+                )
+            else:
+                raise AccessError(
+                    u"Seul le demandeur de la DSS en brouillon ou le groupe "
+                    u"DSS / Magasin peut choisir les numéros de série."
+                )
+        if self.type_intervention == "retour_materiel":
+            raise ValidationError(
+                u"Un retour de matériel ne porte aucun numéro de série "
+                u"(DSS %s)." % (self.name or u"sans référence")
+            )
+        lignes = self._dss_lignes_series_sortie()
+        if not lignes:
+            raise ValidationError(
+                u"Aucun article suivi par numéro de série n'est à "
+                u"sélectionner sur la DSS %s."
+                % (self.name or u"sans référence")
+            )
+        for ligne in lignes:
+            # Même quantité que l'assistant : sortie corrigée si elle existe,
+            # sinon quantité demandée.
+            if self.state == "brouillon" or not self.is_qty_modified:
+                quantite = ligne.qty_demandee
+            else:
+                quantite = ligne.qty_sortie
+            if (
+                float_compare(quantite, 0.0, precision_digits=2) <= 0
+                or float_compare(
+                    quantite - int(quantite), 0.0, precision_digits=6
+                ) != 0
+            ):
+                raise ValidationError(
+                    u"Article %s : la quantité doit être un entier positif "
+                    u"pour choisir les numéros de série (valeur : %s, DSS "
+                    u"%s)."
+                    % (
+                        ligne.product_id.name or u"sans article",
+                        self._dss_format_quantite(quantite),
+                        self.name or u"sans référence",
+                    )
+                )
+        return {
+            "type": "ir.actions.act_window",
+            "name": u"Numéros de série",
+            "res_model": "dss.serie.wizard",
             "view_mode": "form",
             "target": "new",
             "context": {"default_request_id": self.id},
