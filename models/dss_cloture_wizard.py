@@ -178,7 +178,7 @@ class DssClotureWizard(models.TransientModel):
                 )
                 if line.mode_saisie not in ('installee', 'retour'):
                     raise ValidationError(
-                        "Choisissez la quantité à saisir pour l'article %s."
+                        u"Choisissez la quantité à saisir pour l'article %s."
                         % line.product_id.name
                     )
                 if (
@@ -190,9 +190,14 @@ class DssClotureWizard(models.TransientModel):
                     ) > 0
                 ):
                     raise ValidationError(
-                        "La quantité saisie pour l'article %s doit être comprise "
-                        "entre 0 et la quantité sortie (%s)."
-                        % (line.product_id.name, qty_sortie)
+                        u"La quantité saisie pour l'article %s doit être comprise "
+                        u"entre 0 et la quantité sortie (%s)."
+                        % (
+                            line.product_id.name,
+                            self.env["dss.request"]._dss_format_quantite(
+                                qty_sortie
+                            ),
+                        )
                     )
 
                 if float_compare(

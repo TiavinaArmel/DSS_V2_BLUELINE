@@ -147,8 +147,8 @@ class TestDssClosure(common.TransactionCase):
         self.assertEqual(request.state, "cloture")
         self.assertTrue(
             any(
-                "clôture exceptionnelle" in (message.body or "")
-                and "Demandeur indisponible" in (message.body or "")
+                u"clôture exceptionnelle" in (message.body or "")
+                and u"Demandeur indisponible" in (message.body or "")
                 for message in request.message_ids
             )
         )
@@ -202,8 +202,8 @@ class TestDssClosure(common.TransactionCase):
         self.assertEqual(picking.move_lines.product_uom_qty, 3.0)
         self.assertTrue(
             any(
-                "Retours à l’emplacement d’origine" in (message.body or "")
-                and "Une quantité 3.0 de l’article %s" % line.product_id.name
+                u"Retours à l’emplacement d’origine" in (message.body or "")
+                and u"Une quantité 3.0 de l’article %s" % line.product_id.name
                 in (message.body or "")
                 and request.location_id.name in (message.body or "")
                 for message in request.message_ids
@@ -214,7 +214,7 @@ class TestDssClosure(common.TransactionCase):
             ("event_key", "=", "closure"),
         ], limit=1)
         self.assertTrue(notification)
-        self.assertIn("Une quantité 3.0", notification.mail_id.body_html)
+        self.assertIn(u"Une quantité 3.0", notification.mail_id.body_html)
         self.assertIn(request.location_id.name, notification.mail_id.body_html)
 
     def test_sortie_closure_can_use_return_as_the_input(self):
@@ -340,7 +340,7 @@ class TestDssClosure(common.TransactionCase):
             limit=1,
         )
 
-        self.assertIn("Clôture exceptionnelle", log.mail_id.body_html)
+        self.assertIn(u"Clôture exceptionnelle", log.mail_id.body_html)
         self.assertIn("Chef de test", log.mail_id.body_html)
         self.assertIn("Motif de test", log.mail_id.body_html)
 
