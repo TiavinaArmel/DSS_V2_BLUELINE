@@ -181,7 +181,9 @@ class DssQtySortieWizard(models.TransientModel):
                         % line.product_id.name
                     )
                 if retour_modifie:
-                    request_line.write({
+                    request_line.with_context(
+                        dss_workflow_write=True
+                    ).write({
                         "qty_demandee": 0.0,
                         "qty_sortie": 0.0,
                         "qty_installee": 0.0,
@@ -279,7 +281,9 @@ class DssQtySortieWizard(models.TransientModel):
             # il ne décrit qu'un écart réellement constaté.
             if ligne_modifiee:
                 valeurs["motif_ecart"] = line.motif_ecart
-            request_line.write(valeurs)
+            # Contexte du workflow : a Validation Stock, la ligne n'accepte
+            # que les numeros de serie hors circuit (AM-03).
+            request_line.with_context(dss_workflow_write=True).write(valeurs)
             # Si des changements ont été détectés
             if parties:  # parties n'est pas vide → il y a des changements
                 details = (
@@ -371,6 +375,19 @@ class DssQtySortieWizardLine(models.TransientModel):
     qty_sortie_initiale = fields.Float(string="Qte Sortie initiale")
     qty_retour_initiale = fields.Float(string="Qte Retour initiale")
     motif_ecart_initial = fields.Text(string="Motif initial")
+    # Aide AM-03 : nombre de numeros deja coches sur la ligne DSS. Le
+    # magasinier voit combien de numeros ajuster s'il change la quantite a
+    # sortir, sans quitter l'assistant.
+    serie_count = fields.Integer(
+        string=u"N° de série sélectionnés",
+        compute="_compute_serie_count",
+        readonly=True,
+    )
+
+    @api.depends("request_line_id.lot_ids")
+    def _compute_serie_count(self):
+        for line in self:
+            line.serie_count = len(line.request_line_id.lot_ids)
     is_sortie_only = fields.Boolean(
         related="request_line_id.is_sortie_only",
         readonly=True,

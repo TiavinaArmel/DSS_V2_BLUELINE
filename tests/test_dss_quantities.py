@@ -452,10 +452,22 @@ class TestDssQuantities(common.TransactionCase):
         """Une quantité négative est refusée lors d'une modification."""
         request, line = self._request_with_line()
 
-        with self.assertRaises(ValidationError):
-            line.write({"qty_sortie": -2.0})
+        # Odoo 10 enregistre la valeur AVANT de lancer la contrainte : dans la
+        # transaction courante, la ligne porte donc déjà -2. En production, la
+        # couche RPC annule toute la transaction quand l'exception remonte.
+        # Le point de sauvegarde reproduit ce retour en arrière.
+        with self.assertRaises(ValidationError) as catcher:
+            with self.env.cr.savepoint():
+                line.write({"qty_sortie": -2.0})
 
-        # La valeur enregistrée n'a pas changé : l'écriture a été annulée.
+        # Le message est lisible et nomme la quantité fautive.
+        message = u"%s" % (catcher.exception.args[0],)
+        self.assertIn(u"ne peut pas être négative", message)
+        self.assertIn(u"Qte Sortie", message)
+        self.assertIn(u"-2", message)
+        self.assertNotIn(u"-2.0", message)
+
+        # Après le retour en arrière, la valeur enregistrée est inchangée.
         line.invalidate_cache()
         self.assertEqual(line.qty_sortie, 0.0)
 

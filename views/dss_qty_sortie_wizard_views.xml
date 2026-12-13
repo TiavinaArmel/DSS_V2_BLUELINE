@@ -14,6 +14,10 @@
                         <!-- Article et quantité demandée sont en lecture seule ; les quantités de stock sont ajustables. -->
                         <field name="product_id" readonly="1"/>
                         <field name="qty_demandee" readonly="1"/>
+                        <!-- Aide AM-03 : nombre de numeros deja coches sur la
+                             ligne DSS. Le magasinier sait combien de numeros
+                             ajuster s'il change la quantite a sortir. -->
+                        <field name="serie_count" readonly="1"/>
                         <field name="is_sortie_only" invisible="1"/>
                         <field name="is_retour_materiel" invisible="1"/>
                         <field name="request_type_intervention" invisible="1"/>
