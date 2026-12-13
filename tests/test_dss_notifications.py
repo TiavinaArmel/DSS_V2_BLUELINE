@@ -294,8 +294,8 @@ class TestDssNotifications(common.TransactionCase):
         self.assertIn(requester_email, recipients)
         self.assertIn(chef_email, recipients)
         self.assertIn(
-            "Votre demande a été validée par le magasin. "
-            "Vous pouvez maintenant la consulter et la clôturer.",
+            u"Votre demande a été validée par le magasin. "
+            u"Vous pouvez maintenant la consulter et la clôturer.",
             body,
         )
         self.assertIn(request.demandeur_id.name, body)
@@ -430,7 +430,7 @@ class TestDssNotifications(common.TransactionCase):
         self.assertIn(chef_email, recipients)
         self.assertIn(magasin_email, recipients)
         self.assertIn(
-            "La demande a été officiellement clôturée par le demandeur.",
+            u"La demande a été officiellement clôturée par le demandeur.",
             body,
         )
         self.assertIn(request.demandeur_id.name, body)
@@ -457,10 +457,10 @@ class TestDssNotifications(common.TransactionCase):
         )
         body = " ".join(log.mail_id.body_html.split())
         self.assertIn(
-            "La demande a été clôturée exceptionnellement par le Chef DSS.",
+            u"La demande a été clôturée exceptionnellement par le Chef DSS.",
             body,
         )
-        self.assertIn("Motif de la clôture exceptionnelle", body)
+        self.assertIn(u"Motif de la clôture exceptionnelle", body)
         self.assertIn("Le demandeur est absent", body)
 
     def test_return_to_requester_email_contains_rejection_motif(self):
@@ -512,8 +512,8 @@ class TestDssNotifications(common.TransactionCase):
             [("request_id", "=", request.id), ("event_key", "=", "stock_approval")],
             limit=1,
         )
-        self.assertIn("Le stock a été mis à jour", log.mail_id.body_html)
-        self.assertIn("clôturer votre demande", log.mail_id.body_html)
+        self.assertIn(u"Le stock a été mis à jour", log.mail_id.body_html)
+        self.assertIn(u"clôturer votre demande", log.mail_id.body_html)
 
     def test_closure_email_confirms_request_is_closed(self):
         """Le mail de clôture confirme la fin du workflow DSS."""
@@ -528,7 +528,7 @@ class TestDssNotifications(common.TransactionCase):
             limit=1,
         )
         self.assertIn(
-            "La demande de sortie de stock est maintenant clôturée",
+            u"La demande de sortie de stock est maintenant clôturée",
             log.mail_id.body_html,
         )
 
@@ -555,8 +555,8 @@ class TestDssNotifications(common.TransactionCase):
             ("event_key", "=", "stock_approval"),
         ], limit=1)
         self.assertTrue(log)
-        self.assertIn("Stock indisponible", log.mail_id.body_html)
-        self.assertIn("Article câble accentué", log.mail_id.body_html)
+        self.assertIn(u"Stock indisponible", log.mail_id.body_html)
+        self.assertIn(u"Article câble accentué", log.mail_id.body_html)
         self.assertIn("<ul", log.mail_id.body_html)
         self.assertIn("<li", log.mail_id.body_html)
 
