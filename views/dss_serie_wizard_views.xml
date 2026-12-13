@@ -12,10 +12,11 @@
                 <field name="request_id" invisible="1"/>
                 <div class="alert alert-info" style="margin-bottom:8px;">
                     Tapez le début d'un numéro pour réduire la liste.
-                    « Rechercher plus… » ouvre une fenêtre de recherche sur
-                    les autres numéros. Un numéro retenu par une autre DSS
-                    envoyée n'est pas proposé ; la dernière colonne indique
-                    lesquels et par quelle DSS.
+                    « Rechercher plus… » ouvre une fenêtre de recherche limitée
+                    aux numéros de série de l'article de la ligne. Un numéro
+                    retenu par une autre DSS envoyée ou absent de l'emplacement
+                    n'est pas accepté : la validation le refuse et la dernière
+                    colonne indique les numéros retenus et par quelle DSS.
                 </div>
                 <field name="line_ids">
                     <!-- create="0" : aucune ligne ne s'ajoute dans
@@ -25,10 +26,14 @@
                         <field name="qty_cible" readonly="1"/>
                         <field name="serie_compteur" readonly="1"/>
                         <field name="serie_etat" readonly="1"/>
-                        <!-- Domaine limité aux numéros proposés pour cette
-                             ligne ; le serveur revalide à la confirmation. -->
+                        <!-- La fenêtre « Rechercher plus… » est limitée à
+                             l'article de la ligne (product_id est affiché,
+                             donc présent dans le contexte d'évaluation).
+                             Le serveur revalide la liste proposée à la
+                             confirmation : un numéro retenu par une autre DSS
+                             ou absent de l'emplacement est refusé. -->
                         <field name="lot_ids" widget="many2many_tags"
-                            domain="[('id', 'in', lot_proposes)]"/>
+                            domain="[('product_id', '=', product_id)]"/>
                         <field name="lot_proposes" invisible="1"/>
                         <field name="serie_retenus_info" readonly="1"/>
                     </tree>
