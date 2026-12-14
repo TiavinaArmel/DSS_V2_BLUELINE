@@ -259,44 +259,33 @@ class DssSerieWizard(models.TransientModel):
             lambda item: item.request_line_id == request_line
         )[:1]
 
-    def _dss_commands_lignes(self):
-        """Remplacement complet de line_ids, mémoire comprise.
-
-        Les lignes mémoires sont recréées avec leur lot_ids : la sélection
-        d'une ligne quittée n'est donc jamais perdue.
-        """
-        commands = [(5, 0, 0)]
-        for line in self.line_ids:
-            commands.append((0, 0, {
-                "request_line_id": line.request_line_id.id,
-                "product_id": line.product_id.id,
-                "qty_cible": line.qty_cible,
-                "lot_ids": [(6, 0, line.lot_ids.ids)],
-                "lot_proposes": [(6, 0, line.lot_proposes.ids)],
-            }))
-        return commands
-
     @api.onchange("line_a_traiter_id")
     def _onchange_line_a_traiter(self):
         """Mémorise la ligne quittée et recharge les candidats de la nouvelle.
 
-        Cette fois le champ déclencheur n'est pas un *2many : le serveur
-        renvoie donc bien candidat_ids et line_ids, que le client remplace
-        entièrement. Aucune case n'est perdue en changeant de ligne.
+        La sélection affichée est écrite dans la ligne mémoire de l'assistant
+        par une commande (1, id, ...) sur l'enregistrement existant : pas de
+        recréation, donc pas d'identifiants virtuels envoyés au serveur et
+        pas de plantage de lecture. La mémoire survit aux changements de
+        ligne tant que les cases sont cochées/décochées côté navigateur.
         """
         valeurs = {}
         ancienne = self.line_affichee_id
-        # 1. La sélection affichée est écrite dans la ligne mémoire, mais
-        # seulement si les candidats affichés sont bien ceux de cette ligne.
-        affichee = self.candidat_ids[:1].request_line_id
-        if ancienne and affichee and affichee != ancienne:
-            ancienne = affichee
+        # 1. La sélection affichée est mémorisée dans la ligne quittée.
         if ancienne and self.candidat_ids:
             memoire = self._dss_memoire_ligne(ancienne)
             if memoire:
-                memoire.lot_ids = [(6, 0, self.candidat_ids.filtered(
-                    "selected").mapped("lot_id").ids)]
-                valeurs["line_ids"] = self._dss_commands_lignes()
+                selection = self.candidat_ids.filtered(
+                    "selected"
+                ).mapped("lot_id").ids
+                # Écriture directe : la mémoire persiste même si le
+                # navigateur n'applique pas la commande ci-dessous.
+                memoire.lot_ids = [(6, 0, selection)]
+                # Mise à jour en place (pas de recréation) : évite les
+                # identifiants virtuels côté navigateur.
+                valeurs["line_ids"] = [(1, memoire.id, {
+                    "lot_ids": [(6, 0, selection)],
+                })]
         self.line_affichee_id = self.line_a_traiter_id
         valeurs["line_affichee_id"] = self.line_a_traiter_id.id or False
         valeurs["candidats_modifies"] = False
@@ -442,15 +431,11 @@ class DssSerieWizard(models.TransientModel):
                     u"%s (DSS %s)" % (lot.name, retenus[lot.id])
                     for lot in retires.sorted(key=lambda item: item.name or u"")
                 ]
+                suffixe = u"" if len(retires) == 1 else u"s"
                 wizard.serie_retires_info = (
                     u"%s numéro%s retiré%s car retenu%s ailleurs : %s"
-                    % (
-                        len(retires),
-                        u"" if len(retires) == 1 else u"s",
-                        u"" if len(retires) == 1 else u"s",
-                        u"" if len(retires) == 1 else u"s",
-                        u", ".join(morceaux),
-                    )
+                    % (len(retires), suffixe, suffixe, suffixe,
+                       u", ".join(morceaux))
                 )
             else:
                 wizard.serie_retires_info = u""

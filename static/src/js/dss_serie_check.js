@@ -50,7 +50,13 @@ var DssSerieCheck = form_widgets.FieldBoolean.extend({
             journal('case', nouveau ? 'cochée' : 'décochée', etat.total,
                     '/', etat.cible);
             this.internal_set_value(nouveau);
-            this._dss_en_tete(etat);
+            // Mise à jour du compteur différée : Odoo peut re-rendre la
+            // ligne après l'onchange et effacer le texte écrit dans le DOM.
+            // La mise à jour synchrone du refus (ci-dessus) reste inchangée.
+            var self = this;
+            setTimeout(function () {
+                self._dss_en_tete(etat);
+            }, 0);
         },
     },
 
@@ -77,7 +83,7 @@ var DssSerieCheck = form_widgets.FieldBoolean.extend({
                 coche = ancien;
             } else {
                 var cache = dataset.get_cache(id);
-                coche = !!(cache.values && cache.values.selected);
+                coche = !!(cache && cache.values && cache.values.selected);
             }
             if (coche) { total += 1; }
         }

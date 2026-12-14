@@ -36,7 +36,8 @@
                     <field name="line_a_traiter_id"
                         domain="[('request_id', '=', request_id),
                                  ('product_id.tracking', '=', 'serial'),
-                                 ('is_retour_complement', '=', False)]"/>
+                                 ('is_retour_complement', '=', False),
+                                 ('is_retour_materiel', '=', False)]"/>
                 </group>
                 <field name="serie_absents_info" readonly="1"
                     attrs="{'invisible': [('serie_absents_info', '=', False)]}"/>

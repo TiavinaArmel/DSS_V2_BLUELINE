@@ -1170,11 +1170,15 @@ class DssRequestWorkflow(models.Model):
                         self.name or u"sans référence",
                     )
                 )
+        wizard = self.env["dss.serie.wizard"].with_context(
+            default_request_id=self.id
+        ).create({})
         return {
             "type": "ir.actions.act_window",
             "name": u"Numéros de série",
             "res_model": "dss.serie.wizard",
             "view_mode": "form",
+            "res_id": wizard.id,
             "target": "new",
             "context": {"default_request_id": self.id},
         }

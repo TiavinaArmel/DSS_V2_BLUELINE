@@ -524,6 +524,21 @@ class TestDssSerieWizardB1(common.TransactionCase):
             default_request_id=request.id
         ).create({})
 
+    def test_open_returns_precreated_wizard(self):
+        request = self._request()
+        line = self._line(request, [], 2.0)
+
+        action = request.action_open_modifier_series()
+
+        self.assertTrue(action["res_id"])
+        wizard = self.Wizard.browse(action["res_id"])
+        wizard_line = wizard.line_ids[:1]
+        self.assertTrue(wizard_line)
+        self.assertEqual(wizard_line.request_line_id, line)
+        wizard.write({"line_ids": [(4, wizard_line.id, False)]})
+        wizard.action_valider()
+        self.assertFalse(line.lot_ids)
+
     def _selected(self, commands):
         """Ids de lots cochés dans une liste de commandes de candidats."""
         assert commands[0][0] == 5, commands[0]
