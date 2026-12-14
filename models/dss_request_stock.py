@@ -312,6 +312,17 @@ class DssRequestStock(models.Model):
                     % (lot.name, autre.request_id.name or u"sans référence")
                 )
 
+    def _dss_ordre_envoi(self):
+        """Clé d'ancienneté d'une DSS envoyée : date d'envoi, puis id.
+
+        Sert au départage quand deux DSS envoyées retiennent le même numéro.
+        """
+        self.ensure_one()
+        return (
+            self.date_soumission or self.create_date or u"",
+            self.id,
+        )
+
     def _dss_lignes_series_sortie(self):
         self.ensure_one()
         if (
@@ -396,7 +407,7 @@ class DssRequestStock(models.Model):
                             self.name or u"sans référence",
                         )
                     )
-                autre = self.env["dss.request.line"].sudo().search(
+                autres = self.env["dss.request.line"].sudo().search(
                     [
                         ("lot_ids", "in", [lot.id]),
                         ("request_id", "!=", self.id),
@@ -405,10 +416,23 @@ class DssRequestStock(models.Model):
                             "not in",
                             ("brouillon", "rejete", "cloture"),
                         ),
-                    ],
-                    limit=1,
+                    ]
                 )
-                if autre:
+                # Départage : quand plusieurs DSS envoyées retiennent déjà le
+                # même numéro (cas d'une donnée créée avant le correctif), la
+                # plus ancienne garde le numéro ; les autres sont refusées en
+                # citant cette DSS. Sans ce départage, les deux validations
+                # s'annulaient et aucune ne pouvait aboutir.
+                gardiens = autres.filtered(
+                    lambda line: (
+                        line.request_id._dss_ordre_envoi()
+                        < self._dss_ordre_envoi()
+                    )
+                )
+                if gardiens:
+                    autre = gardiens.sorted(
+                        key=lambda line: line.request_id._dss_ordre_envoi()
+                    )[0]
                     raise ValidationError(
                         u"Le numéro de série %s est retenu par la DSS %s."
                         % (
