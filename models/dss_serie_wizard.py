@@ -52,6 +52,8 @@ class DssSerieWizard(models.TransientModel):
     # Vrai dès qu'une case a changé : action_valider() réécrit alors lot_ids
     # depuis les candidats cochés, même si la sélection est vide.
     candidats_modifies = fields.Boolean(default=False)
+    # Déclenche la sélection rapide depuis la case d'en-tête du tableau.
+    selection_rapide = fields.Boolean(default=False)
     reference = fields.Char(
         string=u"Référence", related="request_id.name", readonly=True
     )
@@ -201,6 +203,7 @@ class DssSerieWizard(models.TransientModel):
             return res
         request = self.env["dss.request"].browse(request_id)
         lignes = []
+        lignes_series = []
         premiere = None
         for line in request.line_ids:
             # Seules les sorties d'articles suivis par numéro sont concernées :
@@ -215,6 +218,7 @@ class DssSerieWizard(models.TransientModel):
                 continue
             if premiere is None:
                 premiere = line
+            lignes_series.append(line)
             lignes.append(
                 (0, 0, {
                     "request_line_id": line.id,
@@ -227,6 +231,17 @@ class DssSerieWizard(models.TransientModel):
                         (6, 0, line._dss_lots_selectionnables().ids)
                     ],
                 })
+            )
+        ligne_demandee_id = self.env.context.get(
+            "default_line_a_traiter_id"
+        )
+        if ligne_demandee_id:
+            premiere = next(
+                (
+                    line for line in lignes_series
+                    if line.id == ligne_demandee_id
+                ),
+                premiere,
             )
         res["request_id"] = request_id
         res["line_ids"] = lignes
@@ -278,17 +293,21 @@ class DssSerieWizard(models.TransientModel):
                 selection = self.candidat_ids.filtered(
                     "selected"
                 ).mapped("lot_id").ids
-                # Écriture directe : la mémoire persiste même si le
-                # navigateur n'applique pas la commande ci-dessous.
                 memoire.lot_ids = [(6, 0, selection)]
-                # Mise à jour en place (pas de recréation) : évite les
-                # identifiants virtuels côté navigateur.
-                valeurs["line_ids"] = [(1, memoire.id, {
-                    "lot_ids": [(6, 0, selection)],
-                })]
+                # Odoo 10 interprète les lignes omises du résultat d'un
+                # onchange One2many comme des suppressions côté navigateur.
+                # Renvoyer toutes les lignes mémoire évite de perdre celle
+                # de l'article vers lequel on bascule.
+                valeurs["line_ids"] = [
+                    (1, item.id, {
+                        "lot_ids": [(6, 0, item.lot_ids.ids)],
+                    })
+                    for item in self.line_ids
+                ]
         self.line_affichee_id = self.line_a_traiter_id
         valeurs["line_affichee_id"] = self.line_a_traiter_id.id or False
         valeurs["candidats_modifies"] = False
+        valeurs["selection_rapide"] = False
         line = self.line_a_traiter_id
         if not line:
             valeurs["candidat_ids"] = [(5, 0, 0)]
@@ -301,6 +320,39 @@ class DssSerieWizard(models.TransientModel):
             line, selection=selection, filtre=self.search_lot
         )
         return {"value": valeurs}
+
+    @api.onchange("selection_rapide")
+    def _onchange_selection_rapide(self):
+        """Coche les numéros disponibles jusqu'à la quantité cible."""
+        line = self._dss_line()
+        if not line:
+            return {}
+        selection = []
+        if self.selection_rapide:
+            cible = int(round(
+                self._dss_quantite_cible(line.request_id, line) or 0.0
+            ))
+            candidats = self.candidat_ids.filtered(
+                lambda candidat: candidat.selectable and candidat.lot_id
+            )
+            # Conserver d'abord les choix déjà faits, puis compléter selon
+            # l'ordre du tableau sans dépasser la quantité demandée.
+            selection = candidats.filtered("selected").mapped("lot_id").ids
+            selection = selection[:cible]
+            for candidat in candidats:
+                lot_id = candidat.lot_id.id
+                if len(selection) >= cible:
+                    break
+                if lot_id not in selection:
+                    selection.append(lot_id)
+        return {
+            "value": {
+                "candidat_ids": self._dss_commands_candidats(
+                    line, selection=selection, filtre=self.search_lot
+                ),
+                "candidats_modifies": True,
+            }
+        }
 
     @api.onchange("search_lot")
     def _onchange_search_lot(self):
@@ -315,6 +367,7 @@ class DssSerieWizard(models.TransientModel):
                     line, selection=selection, filtre=self.search_lot
                 ),
                 "candidats_modifies": self.candidats_modifies,
+                "selection_rapide": False,
             }
         }
 
@@ -339,10 +392,16 @@ class DssSerieWizard(models.TransientModel):
         choisis = self.candidat_ids.filtered("selected")
         self.candidats_modifies = True
         if len(choisis) <= cible:
-            return {"value": {"candidats_modifies": True}}
+            return {"value": {
+                "candidats_modifies": True,
+                "selection_rapide": False,
+            }}
         surplus = len(choisis) - cible
         return {
-            "value": {"candidats_modifies": True},
+            "value": {
+                "candidats_modifies": True,
+                "selection_rapide": False,
+            },
             "warning": {
                 "title": u"Quantité maximale atteinte",
                 "message": (

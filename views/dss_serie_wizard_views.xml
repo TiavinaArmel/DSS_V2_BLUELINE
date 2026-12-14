@@ -14,6 +14,7 @@
                 <field name="line_ids" invisible="1"/>
                 <field name="line_affichee_id" invisible="1"/>
                 <field name="candidats_modifies" invisible="1"/>
+                <field name="selection_rapide" invisible="1"/>
                 <div class="alert alert-info" style="margin-bottom:8px;">
                     Choisissez la ligne à traiter, puis cochez les numéros.
                     La quantité cible et le compteur se mettent à jour.
@@ -24,20 +25,25 @@
                     cochée et la confirmation est refusée jusqu'à ce qu'elle
                     soit décochée.
                     Cliquez sur une ligne pour entrer en édition, puis sur la case.
+                    La case en-tête sélectionne les numéros disponibles jusqu'à
+                    la quantité cible ; désélectionnez une case pour retirer un
+                    numéro. Les lignes du tableau ne peuvent pas être supprimées.
                 </div>
                 <group col="6">
                     <field name="reference" readonly="1"/>
-                    <field name="product_id" readonly="1"/>
-                    <field name="qty_cible_label" readonly="1"/>
-                    <!-- Lu par le widget de case à cocher : plafond local. -->
-                    <field name="qty_cible" invisible="1"/>
-                    <field name="serie_compteur" readonly="1"/>
-                    <field name="serie_etat" readonly="1"/>
                     <field name="line_a_traiter_id"
                         domain="[('request_id', '=', request_id),
                                  ('product_id.tracking', '=', 'serial'),
                                  ('is_retour_complement', '=', False),
                                  ('is_retour_materiel', '=', False)]"/>
+                    <field name="product_id" string="Article de la ligne à traiter"
+                        readonly="1"
+                        attrs="{'invisible': [('line_a_traiter_id', '=', False)]}"/>
+                    <field name="qty_cible_label" readonly="1"/>
+                    <!-- Lu par le widget de case à cocher : plafond local. -->
+                    <field name="qty_cible" invisible="1"/>
+                    <field name="serie_compteur" readonly="1"/>
+                    <field name="serie_etat" readonly="1"/>
                 </group>
                 <field name="serie_absents_info" readonly="1"
                     attrs="{'invisible': [('serie_absents_info', '=', False)]}"/>
@@ -54,7 +60,7 @@
                 <field name="search_lot"
                     placeholder="Filtrer par numéro de série"/>
                 <field name="candidat_ids">
-                    <tree create="0" editable="bottom">
+                    <tree create="0" delete="0" editable="bottom">
                         <!-- Case à cocher tout à gauche. -->
                         <field name="selected" widget="dss_serie_check"
                             attrs="{'invisible': [('selectable', '=', False)],

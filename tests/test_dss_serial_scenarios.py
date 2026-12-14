@@ -539,6 +539,60 @@ class TestDssSerieWizardB1(common.TransactionCase):
         wizard.action_valider()
         self.assertFalse(line.lot_ids)
 
+    def test_line_action_opens_wizard_on_selected_serial_line(self):
+        request = self._request()
+        self._line(request, [], 1.0)
+        ligne_cible = self._line(request, [], 1.0)
+
+        action = ligne_cible.action_select_serials()
+
+        wizard = self.Wizard.browse(action["res_id"])
+        self.assertEqual(wizard.line_a_traiter_id, ligne_cible)
+        self.assertEqual(wizard.line_affichee_id, ligne_cible)
+
+    def test_request_line_shows_compact_serial_summary_and_preview(self):
+        request = self._request()
+        line = self._line(request, self.lots[:3], 3.0)
+
+        self.assertEqual(line.lot_ids_resume, u"3 numéros")
+        action = line.action_view_serials()
+
+        self.assertEqual(action["res_model"], "stock.production.lot")
+        self.assertEqual(action["target"], "new")
+        self.assertEqual(
+            action["domain"],
+            [("id", "in", [lot.id for lot in self.lots[:3]])],
+        )
+        self.assertEqual(action["views"][0][1], "tree")
+
+    def test_bulk_selection_skips_unavailable_and_respects_target(self):
+        request = self._request()
+        line = self._line(request, [self.lots[0]], 2.0)
+        other_request = self._request(state="valide_chef")
+        self._line(other_request, [self.lots[1]], 1.0)
+        wizard = self._wizard(request)
+
+        wizard.selection_rapide = True
+        result = wizard._onchange_selection_rapide()
+        selected_ids = self._selected(
+            result["value"]["candidat_ids"]
+        )
+
+        self.assertEqual(
+            selected_ids, sorted([self.lots[0].id, self.lots[2].id])
+        )
+        self.assertNotIn(self.lots[3].id, selected_ids)
+
+        wizard.write({
+            "candidat_ids": result["value"]["candidat_ids"],
+            "candidats_modifies": True,
+        })
+        wizard.selection_rapide = False
+        result = wizard._onchange_selection_rapide()
+        self.assertEqual(
+            self._selected(result["value"]["candidat_ids"]), []
+        )
+
     def _selected(self, commands):
         """Ids de lots cochés dans une liste de commandes de candidats."""
         assert commands[0][0] == 5, commands[0]
@@ -596,31 +650,56 @@ class TestDssSerieWizardB1(common.TransactionCase):
             lambda item: item.lot_id == self.lots[1]
         )
         deuxieme.selected = True
+        wizard.selection_rapide = True
         retour = wizard._onchange_candidats()
         self.assertNotIn("candidat_ids", retour["value"])
         self.assertTrue(retour["value"]["candidats_modifies"])
+        self.assertFalse(retour["value"]["selection_rapide"])
 
-        # Passage à B : A est mémorisée. Les commandes retournées sont
-        # appliquées, comme le fait le navigateur.
+        # Passage à B : A est mémorisée. Comme le client Odoo 10, appliquer
+        # les commandes de line_ids et candidat_ids retournées par l'onchange.
         wizard.line_a_traiter_id = ligne_b
         resultat = wizard._onchange_line_a_traiter()
-        wizard.write({"candidat_ids": resultat["value"]["candidat_ids"]})
+        wizard.write({
+            "line_ids": resultat["value"]["line_ids"],
+            "candidat_ids": resultat["value"]["candidat_ids"],
+        })
+        self.assertEqual(len(wizard.line_ids), 2)
         memoire_a = wizard.line_ids.filtered(
             lambda item: item.request_line_id == ligne_a
         )
         self.assertEqual(memoire_a.lot_ids.ids, [self.lots[0].id, self.lots[1].id])
-        self.assertIn("line_ids", resultat["value"])
+        self.assertEqual(
+            sorted(command[1] for command in resultat["value"]["line_ids"]),
+            sorted(wizard.line_ids.ids),
+        )
         self.assertEqual(resultat["value"]["line_affichee_id"], ligne_b.id)
         self.assertEqual(self._selected(resultat["value"]["candidat_ids"]), [])
 
-        # Retour à A : la sélection est restituée, dans l'ordre des numéros.
+        # B reçoit aussi une sélection, puis son changement est mémorisé
+        # quand on revient à A.
+        candidat_b = wizard.candidat_ids.filtered(
+            lambda item: item.lot_id == self.lots[2]
+        )
+        candidat_b.selected = True
+        resultat = wizard._onchange_candidats()
+        self.assertTrue(resultat["value"]["candidats_modifies"])
+
         wizard.line_a_traiter_id = ligne_a
         resultat = wizard._onchange_line_a_traiter()
-        wizard.write({"candidat_ids": resultat["value"]["candidat_ids"]})
+        wizard.write({
+            "line_ids": resultat["value"]["line_ids"],
+            "candidat_ids": resultat["value"]["candidat_ids"],
+        })
+        self.assertEqual(len(wizard.line_ids), 2)
         commandes = resultat["value"]["candidat_ids"]
         self.assertEqual(
             self._selected(commandes), sorted([self.lots[0].id, self.lots[1].id])
         )
+        memoire_b = wizard.line_ids.filtered(
+            lambda item: item.request_line_id == ligne_b
+        )
+        self.assertEqual(memoire_b.lot_ids.ids, [self.lots[2].id])
         noms = [
             command[2]["lot_id"] for command in commandes if command[0] == 0
         ]
@@ -630,7 +709,7 @@ class TestDssSerieWizardB1(common.TransactionCase):
                    .browse(lot_id).name),
         )
 
-        # Confirmer écrit A depuis les cases, et B (vide) sans erreur.
+        # Confirmer écrit les deux sélections sur leurs lignes DSS.
         wizard.action_valider()
         self.assertEqual(ligne_a.lot_ids.ids, [self.lots[0].id, self.lots[1].id])
-        self.assertFalse(ligne_b.lot_ids)
+        self.assertEqual(ligne_b.lot_ids.ids, [self.lots[2].id])

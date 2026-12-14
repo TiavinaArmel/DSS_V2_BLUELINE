@@ -3,11 +3,13 @@ odoo.define('dss_v2.serie_check', function (require) {
 
 /* Widget de la case à cocher des numéros de série de l'assistant DSS.
  *
- * Il ne porte AUCUNE règle métier. Il fait deux choses, et rien d'autre :
+ * Le navigateur ne porte aucune règle métier :
  *   1. il met à jour le compteur et l'état d'en-tête à chaque clic, sans
  *      aller-retour serveur ;
  *   2. il refuse une case au-delà de la quantité cible, et redécoche
- *      aussitôt la case.
+ *      aussitôt la case ;
+ *   3. la case d'en-tête demande au serveur de cocher les numéros disponibles
+ *      jusqu'à la quantité cible.
  *
  * Le serveur reste maître : l'onchange, action_valider() et les contrôles
  * d'envoi et de validation refont tous les contrôles. Si ce fichier n'est
@@ -17,6 +19,7 @@ odoo.define('dss_v2.serie_check', function (require) {
  */
 
 var core = require('web.core');
+var ListView = require('web.ListView');
 var session = require('web.session');
 var form_widgets = require('web.form_widgets');
 
@@ -147,6 +150,52 @@ var DssSerieCheck = form_widgets.FieldBoolean.extend({
 });
 
 core.form_widget_registry.add('dss_serie_check', DssSerieCheck);
+
+ListView.include({
+    load_list: function () {
+        var result = this._super.apply(this, arguments);
+        var dataset = this.dataset;
+        var form = dataset && dataset.parent_view;
+        var field = form && form.fields && form.fields.selection_rapide;
+        if (!dataset || dataset.model !== 'dss.serie.wizard.candidat' || !field) {
+            return result;
+        }
+
+        var $header = this.$('thead th[data-id="selected"]');
+        if (!$header.length) {
+            return result;
+        }
+        var $checkbox = $('<input type="checkbox" class="dss_serie_select_all"/>')
+            .attr('title', "Selectionner les numeros disponibles jusqu'a la quantite cible")
+            .attr('aria-label', "Selectionner automatiquement les numeros disponibles")
+            .prop('checked', !!field.get('value'));
+        $header.empty().append($checkbox);
+
+        if (this._dss_selection_field && this._dss_selection_handler) {
+            this._dss_selection_field.off(
+                'change:value', this, this._dss_selection_handler
+            );
+        }
+        this._dss_selection_field = field;
+        this._dss_selection_handler = function () {
+            $checkbox.prop('checked', !!field.get('value'));
+        };
+        field.on('change:value', this, this._dss_selection_handler);
+
+        this.$el.off('click.dssSerieSelectAll', '.dss_serie_select_all');
+        this.$el.on('click.dssSerieSelectAll', '.dss_serie_select_all',
+            function (event) {
+                event.stopPropagation();
+            });
+        this.$el.off('change.dssSerieSelectAll', '.dss_serie_select_all');
+        this.$el.on('change.dssSerieSelectAll', '.dss_serie_select_all',
+            function (event) {
+                event.stopPropagation();
+                field.internal_set_value($(this).prop('checked'));
+            });
+        return result;
+    },
+});
 
 return {
     DssSerieCheck: DssSerieCheck,

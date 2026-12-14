@@ -46,6 +46,10 @@ class DssRequestLine(
         string="Suivi",
         readonly=True,
     )
+    peut_selectionner_series = fields.Boolean(
+        string=u"Peut sélectionner les numéros de série",
+        compute="_compute_peut_selectionner_series",
+    )
     # Numéros de série exacts à sortir. Un numéro est unique par ligne.
     lot_ids = fields.Many2many(
         "stock.production.lot",
@@ -54,6 +58,10 @@ class DssRequestLine(
         "lot_id",
         string=u"Numéros de série",
         copy=False,
+    )
+    lot_ids_resume = fields.Char(
+        string=u"N° de série",
+        compute="_compute_lot_ids_resume",
     )
 
     # champ de type décimal CALCULÉ (compute=...) : sa valeur n'est pas saisie
@@ -227,6 +235,17 @@ class DssRequestLine(
             request = line.request_id
             line.stock_fige = bool(request and request._dss_stock_fige())
 
+    @api.depends("lot_ids", "lot_ids.name")
+    def _compute_lot_ids_resume(self):
+        for line in self:
+            count = len(line.lot_ids)
+            if count == 1:
+                line.lot_ids_resume = u"1 numéro"
+            elif count:
+                line.lot_ids_resume = u"%s numéros" % count
+            else:
+                line.lot_ids_resume = False
+
     @api.depends(
         "product_id",
         "lot_ids",
@@ -338,6 +357,86 @@ class DssRequestLine(
         """
         self.ensure_one()
         return self._dss_lots_disponibles() | self.lot_ids
+
+    @api.depends(
+        "product_id.tracking",
+        "request_id.state",
+        "request_id.type_intervention",
+        "request_id.demandeur_id",
+        "request_id.create_uid",
+        "is_retour_complement",
+        "is_retour_materiel",
+    )
+    @api.multi
+    def _compute_peut_selectionner_series(self):
+        user = self.env.user
+        magasin = user.has_group("dss_v2.group_dss_magasin")
+        for line in self:
+            request = line.request_id
+            demandeur = bool(
+                request
+                and (
+                    request.demandeur_id == user
+                    or request.create_uid == user
+                )
+            )
+            ligne_serialisee = bool(
+                request
+                and line.product_id
+                and line.product_id.tracking == "serial"
+                and not line.is_retour_complement
+                and not line.is_retour_materiel
+                and request.type_intervention != "retour_materiel"
+            )
+            line.peut_selectionner_series = bool(
+                ligne_serialisee
+                and (
+                    (demandeur and request.state == "brouillon")
+                    or (magasin and request.state == "valide_magasin")
+                )
+            )
+
+    @api.multi
+    def action_select_serials(self):
+        """Ouvre l'assistant sur cette ligne sérialisée."""
+        self.ensure_one()
+        if (
+            not self.request_id
+            or not self.product_id
+            or self.product_id.tracking != "serial"
+            or self.is_retour_complement
+            or self.is_retour_materiel
+        ):
+            raise ValidationError(
+                u"Cette ligne ne peut pas recevoir de numéros de série."
+            )
+        return self.request_id.with_context(
+            default_line_a_traiter_id=self.id
+        ).action_open_modifier_series()
+
+    @api.multi
+    def action_view_serials(self):
+        """Affiche les numéros de cette ligne dans une liste en lecture seule."""
+        self.ensure_one()
+        if not self.lot_ids:
+            raise ValidationError(
+                u"Aucun numéro de série n'est sélectionné sur cette ligne."
+            )
+        view = self.env.ref("dss_v2.view_dss_request_line_lots_tree")
+        return {
+            "type": "ir.actions.act_window",
+            "name": u"Numéros de série",
+            "res_model": "stock.production.lot",
+            "view_mode": "tree",
+            "views": [(view.id, "tree")],
+            "target": "new",
+            "domain": [("id", "in", self.lot_ids.ids)],
+            "context": {
+                "create": False,
+                "edit": False,
+                "delete": False,
+            },
+        }
 
     @api.onchange("product_id")
     def _onchange_product_id_lot_ids(self):

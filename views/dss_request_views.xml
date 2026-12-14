@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
+    <record id="view_dss_request_line_lots_tree" model="ir.ui.view">
+        <field name="name">dss.request.line.lots.tree</field>
+        <field name="model">stock.production.lot</field>
+        <field name="arch" type="xml">
+            <tree string="Numéros de série" create="0" edit="0" delete="0"
+                default_order="name">
+                <field name="name" string="N° de série"/>
+                <field name="product_id"/>
+            </tree>
+        </field>
+    </record>
+
     <!-- Formulaire principal de saisie, validation et consultation d'une demande DSS. -->
     <record id="view_dss_request_form" model="ir.ui.view">
         <field name="name">dss.request.form</field>
@@ -70,10 +82,8 @@
                     <button name="action_open_modifier_qte_sortie" type="object"
                         string="Modifier Qte" groups="dss_v2.group_dss_magasin"
                         attrs="{'invisible': [('state', '!=', 'valide_magasin')]}" />
-                    <!-- AM-03 : la fiche est en edit="0", donc les etiquettes
-                         « N° de série » ne sont pas modifiables directement.
-                         Ce bouton ouvre l'assistant qui fait le changement,
-                         sur le modele de « Modifier Qte ». -->
+                    <!-- AM-03 : le tableau affiche un resume compact des
+                         numeros. Leur modification reste dans l'assistant. -->
                     <button name="action_open_modifier_series" type="object"
                         string="Modifier N° série" groups="dss_v2.group_dss_magasin"
                         attrs="{'invisible': ['|', ('state', '!=', 'valide_magasin'),
@@ -321,12 +331,26 @@
                                     <field name="product_id"
                                         context="{'dss_location_id': parent.location_id}" />
                                     <field name="tracking" invisible="1" />
+                                    <field name="peut_selectionner_series"
+                                        invisible="1" />
                                     <!-- Colore en jaune une ligne dont l'article
                                          figure deja sur une autre ligne. -->
                                     <field name="dss_doublon" invisible="1" />
-                                    <field name="lot_ids" string="N° de série"
-                                        widget="many2many_tags"
+                                    <field name="lot_ids_resume" string="N° de série"
+                                        readonly="1"
                                         attrs="{'invisible': ['|', ('tracking', '!=', 'serial'), ('is_retour_materiel', '=', True)]}" />
+                                    <button name="action_select_serials"
+                                        type="object" string="Sélectionner"
+                                        icon="fa-check-square-o"
+                                        title="Sélectionner les numéros de série"
+                                        groups="dss_v2.group_dss_demandeur,dss_v2.group_dss_magasin"
+                                        attrs="{'invisible': [('peut_selectionner_series', '=', False)]}" />
+                                    <button name="action_view_serials" type="object"
+                                        icon="fa-list-ul" title="Voir les numéros de série"
+                                        attrs="{'invisible': ['|', '|',
+                                            ('tracking', '!=', 'serial'),
+                                            ('is_retour_materiel', '=', True),
+                                            ('lot_ids_resume', '=', False)]}" />
                                     <!-- Champs techniques : ils portent les attrs
                                          et la decoration rouge, donc ils restent
                                          declares mais invisibles. Odoo 10 n'a pas
