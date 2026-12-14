@@ -449,3 +449,173 @@ class TestDssSerialScenarios(common.TransactionCase):
             self._names(self._moves(request).mapped("restrict_lot_id")),
             ["SCN-SN-002"],
         )
+
+
+class TestDssSerieWizardB1(common.TransactionCase):
+    """Correctifs B1 de l'assistant des numéros de série.
+
+    1. Un numéro déjà coché mais retenu par une autre DSS est retiré à
+       l'ouverture ; il n'est jamais compté.
+    2. La sélection d'une ligne est mémorisée quand le sélecteur change de
+       ligne, puis restituée.
+
+    Ces tests appellent les méthodes serveur (default_get, onchanges,
+    action_valider). Le comportement du navigateur n'est pas joué ici.
+    """
+
+    at_install = False
+    post_install = True
+
+    def setUp(self):
+        super(TestDssSerieWizardB1, self).setUp()
+        self.Request = self.env["dss.request"]
+        self.Line = self.env["dss.request.line"]
+        self.Lot = self.env["stock.production.lot"]
+        self.Wizard = self.env["dss.serie.wizard"]
+
+        self.source = self.env["stock.location"].create({
+            "name": "B1 Source",
+            "usage": "internal",
+        })
+        self.destination = self.env["stock.location"].create({
+            "name": "B1 Destination",
+            "usage": "internal",
+        })
+        self.product = self.env["product.product"].create({
+            "name": "B1 Article Serial",
+            "type": "product",
+            "tracking": "serial",
+        })
+        self.lots = []
+        for index in range(1, 7):
+            lot = self.Lot.create({
+                "name": "B1-SN-%03d" % index,
+                "product_id": self.product.id,
+            })
+            self.env["stock.quant"].create({
+                "product_id": self.product.id,
+                "location_id": self.source.id,
+                "lot_id": lot.id,
+                "qty": 1.0,
+            })
+            self.lots.append(lot)
+
+    def _request(self, state="brouillon"):
+        request = self.Request.create({
+            "bci": "B1-%s" % uuid.uuid4().hex[:8],
+            "location_id": self.source.id,
+            "location_dest_id": self.destination.id,
+            "type_intervention": "nouvelle_installation",
+        })
+        if state != "brouillon":
+            request.sudo()._dss_set_state(state)
+        return request
+
+    def _line(self, request, lots, qty):
+        return self.Line.create({
+            "request_id": request.id,
+            "product_id": self.product.id,
+            "qty_demandee": qty,
+            "lot_ids": [(6, 0, [lot.id for lot in lots])],
+        })
+
+    def _wizard(self, request):
+        return self.Wizard.with_context(
+            default_request_id=request.id
+        ).create({})
+
+    def _selected(self, commands):
+        """Ids de lots cochés dans une liste de commandes de candidats."""
+        assert commands[0][0] == 5, commands[0]
+        return sorted(
+            command[2]["lot_id"]
+            for command in commands
+            if command[0] == 0 and command[2].get("selected")
+        )
+
+    # ------------------------------------------------------------------
+    # 1. Numéro retenu ailleurs : retiré à l'ouverture
+    # ------------------------------------------------------------------
+    def test_b1_numero_retenu_ailleurs_est_retire_a_l_ouverture(self):
+        request = self._request()
+        ligne = self._line(request, self.lots[:2], 2.0)
+        # Une autre DSS envoyée retient le premier numéro.
+        autre = self._request(state="valide_chef")
+        self._line(autre, [self.lots[0]], 1.0)
+
+        wizard = self._wizard(request)
+
+        candidats = wizard.candidat_ids
+        retenu = candidats.filtered(lambda item: item.lot_id == self.lots[0])
+        libre = candidats.filtered(lambda item: item.lot_id == self.lots[1])
+        # Le numéro reste visible, avec son état, mais il n'est pas coché.
+        self.assertTrue(retenu)
+        self.assertFalse(retenu.selected)
+        self.assertEqual(retenu.retenu_par, autre.name)
+        self.assertTrue(libre.selected)
+        # Il n'est jamais compté, et le retrait est annoncé.
+        self.assertEqual(wizard.serie_count, 1)
+        self.assertEqual(wizard.serie_compteur, u"1 / 2")
+        self.assertIn(u"1 numéro retiré car retenu ailleurs", wizard.serie_retires_info)
+        self.assertIn(self.lots[0].name, wizard.serie_retires_info)
+        self.assertIn(autre.name, wizard.serie_retires_info)
+
+        # Confirmer sans rien toucher écrit bien le retrait.
+        wizard.action_valider()
+        self.assertEqual(ligne.lot_ids, self.lots[1])
+
+    # ------------------------------------------------------------------
+    # 2. Changement de ligne : la sélection est mémorisée puis restituée
+    # ------------------------------------------------------------------
+    def test_b1_changement_de_ligne_memorise_la_selection(self):
+        request = self._request()
+        ligne_a = self._line(request, [self.lots[0]], 2.0)
+        ligne_b = self._line(request, [], 1.0)
+        wizard = self._wizard(request)
+        self.assertEqual(wizard.line_affichee_id, ligne_a)
+
+        # Deuxième numéro coché sur A : l'onchange ne renvoie aucune
+        # commande pour un *2many déclencheur (limite Odoo 10), il marque
+        # seulement la sélection comme modifiée.
+        deuxieme = wizard.candidat_ids.filtered(
+            lambda item: item.lot_id == self.lots[1]
+        )
+        deuxieme.selected = True
+        retour = wizard._onchange_candidats()
+        self.assertNotIn("candidat_ids", retour["value"])
+        self.assertTrue(retour["value"]["candidats_modifies"])
+
+        # Passage à B : A est mémorisée. Les commandes retournées sont
+        # appliquées, comme le fait le navigateur.
+        wizard.line_a_traiter_id = ligne_b
+        resultat = wizard._onchange_line_a_traiter()
+        wizard.write({"candidat_ids": resultat["value"]["candidat_ids"]})
+        memoire_a = wizard.line_ids.filtered(
+            lambda item: item.request_line_id == ligne_a
+        )
+        self.assertEqual(memoire_a.lot_ids.ids, [self.lots[0].id, self.lots[1].id])
+        self.assertIn("line_ids", resultat["value"])
+        self.assertEqual(resultat["value"]["line_affichee_id"], ligne_b.id)
+        self.assertEqual(self._selected(resultat["value"]["candidat_ids"]), [])
+
+        # Retour à A : la sélection est restituée, dans l'ordre des numéros.
+        wizard.line_a_traiter_id = ligne_a
+        resultat = wizard._onchange_line_a_traiter()
+        wizard.write({"candidat_ids": resultat["value"]["candidat_ids"]})
+        commandes = resultat["value"]["candidat_ids"]
+        self.assertEqual(
+            self._selected(commandes), sorted([self.lots[0].id, self.lots[1].id])
+        )
+        noms = [
+            command[2]["lot_id"] for command in commandes if command[0] == 0
+        ]
+        self.assertEqual(
+            noms,
+            sorted(noms, key=lambda lot_id: self.env["stock.production.lot"]
+                   .browse(lot_id).name),
+        )
+
+        # Confirmer écrit A depuis les cases, et B (vide) sans erreur.
+        wizard.action_valider()
+        self.assertEqual(ligne_a.lot_ids.ids, [self.lots[0].id, self.lots[1].id])
+        self.assertFalse(ligne_b.lot_ids)

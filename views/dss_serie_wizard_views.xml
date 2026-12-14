@@ -2,48 +2,87 @@
 <odoo>
     <!-- Assistant « Numéros de série » : le demandeur choisit ses numéros
          en brouillon, le Magasin les ajuste à l'étape Validation Stock.
-         La liste proposée est celle de _dss_lots_selectionnables() : numéros
-         libres à l'emplacement, plus ceux déjà portés par la ligne. -->
+         Pour la ligne choisie, chaque numéro candidat porte une case à
+         cocher. La sélection est écrite dans lot_ids de la ligne DSS ;
+         aucune réservation n'est créée. -->
     <record id="view_dss_serie_wizard_form" model="ir.ui.view">
         <field name="name">dss.serie.wizard.form</field>
         <field name="model">dss.serie.wizard</field>
         <field name="arch" type="xml">
             <form string="Numéros de série">
                 <field name="request_id" invisible="1"/>
+                <field name="line_ids" invisible="1"/>
+                <field name="line_affichee_id" invisible="1"/>
+                <field name="candidats_modifies" invisible="1"/>
                 <div class="alert alert-info" style="margin-bottom:8px;">
-                    Tapez le début d'un numéro pour réduire la liste.
-                    « Rechercher plus… » ouvre une fenêtre de recherche limitée
-                    aux numéros de série de l'article de la ligne. Un numéro
-                    retenu par une autre DSS envoyée ou absent de l'emplacement
-                    n'est pas accepté : la validation le refuse et la dernière
-                    colonne indique les numéros retenus et par quelle DSS.
+                    Choisissez la ligne à traiter, puis cochez les numéros.
+                    La quantité cible et le compteur se mettent à jour.
+                    Un numéro retenu par une autre DSS envoyée reste visible,
+                    sans case à cocher ; s'il était déjà coché, il est retiré à
+                    l'ouverture et annoncé ci-dessous. Au-delà de la quantité
+                    cible, la case est refusée ; sans le script, elle reste
+                    cochée et la confirmation est refusée jusqu'à ce qu'elle
+                    soit décochée.
+                    Cliquez sur une ligne pour entrer en édition, puis sur la case.
                 </div>
-                <field name="line_ids">
-                    <!-- create="0" : aucune ligne ne s'ajoute dans
-                         l'assistant ; les articles viennent de la DSS. -->
-                    <tree editable="bottom" create="0">
-                        <field name="product_id" readonly="1"/>
-                        <field name="qty_cible" readonly="1"/>
-                        <field name="serie_compteur" readonly="1"/>
-                        <field name="serie_etat" readonly="1"/>
-                        <!-- La fenêtre « Rechercher plus… » est limitée à
-                             l'article de la ligne (product_id est affiché,
-                             donc présent dans le contexte d'évaluation).
-                             Le serveur revalide la liste proposée à la
-                             confirmation : un numéro retenu par une autre DSS
-                             ou absent de l'emplacement est refusé. -->
-                        <field name="lot_ids" widget="many2many_tags"
-                            domain="[('product_id', '=', product_id)]"/>
-                        <field name="lot_proposes" invisible="1"/>
-                        <field name="serie_retenus_info" readonly="1"/>
+                <group col="6">
+                    <field name="reference" readonly="1"/>
+                    <field name="product_id" readonly="1"/>
+                    <field name="qty_cible_label" readonly="1"/>
+                    <!-- Lu par le widget de case à cocher : plafond local. -->
+                    <field name="qty_cible" invisible="1"/>
+                    <field name="serie_compteur" readonly="1"/>
+                    <field name="serie_etat" readonly="1"/>
+                    <field name="line_a_traiter_id"
+                        domain="[('request_id', '=', request_id),
+                                 ('product_id.tracking', '=', 'serial'),
+                                 ('is_retour_complement', '=', False)]"/>
+                </group>
+                <field name="serie_absents_info" readonly="1"
+                    attrs="{'invisible': [('serie_absents_info', '=', False)]}"/>
+                <!-- Numéros cochés sur la ligne mais devenus retenus
+                     ailleurs : retirés à l'ouverture, jamais comptés. -->
+                <field name="serie_retires_info" readonly="1"
+                    attrs="{'invisible': [('serie_retires_info', '=', False)]}"/>
+                <field name="aucun_disponible" invisible="1"/>
+                <div class="alert alert-warning"
+                    attrs="{'invisible': [('aucun_disponible', '=', False)]}">
+                    Aucun numéro de série n'est disponible à l'emplacement
+                    source pour cet article.
+                </div>
+                <field name="search_lot"
+                    placeholder="Filtrer par numéro de série"/>
+                <field name="candidat_ids">
+                    <tree create="0" editable="bottom">
+                        <!-- Case à cocher tout à gauche. -->
+                        <field name="selected" widget="dss_serie_check"
+                            attrs="{'invisible': [('selectable', '=', False)],
+                                    'readonly': [('selectable', '=', False)]}"/>
+                        <field name="lot_id" readonly="1"/>
+                        <field name="location_id" readonly="1"/>
+                        <field name="lot_state" readonly="1"/>
+                        <field name="selectable" invisible="1"/>
+                        <field name="retenu_par" invisible="1"/>
                     </tree>
                 </field>
                 <footer>
-                    <button name="action_valider" type="object" string="Valider"
-                        class="oe_highlight"/>
+                    <button name="action_valider" type="object"
+                        string="Confirmer" class="oe_highlight"
+                        attrs="{'invisible': [('aucun_disponible', '=', True)]}"/>
                     <button string="Annuler" class="oe_link" special="cancel"/>
                 </footer>
             </form>
         </field>
     </record>
+
+    <!-- Compteur en direct et plafond côté navigateur. Le script ne porte
+         aucune règle métier : sans lui, la case redevient une case
+         booléenne ordinaire et l'assistant reste utilisable. -->
+    <template id="assets_backend" name="dss_v2 serie check"
+        inherit_id="web.assets_backend">
+        <xpath expr="." position="inside">
+            <script type="text/javascript"
+                src="/dss_v2/static/src/js/dss_serie_check.js"/>
+        </xpath>
+    </template>
 </odoo>
