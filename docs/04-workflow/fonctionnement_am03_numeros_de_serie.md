@@ -15,6 +15,7 @@ demande de bout en bout, puis donne le détail technique et les limites.
 4. Les brouillons peuvent partager un numéro; l'envoi du second est refusé avec
    la référence de la DSS qui l'a retenu.
 5. Un `stock.move` distinct sort chaque numéro sélectionné.
+6. L'assistant `dss.serie.wizard` aide à cocher les numéros (compteur en direct, plafond local, case d'en-tête de sélection rapide). Le serveur reste maître des contrôles.
 
 La rétention par une DSS envoyée est un blocage logique du module, pas une
 réservation Odoo. Un rejet libère automatiquement les numéros.
@@ -115,6 +116,28 @@ le mouvement. Une ligne sérialisée reçoit le nombre de numéros disponibles
 pour l'article (y compris ceux retenus par cette DSS). La valeur est écrite
 dans `qty_dispo_figee` et les alertes sont remises à zéro. Voir
 [le figeage du stock](05-stock-fige-validation-magasin.md).
+
+### 4.7 Assistant de sélection des numéros (`dss.serie.wizard`)
+
+L'assistant est ouvert par le bouton « Sélectionner les numéros de série »
+(demandeur, brouillon) ou « Modifier N° série » (Magasin, `valide_magasin`).
+Il sert les mêmes règles serveur que la fiche : il ne crée aucune réservation
+et réécrit `lot_ids` à la confirmation.
+
+| Élément | Comportement |
+|---|---|
+| Sélecteur de ligne | `line_a_traiter_id` limite la liste à l'article de la ligne (`domain` sur `tracking = serial`, hors retours). `default_get` ouvre la ligne demandée (`default_line_a_traiter_id`) ou la première ligne sérialisée. |
+| Candidats | `dss.serie.wizard.candidat` : un numéro par ligne (`selected`, `selectable`, `retenu_par`, `lot_state`). Un numéro retenu par une autre DSS envoyée reste visible, sans case (`selectable = False`). |
+| Ouverture | Un numéro déjà coché mais retenu ailleurs est décoché et annoncé (`serie_retires_info`). `candidats_modifies` passe à vrai si l'ouverture retire un numéro. |
+| Mémoire de ligne | La sélection affichée est écrite dans la ligne mémoire `line_ids.lot_ids` au changement de ligne, puis restituée au retour (`line_affichee_id`). |
+| Compteur et plafond | Le widget JavaScript `dss_serie_check` (case `selected`) met à jour le compteur et l'état sans aller-retour et refuse la case N+1. Sans script, la case redevient une case booléenne ordinaire ; le plafond est alors bloqué par `action_valider`. |
+| Sélection rapide | La case d'en-tête du tableau (`selection_rapide`) coche les numéros disponibles jusqu'à la quantité cible, en conservant les choix déjà faits, sans dépasser la cible. |
+| Filtre | `search_lot` reconstruit les candidats sans perdre les cases cochées. |
+| Confirmation | `action_valider()` refuse le surplus, revalide chaque numéro (`_dss_lots_selectionnables()`) puis écrit `lot_ids` sur la ligne DSS. Une sélection incomplète reste bloquante à l'envoi. |
+| Tableau | `candidat_ids` est en `create="0" delete="0"` : aucune ligne ne peut être ajoutée ni supprimée. |
+
+La fiche DSS affiche le bouton dès qu'une ligne sérialisée est ajoutée
+(`dss_a_des_series`, `peut_choisir_series`) et un résumé (`dss_series_resume`).
 
 ## 5. Schémas
 
@@ -316,9 +339,7 @@ nouvelle sélection multiple :
 - **Rendu navigateur** : `many2many_tags` dans la liste éditable, « Rechercher
   plus » et le domaine onchange n'ont pas été contrôlés dans un navigateur.
 - **PDF et bon de livraison** avec un numéro de série : non vérifiés. Le template porte une colonne « N° SÉRIE » et trie les lignes à numéro en premier (`_get_lines_bon_livraison()`), mais aucun PDF avec numéro n'a été rendu pendant la rédaction.
-- **Tests automatiques 2.35** : `test_dss_serial_multi.py` couvre la quantité
-  entière, les doublons en brouillon et le blocage d'un compte incorrect;
-  l'exécution Odoo reste à effectuer.
+- **Tests automatiques 2.35** : `test_dss_serial_multi.py` (quantité entière, doublons en brouillon, blocage d'un compte incorrect, champs `dss_a_des_series` / `dss_series_resume`), `test_dss_am03_series_valide_magasin.py`, `test_dss_serial_scenarios.py` (dont `TestDssSerieWizardB1`) et `test_dss_serie_demandeur.py` (assistant côté demandeur). Dernière exécution complète rapportée sur `dss_v2_test` : `test_dss_serial_scenarios` 14/14, `test_dss_am03_series_valide_magasin` 8, `test_dss_serial_multi` 3, `test_dss_serie_demandeur` 6. La suite complète reste rouge sur des cas hérités.
 
 ## 12. Limites connues et dépannage
 
@@ -335,9 +356,9 @@ nouvelle sélection multiple :
 
 | Repère | Valeur |
 |---|---|
-| Version | `2.33` (manifeste et documentation alignés). |
+| Version | `2.35` (manifeste et documentation alignés). |
 | Branche d'origine | `feature/AM-03-serial`. |
-| Commits | `54c6cd6` (champs, filtrage par emplacement, contraintes), `c8a5e25` (contrôles de validation, mouvement, figeage). |
+| Commits | `54c6cd6` (champs, filtrage par emplacement, contraintes), `c8a5e25` (contrôles de validation, mouvement, figeage), `9cde1ba` (passage à `lot_ids` Many2many), `45b91ef` (assistant `dss.serie.wizard`), `08cf8f9` (sélection rapide). |
 | Documentation | Ce guide, complété par les fiches de modèles et la doc de sécurité. |
 
 ## 14. Fiche de mémorisation
@@ -345,6 +366,8 @@ nouvelle sélection multiple :
 | Repère | À retenir |
 |---|---|
 | Champ | `lot_ids` Many2many sur `dss.request.line`, widget `many2many_tags`. |
+| Assistant | `dss.serie.wizard` et `dss.serie.wizard.candidat` ; widget `dss_serie_check` ; case d'en-tête `selection_rapide`. |
+| Ouverture | Un numéro retenu ailleurs est décoché et annoncé ; la sélection est mémorisée par ligne. |
 | Quantité | Entier positif, strictement égale au nombre de numéros à l'envoi. |
 | Disponibilité | Nombre de numéros libres à l'emplacement source, jamais le stock total. |
 | Rétention | Blocage logique à partir de l'envoi; rejet/clôture libèrent. Ce n'est pas une réservation Odoo. |

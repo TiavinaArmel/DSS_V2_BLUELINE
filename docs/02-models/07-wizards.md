@@ -11,6 +11,7 @@
 | Confirmation Stock | `dss.validation.stock.wizard` | Confirme puis délègue à `action_valider_magasin()`. | Bouton « Valider Stock ». |
 | Auto-validation Chef | `dss.auto_validation.wizard` | Confirme puis délègue à `action_auto_valider_chef()` (2.27). | Bouton « Valider ma propre demande ». |
 | Retour de validation finale | `dss.validation.finale.retour.wizard` | Confirme la validation finale ou le retour au Magasin, avec motif (2.24). | Boutons de l'étape `attente_validation_finale`. |
+| Numéros de série | `dss.serie.wizard`, `dss.serie.wizard.candidat`, `dss.serie.wizard.line` | Sélection des numéros par cases à cocher, compteur, plafond local, mémoire par ligne (2.35). | Boutons « Sélectionner les numéros de série » (demandeur) et « Modifier N° série » (Magasin). |
 
 ## 2. `Model` et `TransientModel`
 
@@ -62,6 +63,28 @@ Le chatter du wizard Stock regroupe les lignes modifiées dans un seul message �
 `dss.auto_validation.wizard` est un `TransientModel` à un seul champ (`request_id`, lecture seule) et deux méthodes : `action_confirmer()` et `action_annuler()`. Comme les assistants Chef et Stock, il ne porte aucune logique métier : la transition et les contrôles d'identité sont dans `dss.request.action_auto_valider_chef()`.
 
 Il est ouvert par `action_open_wizard_auto_validation()`, avec `default_request_id` dans le contexte. L'ACL est accordée au groupe Chef et à l'administrateur système (`security/ir.model.access.csv`) ; cette ACL ne protège pas la transition, qui revérifie l'identité et l'état côté serveur.
+
+## 3 ter. Assistant des numéros de série (2.35)
+
+`dss.serie.wizard` ouvre la liste des numéros candidats de la ligne sérialisée
+choisie (`line_a_traiter_id`). Chaque candidat (`dss.serie.wizard.candidat`)
+porte `selected`, `selectable`, `retenu_par` et un état lisible (`lot_state`).
+`dss.serie.wizard.line` sert de mémoire de sélection par ligne DSS
+(`line_ids.lot_ids`, `line_affichee_id`).
+
+| Élément | Rôle |
+|---|---|
+| `default_get` | Ouvre la ligne demandée (`default_line_a_traiter_id`) ou la première ligne sérialisée ; coche les numéros non retenus ailleurs ; signale un retrait à l'ouverture. |
+| `_onchange_line_a_traiter` | Mémorise la sélection affichée dans la ligne quittée, puis recharge les candidats de la nouvelle. |
+| `_onchange_selection_rapide` | Coche les numéros disponibles jusqu'à la quantité cible, sans dépasser la cible. |
+| `_onchange_search_lot` | Reconstruit les candidats avec le filtre sans perdre les cases cochées. |
+| `_onchange_candidats` | Signale le dépassement de la cible ; Odoo 10 retire le `*2many` déclencheur du retour, donc le plafond est bloqué à la confirmation. |
+| `action_valider` | Refuse le surplus, revalide chaque numéro, écrit `lot_ids` sur la ligne DSS. |
+
+Le widget JavaScript `dss_serie_check` (fichier
+`static/src/js/dss_serie_check.js`) affiche le compteur et refuse la case N+1 ;
+sans script, la case redevient booléenne ordinaire. Selon les droits, l'assistant
+est réservé au demandeur en brouillon ou au Magasin à `valide_magasin`.
 
 ## 4. Cycle de vie d'un wizard
 

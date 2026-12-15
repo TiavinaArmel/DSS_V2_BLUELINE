@@ -1,4 +1,4 @@
-# DSS — Fondations de la double validation (2.1 → 2.6), suivi jusqu'à la 2.31
+# DSS — Fondations de la double validation (2.1 → 2.6), suivi jusqu'à la 2.35
 
 Documentation de référence de ce qui a été posé entre `615b69b` et `f168bee`.
 Périmètre : **données, sécurité, verrous uniquement**. Aucune logique de flux :
@@ -295,7 +295,7 @@ Le manque de stock n'est plus seulement visible dans le bandeau : le magasin re�
 | Mise à jour et cron | `-u dss_v2` a terminé avec `Modules loaded.`. Exécution manuelle sous le super-utilisateur : `{'bas': 5, 'rupture': 8, 'mails': 2}`. Les deux mails AM-12 ont été envoyés (`sent`); la file traitée est vide et aucune exception mail n’est restée. | `__manifest__.py`, `data/dss_stock_alert_cron.xml` |
 | Vérifications | Vues chargées par l’ORM; un utilisateur hors groupes n’a ni menu ni ACL de lecture; rendu Unicode vérifié avec un article et un emplacement accentués. La suite lancée a exécuté 29 tests, dont 7 échecs et 6 erreurs : elle n’est donc pas verte. | `views/dss_stock_alert_views.xml`, `models/dss_stock_alert.py` |
 
-Le manifeste est en version `2.34` depuis AM-04 (2/2). Le courriel de rupture 2.31 reste en place; la suite de régression des courriels doit être réexaminée avant de la déclarer validée. La fiche du modèle est dans [10-dss-stock-alert.md](02-models/10-dss-stock-alert.md).
+Le manifeste est passé en version `2.35` avec AM-03 (assistant et sélection rapide). Le courriel de rupture 2.31 reste en place; la suite de régression des courriels doit être réexaminée avant de la déclarer validée. La fiche du modèle est dans [10-dss-stock-alert.md](02-models/10-dss-stock-alert.md).
 
 ## 9 sexies. AM-04 (2/2) — alerte et blocage de l'envoi (version 2.34)
 
@@ -386,3 +386,52 @@ Non vérifié : rendu navigateur du champ déroulant et de son masquage,
 clic réel dans l'interface, tests automatiques (aucun test livré pour AM-02).
 Documentation : [la fiche des templates](02-models/11-dss-template.md) et
 [la vue formulaire](03-views/01-vues-form.md).
+
+## 13. AM-03 — assistant de sélection, widget et sélection rapide (2.35, 13-14/12/2026)
+
+| Bloc | Contenu livré | Fichiers |
+|---|---|---|
+| Assistant | `dss.serie.wizard` (demandeur en brouillon, Magasin à `valide_magasin`) et `dss.serie.wizard.candidat` (un numéro par ligne, `selected`, `selectable`, `retenu_par`, `lot_state`). Le sélecteur `line_a_traiter_id` limite la liste à l'article de la ligne. `default_get` ouvre la ligne demandée (`default_line_a_traiter_id`) ou la première ligne sérialisée. | `models/dss_serie_wizard.py`, `views/dss_serie_wizard_views.xml` |
+| Sélection à l'ouverture | Un numéro déjà coché mais retenu par une autre DSS envoyée est décoché et annoncé (`serie_retires_info`). `candidats_modifies` vaut vrai si l'ouverture retire un numéro. | `models/dss_serie_wizard.py` |
+| Mémoire par ligne | La sélection affichée est écrite dans `line_ids.lot_ids` (ligne mémoire) au changement de ligne, puis restituée au retour ; `line_affichee_id` désigne la ligne affichée. | `models/dss_serie_wizard.py` |
+| Compteur et plafond | Widget JavaScript `dss_serie_check` sur `selected` : compteur et état mis à jour sans aller-retour, refus de la case N+1, mise à jour du DOM différée (`setTimeout`) pour survivre au re-rendu. Repli sur une case booléenne ordinaire si le script n'est pas chargé. Le serveur reste maître : `_onchange_candidats` avertit, `action_valider` refuse le surplus et revalide chaque numéro. | `static/src/js/dss_serie_check.js`, `models/dss_serie_wizard.py` |
+| Sélection rapide | Case d'en-tête du tableau (`selection_rapide`) : l'onchange coche les numéros disponibles jusqu'à la quantité cible, en conservant les choix déjà faits, sans dépasser la cible. Le tableau est sans création ni suppression (`create="0" delete="0"`). | `models/dss_serie_wizard.py`, `static/src/js/dss_serie_check.js`, `views/dss_serie_wizard_views.xml` |
+| Bouton et résumé | La fiche DSS affiche le bouton « Sélectionner les numéros de série » dès qu'une ligne d'article sérialisé est ajoutée (`dss_a_des_series`, `peut_choisir_series`) et un résumé (`dss_series_resume`). Le bouton Magasin « Modifier N° série » est masqué sans ligne sérialisée. | `models/dss_request.py`, `views/dss_request_views.xml` |
+
+Vérifications de la session : `node --check` sur le script, `py_compile` sur le modèle, mise à jour `-u dss_v2` sans erreur, vue `dss_v2.assets_backend` héritant de `web.assets_backend` avec le script. Suite complète sur `dss_v2_test` : `test_dss_serial_scenarios` 14/14 OK (dont `TestDssSerieWizardB1`), `test_dss_am03_series_valide_magasin` 8 OK, `test_dss_serial_multi` 3 OK, `test_dss_serie_demandeur` 6 OK. La suite complète reste rouge sur des cas hérités d'autres modules, sans lien avec ces fichiers.
+
+Non vérifié : comportement réel dans le navigateur (compteur en direct, refus N+1, case d'en-tête, résumé, 300 numéros).
+
+## 14. Tableau AM-01 à AM-12 — état et preuve
+
+| Réf. | Sujet | État | Preuve |
+|---|---|---|---|
+| AM-01 | Saisie de la DSS (BCI, type d'intervention, champs) | Terminé à vérifier dans l'interface | `attrs` du BCI dans `views/dss_request_views.xml` ; §6 bis. Aucun test automatique dédié au rendu. |
+| AM-02 | Templates de matériel par service | Terminé à vérifier dans l'interface | `models/dss_template.py`, `models/dss_request_template.py`, `security/dss_template_rules.xml` ; contrôles shell 30/30 (§12). Aucun test automatique. |
+| AM-03 | Numéros de série (sélection multiple, assistant, widget) | Terminé (tests serveur ; navigateur non vérifié) | `tests/test_dss_serial_multi.py`, `test_dss_am03_series_valide_magasin.py`, `test_dss_serial_scenarios.py` (dont `TestDssSerieWizardB1`), `test_dss_serie_demandeur.py` ; §11 et §13. |
+| AM-04 | Stock insuffisant, alerte et blocage de l'envoi | Terminé (tests serveur ; navigateur non vérifié) | `tests/test_dss_serial_scenarios.py` (scénarios b et g) ; §9 sexies ; `fonctionnement_am04_stock_insuffisant.md`. |
+| AM-05 | « Modifier Qte » et motif d'écart | Terminé | `tests/test_dss_quantities.py` ; `models/dss_qty_sortie_wizard.py` ; §6 bis/ter. |
+| AM-06 | Double validation et délégations | Terminé (tests serveur) | `tests/test_dss_double_validation.py`, `test_dss_basculement_retour.py` ; §6 quater/quinquies. |
+| AM-07 | Validation Sécurité et techniciens par code (Elecrow ESP32, API) | Pas fait — « Prévu, non réalisé : phase suivante » | Seul le groupe `group_dss_securite` (lecture seule) existe ; aucun contrôleur API, aucun champ code. Voir [Feuille de route](11-feuille-de-route.md). |
+| AM-08 | Clôture dès la sortie, retour en DSS distincte liée, Bon final | Pas fait — « Prévu, non réalisé : phase suivante » | Le circuit Basculement en vigueur (`attente_retour`, `saisie_retour`, `retour_effectue`) reste actif ; aucune DSS de retour liée, aucun Bon final. Voir [Feuille de route](11-feuille-de-route.md). |
+| AM-09 | Fiche de retour | Pas fait — « Prévu, non réalisé : phase suivante » | Le bon de retour PDF existant sert au circuit Basculement (`report_bon_retour_document`), ce n'est pas une fiche de retour AM-09. Voir [Feuille de route](11-feuille-de-route.md). |
+| AM-10 | Numéro de la DSS dans la fiche | Pas fait — « Prévu, non réalisé : phase suivante » | Le nom séquentiel de la DSS existe (`ir.sequence`, champ `name`) et figure sur les rapports ; aucune fiche de retour AM-10. Voir [Feuille de route](11-feuille-de-route.md). |
+| AM-11 | Champ « Retournée » alimenté et cumulé | Pas fait — « Prévu, non réalisé : phase suivante » | `qty_retour` existe sur la ligne et dans le wizard de clôture ; le filtre « Retournées » repose sur `retourne_par_validation_finale` (retour au magasin) et non sur une quantité cumulative. Voir [Feuille de route](11-feuille-de-route.md). |
+| AM-12 | Alertes de stock bas et de rupture par article | Terminé (tests serveur ; navigateur non vérifié) | `tests/test_dss_stock_alert.py`, `models/dss_stock_alert.py`, cron horaire `data/dss_stock_alert_cron.xml` ; §9 quinquies. |
+
+## 15. Feuille de route (phase suivante)
+
+AM-07, AM-08, AM-09, AM-10 et AM-11 ne sont pas réalisés. Ils sont décrits
+comme « Prévu, non réalisé : phase suivante » dans
+[11-feuille-de-route.md](11-feuille-de-route.md), avec le périmètre, ce qui
+existe déjà et ce qui manque. AM-07, AM-09 et AM-10 n'ont aucun code partiel
+hors éléments cités ; aucun n'est à documenter comme fait.
+
+## 16. Anomalies constatées (non corrigées, mission documentaire)
+
+| # | Anomalie | Détail |
+|---|---|---|
+| 1 | Test absent du manifeste | `tests/test_dss_serie_demandeur.py` existe et est exécuté par la suite, mais ne figure pas dans la liste `tests` de `__manifest__.py`. |
+| 2 | Version d'index en retard | `docs/README.md` annonçait `2.34` alors que `__manifest__.py` est en `2.35` (corrigé dans cette mise à jour). |
+| 3 | Libellé « Retournées » ambigu | Le filtre `filter_retournees` de `views/dss_request_search_views.xml` teste `retourne_par_validation_finale` (demande retournée au magasin). Il ne doit pas être confondu avec le futur champ « Retournée » d'AM-11. |
+| 4 | Fiche « Version actuelle » en retard | La fiche de mémorisation de `10-historique-des-versions.md` indiquait `2.31` (corrigé en `2.35`). |

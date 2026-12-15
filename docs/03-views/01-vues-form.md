@@ -17,6 +17,8 @@ La vue `view_dss_request_form` déclare un formulaire de `dss.request` avec quat
 | Valider Stock | DSS / Magasin (attribut `groups` direct sur le bouton) | `state == valide_magasin` | `action_open_wizard_stock` |
 | Rejeter | DSS / Magasin (attribut `groups` direct sur le bouton) | `state == valide_magasin` | `action_open_wizard_rejeter` |
 | Modifier Qte | DSS / Magasin | `state == valide_magasin` | `action_open_modifier_qte_sortie` |
+| Sélectionner les numéros de série | DSS / Demandeur | `peut_choisir_series` : brouillon, demandeur, au moins une ligne sérialisée (`dss_a_des_series`) | `action_open_modifier_series` |
+| Modifier N° série | DSS / Magasin | `state == valide_magasin`, hors retour matériel, `dss_a_des_series` | `action_open_modifier_series` |
 | Initier retour | DSS / Magasin | Basculement à `attente_retour` | `action_initier_retour` |
 | Saisir retour | DSS / Magasin | Basculement à `saisie_retour` | `action_initier_retour` |
 | Confirmer retour | DSS / Magasin | Basculement à `saisie_retour` | `action_confirmer_retour` |
@@ -42,7 +44,7 @@ Les actions Chef et Magasin sont des boutons directs du `<header>`; aucun `<span
 | Destination | Invisible hors `appro_distant`, marquée obligatoire pour `appro_distant`. |
 | Sens et écart | `sens_mouvement`, `has_ecart` et `motif_ecart` sont affichés sans modification depuis la fiche principale. |
 | Délégation Chef | Depuis 2.27, `validation_chef_pour_id` (« Validation Chef à la place de ») est affiché en lecture seule, uniquement s'il est renseigné, à côté des champs de validation finale. |
-| Articles | Depuis la simplification AM-02, l'onglet est un **tableau à pleine largeur**. Le champ `template_id` ajoute les lignes d'un template. `line_ids` devient readonly hors brouillon. Depuis 2.35, `lot_ids` utilise `many2many_tags`, avec un domaine onchange, visible si `tracking == 'serial'` et hors retour matériel. Le rendu de « Rechercher plus » doit être confirmé dans le navigateur Odoo 10. |
+| Articles | Depuis la simplification AM-02, l'onglet est un **tableau à pleine largeur**. Le champ `template_id` ajoute les lignes d'un template. `line_ids` devient readonly hors brouillon. Depuis 2.35, `lot_ids` utilise `many2many_tags`, avec un domaine onchange, visible si `tracking == 'serial'` et hors retour matériel. Le résumé `dss_series_resume` est affiché sous l'en-tête dès qu'une ligne sérialisée existe. Le rendu de « Rechercher plus » doit être confirmé dans le navigateur Odoo 10. |
 | Colonnes du tableau des lignes | Huit colonnes visibles : Article, N° de série, Qté dispo, Qté demandée, Qté sortie, Qté installée, Qté retour, Observation. `qty_dispo_affichee` montre la valeur figée après validation Magasin; `manque_enreg` reste masqué et porte la décoration rouge. Odoo 10 n'a pas `column_invisible`. |
 | Quantité demandée | Lecture seule selon `qty_demandee_readonly`. |
 | Quantité sortie et installée | Les deux colonnes sont visibles dans l'onglet Articles. L'édition de `qty_sortie` reste limitée au Magasin ; `qty_installee` est en lecture seule. |
@@ -79,6 +81,23 @@ d'un enregistrement préalable. Pour une DSS non enregistrée, l'onchange écrit
 dans le cache du formulaire, car Odoo 10 refuse `write()` sur un `NewId`.
 
 Voir [la fiche des templates](../02-models/11-dss-template.md).
+
+## 3 quater. Assistant des numéros de série (2.35)
+
+La vue `view_dss_serie_wizard_form` affiche, pour la ligne sérialisée choisie
+(`line_a_traiter_id`), la liste des candidats (`candidat_ids`) en tableau
+éditable sans création ni suppression (`create="0" delete="0"`).
+
+| Élément | Déclaration constatée |
+|---|---|
+| En-tête | `reference`, `line_a_traiter_id`, `product_id` (article de la ligne à traiter), `qty_cible_label`, `serie_compteur`, `serie_etat`. |
+| Champs lus par le script | `qty_cible` et `selection_rapide`, tous deux `invisible="1"`. |
+| Candidats | `selected` (widget `dss_serie_check`), `lot_id`, `location_id`, `lot_state` ; `selectable` et `retenu_par` invisibles. |
+| Colonnes | Une case à cocher tout à gauche ; une ligne non sélectionnable est sans case. |
+| Informations | `serie_absents_info` et `serie_retires_info` affichés s'ils sont non vides ; bandeau si `aucun_disponible`. |
+| Filtre | `search_lot` filtre les numéros sans perdre les cases cochées. |
+| Pied | « Confirmer » masqué si `aucun_disponible` ; « Annuler ». |
+| Asset | Template `assets_backend` héritant de `web.assets_backend` qui charge `dss_serie_check.js`. |
 
 ## 4. Fiche de mémorisation
 

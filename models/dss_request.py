@@ -168,6 +168,18 @@ class DssRequest(models.Model):
         compute="_compute_has_duplicate_lines",
         store=False,
     )
+    dss_a_des_series = fields.Boolean(
+        string=u"Contient des articles suivis par numéro de série",
+        compute="_compute_dss_a_des_series",
+        store=False,
+        copy=False,
+    )
+    dss_series_resume = fields.Char(
+        string=u"Résumé des numéros de série",
+        compute="_compute_dss_series_resume",
+        store=False,
+        copy=False,
+    )
 
     # ------------------------------------------------------------------
     # AM-04 : DONNEES HISTORIQUES DE LA SCISSION
@@ -441,35 +453,88 @@ class DssRequest(models.Model):
             )
             rec.can_auto_valider_chef = not bool(delegation)
 
+    def _dss_lignes_avec_series(self):
+        """Lignes de sortie portant un article suivi par numéro de série."""
+        self.ensure_one()
+        if self.type_intervention == "retour_materiel":
+            return self.env["dss.request.line"]
+        return self.line_ids.filtered(
+            lambda line: line.product_id
+            and line.product_id.tracking == "serial"
+            and not line.is_retour_materiel
+            and not line.is_retour_complement
+        )
+
+    @api.depends(
+        "type_intervention",
+        "line_ids.product_id.tracking",
+        "line_ids.is_retour_materiel",
+        "line_ids.is_retour_complement",
+    )
+    def _compute_dss_a_des_series(self):
+        for rec in self:
+            rec.dss_a_des_series = bool(rec._dss_lignes_avec_series())
+
+    @api.depends(
+        "state",
+        "is_qty_modified",
+        "type_intervention",
+        "line_ids.product_id.tracking",
+        "line_ids.is_retour_materiel",
+        "line_ids.is_retour_complement",
+        "line_ids.qty_demandee",
+        "line_ids.qty_sortie",
+        "line_ids.lot_ids",
+    )
+    def _compute_dss_series_resume(self):
+        Wizard = self.env["dss.serie.wizard"]
+        for rec in self:
+            lignes = rec._dss_lignes_avec_series()
+            if not lignes:
+                rec.dss_series_resume = False
+                continue
+            selectionnes = sum(len(line.lot_ids) for line in lignes)
+            cible = sum(
+                Wizard._dss_quantite_cible(rec, line) for line in lignes
+            )
+            if float_compare(
+                selectionnes, cible, precision_digits=6
+            ) == 0:
+                rec.dss_series_resume = u"Tous les numéros sont sélectionnés."
+            else:
+                rec.dss_series_resume = (
+                    u"%s article(s) suivi(s) par numéro de série : "
+                    u"%s numéro(s) sélectionné(s) sur %s."
+                    % (
+                        len(lignes),
+                        rec._dss_format_quantite(selectionnes),
+                        rec._dss_format_quantite(cible),
+                    )
+                )
+
     @api.depends(
         "state",
         "type_intervention",
         "demandeur_id",
         "create_uid",
-        "line_ids.product_id",
-        "line_ids.is_retour_complement",
+        "dss_a_des_series",
     )
     def _compute_peut_choisir_series(self):
         """Indique si le bouton des numéros de série est proposé au demandeur.
 
         Trois conditions : l'utilisateur courant est le demandeur de la DSS,
-        la DSS est en brouillon, et au moins une ligne suit un article par
-        numéro hors retour complémentaire. Le serveur revérifie tout dans
+        la DSS est en brouillon, et la demande contient des articles suivis par
+        numéro de série. Le serveur revérifie tout dans
         action_open_modifier_series().
         """
         user = self.env.user
         for rec in self:
             demandeur = rec.demandeur_id or rec.create_uid
-            serie = any(
-                line.product_id.tracking == "serial"
-                and not line.is_retour_complement
-                for line in rec.line_ids
-            )
             rec.peut_choisir_series = bool(
                 rec.state == "brouillon"
                 and demandeur == user
                 and rec.type_intervention != "retour_materiel"
-                and serie
+                and rec.dss_a_des_series
             )
 
     @api.depends()

@@ -86,8 +86,10 @@
                          numeros. Leur modification reste dans l'assistant. -->
                     <button name="action_open_modifier_series" type="object"
                         string="Modifier N° série" groups="dss_v2.group_dss_magasin"
-                        attrs="{'invisible': ['|', ('state', '!=', 'valide_magasin'),
-                                               ('type_intervention', '=', 'retour_materiel')]}" />
+                        attrs="{'invisible': ['|', '|',
+                            ('state', '!=', 'valide_magasin'),
+                            ('type_intervention', '=', 'retour_materiel'),
+                            ('dss_a_des_series', '=', False)]}" />
                     <!-- Demandeur, brouillon : même assistant, mêmes règles
                          serveur. Le bouton n'apparaît que si une ligne suit un
                          article par numéro. -->
@@ -95,6 +97,8 @@
                         string="Sélectionner les numéros de série"
                         groups="dss_v2.group_dss_demandeur"
                         attrs="{'invisible': [('peut_choisir_series', '=', False)]}" />
+                    <field name="dss_series_resume" nolabel="1" readonly="1"
+                        attrs="{'invisible': [('dss_a_des_series', '=', False)]}" />
 
                     <!-- NOUVEAU CIRCUIT BASCULEMENT : chaque bouton reprend
                          côté serveur le contrôle du type, de l'état et du groupe. -->
@@ -238,6 +242,7 @@
                             <field name="current_user_titulaire_absent" invisible="1" />
                             <field name="can_auto_valider_chef" invisible="1" />
                             <field name="peut_choisir_series" invisible="1" />
+                            <field name="dss_a_des_series" invisible="1" />
                             <field name="partner_id"
                                 attrs="{'readonly': [('state', '!=', 'brouillon')]}" />
                             <field name="lieu_intervention"

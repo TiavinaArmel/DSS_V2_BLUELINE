@@ -24,6 +24,8 @@
 | `dss.template` | [`dss_template.py`](../../models/dss_template.py) | Modèle persistant | Kit d'articles propre à un service (AM-02). Voir [la fiche dédiée](11-dss-template.md). |
 | `dss.template.line` | [`dss_template.py`](../../models/dss_template.py) | Modèle persistant | Article et quantité d'un template. |
 | `dss.request` (extension templates) | [`dss_request_template.py`](../../models/dss_request_template.py) | `_inherit` | Champ `template_id` et onchange d'application d'un template. |
+| `dss.serie.wizard`, `dss.serie.wizard.candidat`, `dss.serie.wizard.line` | [`dss_serie_wizard.py`](../../models/dss_serie_wizard.py) | `TransientModel` | Assistant de sélection des numéros de série, candidats par case à cocher et mémoire par ligne (2.35). |
+| `dss.validation.finale.retour.wizard` | [`dss_validation_finale_wizard.py`](../../models/dss_validation_finale_wizard.py) | `TransientModel` | Confirmation de validation finale ou de retour au magasin avec motif (2.24). |
 
 > Depuis la version `2.16`, le module n'étend plus `product.template`, `stock.picking` ni `stock.immediate.transfer` : le circuit DSS parallèle qu'ils portaient n'a jamais été utilisé et a été retiré. Voir [les extensions](08-heritages.md).
 
@@ -61,9 +63,9 @@ dss.template.line -> dss.template + product.product
 | `dss_delegation.py` | Délégations de suppléance et fonction centrale du rôle agissant. |
 | `stock_location.py` | Indicateur d'emplacement soumis à la double validation. |
 | `dss_stock_alert.py` | Périmètre des couples à surveiller, calcul des niveaux, courriels groupés AM-12 et cron horaire. |
-| `dss_template.py` | Templates de matériel, contraintes, aperçu des articles et actions de card. |
-| `dss_request_template.py` | Application d'un template sur une DSS et panneau de l'onglet Articles. |
-| `dss_template_supprimer_wizard.py` | Confirmation de suppression d'un template. |
+| `dss_template.py` | Templates de matériel et contraintes. |
+| `dss_request_template.py` | Champ `template_id` et onchange d'application d'un template. |
+| `dss_serie_wizard.py` | Assistant des numéros de série, candidats et mémoire de ligne (`dss.serie.wizard.candidat`, `dss.serie.wizard.line`). |
 
 L'ordre des imports est défini dans [`models/__init__.py`](../../models/__init__.py). Les extensions se rattachent aux modèles par leur nom technique Odoo; elles ne créent pas toutes une nouvelle table. `dss_delegation` (qui étend `dss.request`) doit être importé **après** `dss_request_workflow`.
 
